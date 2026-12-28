@@ -1,6 +1,5 @@
-"""The Whispers tab (owner, 2026-12-22: "lets make a whispers tab and shows all 3 accounts and the whispers they get in
-chronological order that I can scroll from"): whispers.py read off a runner's recordings, sent once, kept once on the
-server, served by time and page by page over HTTP; the tab on every page's bar. Temp folders, no game, no network.
+"""The Whispers tab (owner, 2026-12-22): whispers read off a runner's recordings, sent once, kept once on the server,
+served by time and page by page over HTTP; the tab on every page's bar. Temp folders, no game, no network.
 Run: python tests/test_whispers.py      ends with FAILURES: n"""
 import gzip
 import http.server
@@ -32,7 +31,7 @@ checks.append(("the message is kept by the recorder: S 0x1b6 on the 2026-12-09 n
                (SET["server"]["whisper"], 0x1B6 in packet_proxy.Numbers(SET).keep), (0x1B6, True)))
 checks.append(("no other message has its number", [k for k, n in SET["server"].items() if n == 0x1B6], ["whisper"]))
 
-# ---- a runner's recordings: whispers among other messages, one from before the state, a gzipped one, a cut line
+# ---- a runner's recordings: whispers among other messages, one too old to send, a gzipped one, a cut line
 run = os.path.join(TMP, "runner")
 os.makedirs(os.path.join(run, "captures", "packets"))
 os.makedirs(os.path.join(run, "logs"))
@@ -92,7 +91,7 @@ checks.append(("the same words to another account are another whisper",
 checks.append(("the sender's account number is kept nowhere", [r[1] for r in db.execute("PRAGMA table_info(whispers)")],
                ["id", "at_ms", "account", "machine", "sender", "sender_id", "channel", "text", "shop"]))
 
-# ---- what is said in a shop we are in (owner, 2026-12-22: "include those as well ... just bracket shop")
+# ---- what is said in a shop we are in (owner, 2026-12-22)
 import sqlite3  # noqa: E402
 shoprun = os.path.join(TMP, "shoprunner")
 os.makedirs(os.path.join(shoprun, "captures", "packets"))
@@ -160,7 +159,6 @@ srv.shutdown()
 for name in ("fair", "variants", "pcs", "buyers", "market", "deviation", "equip_deviation", "spots"):
     src = open(os.path.join(ROOT, "review", name + ".html"), encoding="utf-8").read()
     checks.append((f"{name}.html: the tab is on its bar", len(re.findall(r'<a href="/whispers">Whispers</a></?', src)), 1))
-sys.path.insert(0, os.path.join(ROOT, "deploy"))
 src = open(os.path.join(ROOT, "deploy", "push_server.py"), encoding="utf-8").read()
 checks.append(("both files go with a deploy", ('"whispers.py"' in src, '"review/whispers.html"' in src), (True, True)))
 

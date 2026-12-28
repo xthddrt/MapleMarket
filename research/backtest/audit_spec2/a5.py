@@ -1,9 +1,9 @@
-import sys, math, numpy as np, pandas as pd
+import sys, math, numpy as np
 sys.path.insert(0,'/Users/sallyliu/MapleMarket/research/backtest')
 import engine
 d = engine.load_data()
 s, ev = d['sales'], d['ev']
-T_START, T_END = engine.T_START, engine.T_END
+T_END = engine.T_END
 res = engine.run(d, dict(record=True))
 b, f, ep = res['buys'], res['fills'], res['epochs']
 su = s[s.universe.notna()].sort_values(['t_seen','id'], kind='mergesort')
@@ -16,7 +16,7 @@ for lid, g in ep.groupby('lot_id'):
     st = g.start.values
     if abs(st[0] - (L.t + 30/1440)) > 1e-9: spacing_bad += 1
     if len(st) > 1 and np.abs(np.diff(st) - 120/1440).max() > 1e-9: spacing_bad += 1
-    if st[-1] >= T_END or (st[-1] + 120/1440 < T_END - 1e-9 and g.remaining_at_start.iloc[-1] > 0 and False): spacing_bad += 1
+    if st[-1] >= T_END: spacing_bad += 1
 for r in ep.itertuples():
     L = lots.loc[r.lot_id]
     t = r.start

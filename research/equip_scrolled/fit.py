@@ -34,7 +34,7 @@ class Data:
         a = lambda key: np.array([r[key] for r in rows], float)
         self.y = np.log10(a("price"))
         self.w = a("price")
-        self.k, self.f, self.L, self.N = a("k"), a("f"), a("L"), a("N")
+        self.k, self.f = a("k"), a("f")
         self.Br = a("B") * 10 ** np.array([r["roll"] or 0.0 for r in rows])
         self.gain = np.array([r["gain_score"] or 0.0 for r in rows])
         self.P1 = np.array([sum(s["fair"] for s in r["scrolls"]) for r in rows])

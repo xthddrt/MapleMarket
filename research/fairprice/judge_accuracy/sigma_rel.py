@@ -1,7 +1,6 @@
-"""Judge: sigma reliability. Bin test sales by predicted sigma (quintiles per model) and by fair-vs-recent-sales
-regime; report coverage +-1 sigma and the robust z scale (1.4826*MAD of z) per bin. Honest bands: cov1 ~ 68 in
-every bin, z-scale ~ 1."""
-import os, numpy as np, pandas as pd
+"""Judge: sigma reliability. Bin test sales by predicted sigma (quintiles per model); report coverage +-1 and
++-2 sigma and the robust z scale (1.4826*MAD of z) per bin. Honest bands: cov1 ~ 68 in every bin, z-scale ~ 1."""
+import numpy as np, pandas as pd
 OUT='/Users/sallyliu/MapleMarket/research/fairprice/harness/outputs'
 N={'B2':'B2_spec_blend','EWMA':'robust_ewma_v2_flow','KAL':'kalman_smooth_q0.1_qb_kseg','HIER':'hier2_smoothest','CQ':'cq_v4_outcomes_book_mix','KS':'KS_v2'}
 rows=[]

@@ -3,7 +3,6 @@
     /Users/sallyliu/MapleMarket/.venv/bin/python research/deepdive/game_mechanics/mechanics_checks3.py
 """
 import sqlite3
-import numpy as np
 import pandas as pd
 
 DB = "file:/Users/sallyliu/MapleMarket/central/research.db?mode=ro"

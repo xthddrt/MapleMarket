@@ -1,8 +1,8 @@
 """Raw order-book snapshot per target (sale row), for sweeping quote predictors without re-querying.
 
 For each sale: the book at t = seen_at (strictly earlier scans), max age 8 h, as arrays:
-lp, qty, age_h, same_room (same channel+room as the sale), own (the target's own shop), is_lifted (this row is
-the lifted quote itself, prev_listing_id). Saved to books.pkl {sale_id: dict of arrays}.
+lp, q, age (h), same_room (same channel+room as the sale), own (the target's own shop), lifted (this row is
+the lifted quote itself, prev_listing_id), ch (channel). Saved to books.pkl {sale_id: dict of arrays}.
 """
 import bisect
 import sys

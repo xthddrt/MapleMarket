@@ -4,11 +4,10 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """Copies with slots left: what is paid for the open slots, against the tree's continuation value (one scroll kind,
 the level from that same fair bet) and the ledger's closed form."""
 from ledger import *
-import os, pickle
+import pickle
 T = std.load("sales")
 gp = std.groups(T)
 if not os.path.exists("tree_one.pkl"):
@@ -26,7 +25,7 @@ show("today's tree (best scroll each step, lam 1)", T.F_tree)
 show("as it is: today's tree's finished value W", T.tree_W)
 for lam in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
     show(f"one-kind tree, W + {lam} (V - W)", np.log10(W1 + lam * (V1 - W1)))
-m = T.tree_m; Wm, Vm = 10 ** T.tree_W, 10 ** T.F_tree
+Wm, Vm = 10 ** T.tree_W, 10 ** T.F_tree
 for lam in (0.6, 0.8):
     show(f"today's tree, W + {lam} (V - W)", np.log10(Wm + lam * (Vm - Wm)))
 # what share of the upside is paid, by the state of the copy

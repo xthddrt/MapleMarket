@@ -1,7 +1,7 @@
-"""A display whose account Nexon blocked leaves the turns for the PCs tab's Blocked list by itself (owner, 2026-12-22: "see if you can
-automate if a display is blocked that it automatically updates the server and removes it"): central_server.blocked_displays,
-heard from the runner's log line or its PC's turn timer; it rests for good, so the display working beside it keeps its VPN
-sign-in or gets the blocked one's. Temp folder, no game, no network but this PC's own.
+"""A display whose account Nexon blocked leaves the turns for the PCs tab's Blocked list by itself (owner, 2026-12-22):
+central_server.blocked_displays, heard from the runner's log line or its PC's turn timer; it rests for
+good, so the display working beside it keeps its VPN sign-in or gets the blocked one's. Temp folder, no game, no network but
+this PC's own.
 Run: python tests/test_blocked_displays.py      ends with FAILURES: n"""
 import http.server
 import json

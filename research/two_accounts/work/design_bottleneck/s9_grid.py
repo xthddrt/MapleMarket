@@ -1,6 +1,4 @@
 # Refined: best simple (MU, k) per M and setup, robust over speed regimes (honest capital accounting from s8b)
-import importlib.util, sys
-spec=importlib.util.spec_from_file_location('rb', '/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck/s8b_robust.py')
 src=open('/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck/s8b_robust.py').read().split('L=3\n')[0]
 exec(src)
 MUs=[300,400,500,600,700,800,900,1000,1200,1500]; ks=[0,0.05,0.1,0.125,0.15,0.175,0.2,0.25,0.3,0.4]

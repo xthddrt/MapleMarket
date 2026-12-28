@@ -1,10 +1,9 @@
-"""The Fair price tab's model (research/fairprice/fair_simple.py), on plain arrays and resumable from a tick.
+"""The Fair price tab's model until 2026-12-06 (research/fairprice/fair_simple.py; sales_fair.py since), on plain arrays
+and resumable from a tick, for fair.py.
 
-Owner, 2026-11-24: "froze every fair from when we last did it and only update with new data ... literally minimize all
-calculations and memory usage". fair_simple works an item's whole line out at every refresh; every point of it reads
-only what was known before it, so a line worked out to tick K (L, T and the smoothed sigma there, kept) goes on from K
-with the same numbers. The formulas and constants are fair_simple's (its docstring says why each is what it is;
-tests/test_lean_model.py holds the two to the same numbers).
+fair_simple works an item's whole line out at every refresh; every point of it reads only what was known before it, so
+a line worked out to tick K (L, T and the smoothed sigma there, kept) goes on from K with the same numbers. The formulas
+and constants are fair_simple's (its docstring says why each is what it is).
 """
 import numpy as np
 
@@ -42,9 +41,7 @@ def item_sigma(miss):
 
 
 def _wmed(x, w):
-    o = np.argsort(x, kind="stable")
-    c = np.cumsum(w[o])
-    return float(x[o][np.searchsorted(c, 0.5 * c[-1])])
+    return _wq(x, w, 50)
 
 
 def _wq(x, w, q):

@@ -1,6 +1,6 @@
-"""Equipment too little traded (owner, 2026-12-02: "for the filter lets build this at 2M and just one time remove all the
-currently filtered equipments out of the tradable list"): equip_feed.decide never buys an item in equip_excluded.json,
-the committed list holds equipment under its cutoff, and tools/equip_exclude.py makes it the same way again. Offline.
+"""Equipment too little traded (under 2M mesos, taken out once; owner, 2026-12-02): equip_feed.decide never buys an item in
+equip_excluded.json, the committed list holds equipment under its cutoff, and tools/equip_exclude.py makes a new one.
+Offline.
 
     python tests/test_equip_excluded.py      ends with FAILURES: n
 """
@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -55,7 +56,7 @@ out = EX.build(iter(rows), {1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f"}, 2_0
 checks.append(("build: 2.1M and 1.9M with our 5M kept; 1.9M, one sale before the window, none at all: excluded; "
                "exactly the cutoff kept",
                (sorted(out["excluded"]), out["excluded"]["5"], out["kept"]), (["3", "5", "6"], ["e", 1_900_000, 1], 3)))
-# the reader: an /api/sales file read row by row across its 4 MB chunks, whitespace as the server writes it
+# the reader: an /api/sales file read row by row across its 4 MB chunks
 tmp = os.path.join(tempfile.mkdtemp(), "sales.json")
 cols = ["id", "item_id", "mesos", "seller", "seen_at", "stats"]
 with open(tmp, "w") as f:
@@ -70,9 +71,4 @@ EX.write(out, w)
 checks.append(("write: valid JSON, one item a line", (json.load(open(w))["excluded"] == out["excluded"],
                                                        sum(1 for line in open(w) if line.startswith('  "'))), (True, 3)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

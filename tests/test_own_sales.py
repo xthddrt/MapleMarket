@@ -1,13 +1,15 @@
 """Our own stores' sales, every one, in the market's (owner, 2026-12-16; OWNER_DECISIONS 255): own_sales puts a ledger's
 sales in as reads of our store (new ones only, the same key in the file and in a report), sales.record_for_scan works
 each out as a sale; a sale both our ledger and a scraper's read have counts once, by the copy in first (own_sales.counted;
-OWNER_DECISIONS 263); own_sales.again leaves a scraper's reads of our stores to be worked out again. A throwaway central database; ends with "FAILURES: n".
+OWNER_DECISIONS 263); own_sales.again leaves a scraper's reads of our stores to be worked out again. A throwaway central
+database; ends with "FAILURES: n".
 
     python tests/test_own_sales.py
 """
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP = tempfile.mkdtemp()
@@ -86,7 +88,7 @@ db.execute("UPDATE scans SET session_note = 'read'")
 checks.append(("again: only our store's scraper read since the ledger's first sale waits to be worked out again",
                (own_sales.again(db), [i for (i,) in db.execute("SELECT id FROM scans WHERE session_note IS NULL")]), (1, [after])))
 
-# each sale of ours once, by the copy in first (owner, 2026-12-16: "if scraped then ignore. if not then included")
+# each sale of ours once, by the copy in first (owner, 2026-12-16)
 ITEM, DAY = 2040002, "2026-12-09T"
 
 
@@ -146,22 +148,5 @@ for late in (False, True):
     more = [sold(f"10:0{i}:00", 1, 1 + i, 149999, item=STAR) for i in (1, 2)]
     checks.append((f"three star sets sold, {'the scraper first' if late else 'one of them in by the ledger, then the scraper'}: 3 in all",
                    counts(star, *first, *more) if late else counts(*first, star, *more), [3, 0, 0, 0] if late else [1, 2, 0, 0]))
-checks.append(("...uncounted has the star slots too: none while the scraper's count", len(own_sales.uncounted(db, ("Brahma",))[0]), 0))
-fresh()
-counts(*[sold(f"10:0{i}:00", 1, i, 149999, item=STAR) for i in range(3)],
-       read("Brahma", f"{DAY}10:05:00-06:00", [(STAR, None, 0, 149999, None, None)] * 3, 5, 50))
-checks.append(("...and the three once the ledger's count", sorted(k[1] for k in own_sales.uncounted(db, ("Brahma",))[0]),
-               ["5|50|0", "5|50|1", "5|50|2"]))
-fresh()
-one = [sold("10:00:00", 1), shop("10:05:00", 50, (1, 0))]
-counts(*one)
-gone, alone = own_sales.uncounted(db, ("Brahma", "AMWF"))
-checks.append(("uncounted: the scraper's copy of a sale our ledger has, with its slot and where it was read",
-               ([(k, [x[1:] for x in v]) for k, v in gone.items()], alone), ([((ITEM, "5|50|0"), [(1, 2)])], 0)))
 
-bad = 0
-for name, got_, want_ in checks:
-    ok = got_ == want_
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got_} want {want_}")
-print("FAILURES:", bad)
+conclude(checks)

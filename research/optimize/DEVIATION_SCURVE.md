@@ -1,5 +1,8 @@
 # The Deviation tab's S-curve
 
+**Removed on 2026-12-14** (OWNER_DECISIONS 219): no S-curve, no curve boxes and no Refit button any more. What follows is the
+record of how it was.
+
 The owner, 2026-11-19: "this is a very good fit. please add this into the maplemarket repo as the fourth filter for
 deviations. get it running and usable. and save the logics and steps of what to do with data to get it refit so i
 can refit when i have more data." Then: "for deviations tab i want you to retire the 3 other filter. just keep the
@@ -9,14 +12,10 @@ fourth one. and have it active. and have a button i can click for it to refit al
 
 On the Deviation tab (`review/deviation.html`, **Buy rule: deeper for cheaper items**, the tab's only rule since the
 margin rule, the σ trigger and the × fair trigger were retired from it), an offer is a buy when its price is at or under
+the bid. Since 2026-11-27, with a floor, top, half-way fair and steepness for each kind (before, one ceiling for both kinds
+stood in place of the top and the cap):
 
-    bid = fair × [ floor + (ceiling − floor) ÷ (1 + (half-way ÷ fair)^steepness) ]
-
-with one ceiling for both kinds and a floor, half-way fair and steepness for each kind:
-
-| | floor | ceiling | half-way fair | steepness |
-|---|---|---|---|---|
-bid ÷ fair = the lower of the cap 0.80 and floor + (top − floor) ÷ (1 + (half-way ÷ fair)^steepness):
+    bid ÷ fair = the lower of the cap 0.80 and floor + (top − floor) ÷ (1 + (half-way ÷ fair)^steepness)
 
 | | floor | top | half-way fair | steepness |
 |---|---|---|---|---|
@@ -57,14 +56,14 @@ days (each offer under the bid bought, judged by the item's next 5 sales at 0.98
 | non-stackable 1% / **1.5%** / 2% | 4.1 / **8.3** / 10.2 | 0.61M / **1.79M** / 2.11M | +5.58M / **+8.35M** / +9.20M | 4 (0.02M) / **14 (0.28M)** / 18 (0.44M) |
 
 Bid ÷ fair now: stackable 0.45 at 10k, 0.67 at 30k, 0.77 at 100k, 0.79 at 300k; non-stackable 0.50 to 30k, 0.59 at 100k,
-0.75 at 300k, 0.80 from 1m. The tables below are the 1% fit's, kept for the record.
+0.75 at 300k, 0.80 from 1m. The tables below are the 1% fit's.
 
 The 1% fit (refit of 2026-11-26 on the data of 2026-11-11 to 11-26: stackable 21,000 / 0.96, non-stackable 318,700 / 1.35,
 live in `buy_rule.py` until 2026-11-27; owner: "yes implement
 these. make these live new buy rules and update the website with its numbers".) The owner's changes from 11-19: the
 ceiling 0.80 (was 0.75), the stackable floor 0.20 (was 0.25), and each kind fitted only right of its divot: stackable
 fair 2,500 and over, non-stackable 100,000 and over ("cut it off at the bottom of the divot so all left of it is just not
-used as fitting data"; `--min-fair-stackable`, `--min-fair-nonstackable`, now the defaults). The points left of the
+used as fitting data"; `--min-fair-stackable`, `--min-fair-nonstackable`, the defaults until 2026-11-27). The points left of the
 cutoff are still drawn and the curve still buys there: non-stackables under 100k sit near the 0.50 floor, well under
 their 1% points (about 0.75 from 10k to 50k), so it buys few of them (0.3% of the 31k-100k band's mesos). It buys 0.93%
 of the stackables' mesos and 0.85% of the non-stackables'. Bid ÷ fair at some fair prices:
@@ -122,7 +121,8 @@ its mesos), 0.7% at 10k-32k, 1.2-1.3% at 32k-316k, 0.75-0.8% from 316k (the ceil
 2. **Keep** every sale, and per item the cheapest quarter (by units) of its offers below fair.
 3. **Weigh** each lot by units × fair.
 4. **Split** stackable / non-stackable (`game_items.stack_limit` > 1; item ids 207xxxx / 233xxxx not).
-5. **Fit**, per kind, with its floor and the ceiling fixed: the half-way fair and steepness that minimize the
+5. **Fit** (until 2026-11-27; since then all four numbers under the cap, at 2%: `fit_capped`), per kind, with its floor
+   and the ceiling fixed: the half-way fair and steepness that minimize the
    mesos-weighted pinball loss at 1% (Nelder-Mead from 28 starts). This is a 1% quantile regression: the curve under
    which, as well as one S can, 1% of each fair range's mesos lies.
 6. **Check**: the 1% points (every 0.05 decade of log fair, a Gaussian window widened only where thin, 16-84% range
@@ -145,14 +145,13 @@ On the Linux PC (or any PC with the SSH key for `deploy/fetch_central.py`):
    `--fresh` runs `deploy/fetch_central.py` (→ `central/central.db`), `research/optimize/refresh_scalp.py --freeze-only
    --source-db central/central.db` (→ `central/research.db`) and `research/deepdive/quotes/quote_book.py --pkl-only --incremental` (only what's new since the last build);
    the fair events cache rebuilds by itself. Without `--fresh` it fits the snapshot already there.
-   Other bounds: `--ceiling 0.75 --floor-stackable 0.25 --floor-nonstackable 0.50` (the defaults).
+   Another cap: `--ceiling` (0.80 the default); `--floor-stackable` and `--floor-nonstackable` only start the fit since
+   2026-11-27.
 4. Look: the chart (`central/` is not in git), the "!" floor warnings, the buying by range.
 5. Apply: replace the line starting `const CURVE` in `review/deviation.html` with the one the script printed (and the
    numbers in this file's table), commit, push.
 6. Put it on the website: `python deploy/push_server.py --host maplestory-market.com` (copies the server's files,
    including `review/deviation.html`, and restarts the service; it ships whatever else is on main too).
-
-The page's seven boxes let any number be tried on the live offers without refitting.
 
 ## The Refit button
 

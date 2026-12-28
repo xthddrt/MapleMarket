@@ -1,13 +1,13 @@
-"""How much the identical sales agree, in the buy base: three ways against the live one, each with its own refitted 2%
+"""How much the identical sales agree, in the buy base: five ways against the live one, each with its own refitted 2%
 S-curve, replayed on every listing and price cut (as grid_score.py) and on our own buys (Titan, Brown Sonata).
 w = a sale's weight by age, N = their sum, value = their weighted median, cap = min(value, the cheapest unsold copy):
   now       base = cap x N / (N + a)
   low       base = sum of w x min(sale, cap) / (N + a)        (a sale under the cap counts as what it was)
   quartile  base = min(the sales' lower quartile, the cheapest unsold copy) x N / (N + a)
   agreeing  base = cap x Na / (Na + a), Na = sum of w x (the smaller of sale and value / the larger)
-    python agree.py pass <h>                      (lots and replay rows with every base's parts, to <S>/agree/pass_h<h>.pkl)
   sd<k>     base = cap x N / (N + a) x (1 - k x sd), sd = the sales' weighted spread around the value (RMS of sale / value - 1)
   logsd<k>  base = cap x N / (N + a) x exp(-k x the same spread in log)
+    python agree.py pass <h>                      (lots and replay rows with every base's parts, to <S>/agree/pass_h<h>.pkl)
     python agree.py score <h,..> <a,..> <out.json> [methods]"""
 import bisect, collections, json, math, os, pickle, sqlite3, sys, time
 from datetime import datetime
@@ -23,7 +23,7 @@ LOT_COLS = ["key", "t", "p", "sale", "F", "N", "cap", "S1", "qcap", "Na", "sd", 
 
 
 def parts(P, W, stood):
-    """(value, N, cap, sum of w x min(sale, cap), the capped lower quartile, Na) of sales P weighted W."""
+    """(value, N, cap, sum of w x min(sale, cap), the capped lower quartile, Na, sd, sdl) of sales P weighted W."""
     o = np.argsort(P, kind="stable"); Ps, cum = P[o], np.cumsum(W[o]); N = float(cum[-1])
     v = float(Ps[min(len(Ps) - 1, np.searchsorted(cum, N / 2))])
     q = float(Ps[min(len(Ps) - 1, np.searchsorted(cum, N / 4))])

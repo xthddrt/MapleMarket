@@ -1,9 +1,8 @@
-"""Our accounts never set up their stores in the same channel and room at once (owner, 2026-12-10: "when there is
-multiple accounts who are sellers especially all race for a buy order they all end up going to the same spot to try to
-open shop all together. you need to make it aware and not overlap"): the server's spot claims (central_server.
-claim_spot, POST /api/traders/spot) and the runner's side (store.claim_room, release_room, and the two places a store
-search picks a room: try_here, open_somewhere's loop; the last spot is gone since 2026-12-18, OWNER_DECISIONS 299). A server on 127.0.0.1, a temp folder, no game.
-Prints each check and ends with "FAILURES: n".
+"""Our accounts never set up their stores in the same channel and room at once, as after a race for one buy order (owner,
+2026-12-10): the server's spot claims (central_server.claim_spot, POST /api/traders/spot) and the runner's side
+(store.claim_room, release_room, and the two places a store search picks a room: try_here, open_somewhere's loop, which
+also keeps out of store_skip_rooms and our last store's room). A server on 127.0.0.1, a temp folder, no game. Prints each
+check and ends with "FAILURES: n".
 
     python tests/test_store_spot_claims.py
 """
@@ -12,7 +11,7 @@ import os
 import sys
 import tempfile
 import threading
-import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -65,7 +64,6 @@ import traders  # noqa: E402
 import room_mover as rm  # noqa: E402
 import channel as chan  # noqa: E402
 
-saved = {"load_config": sync_client.load_config, "account": traders.account}
 me = [I]
 sync_client.load_config = lambda *a, **k: CFG
 traders.account = lambda: me[0]
@@ -83,7 +81,7 @@ me[0] = I
 checks.append(("... Illusionists is told no, and why", (store.claim_room(30, 4, log), "Brahma is setting up its store there" in logs[-1]),
                (False, True)))
 checks.append(("... another room is Illusionists'", store.claim_room(16, 5, log), True))
-store.release_room(log)
+store.release_room()
 me[0] = C
 checks.append(("release_room: Illusionists' claim dropped, Counterfeits may take its room", store.claim_room(16, 5, log), True))
 me[0] = None
@@ -100,13 +98,6 @@ store.SPOT_CLAIMS = True
 # --- where a store search picks a room
 cs._SPOT_CLAIMS.clear()
 cs.claim_spot({"account": B, "channel": 13, "room": 15})   # (Brahma, first after the race, tries the room they all stand in)
-saved_rm = (rm.where_am_i, rm.back_to_entrance, rm.enter_room, rm.change_channel_persistently, rm.back_to_room_entrance,
-            rm.leave_room)
-saved_store = {k: getattr(store, k) for k in ("measure_here", "LAST_SPOT", "crawl_db", "learn_rule", "spot_tries",
-                                              "cached_space_chances", "roomy_places", "try_here", "STORE_LOCATION",
-                                              "entrance_position", "next_place", "open_at_free_spot",
-                                              "set_store_location", "travel_s", "SEARCH_ROOMS")}
-saved_chan = dict(chan.STATE)
 try:
     rm.where_am_i = lambda hwnd, fresh=False, log=print: 15
 
@@ -146,62 +137,43 @@ try:
         went.append(("room", room))
         return True
     rm.enter_room = enter
-    store.open_at_free_spot = lambda hwnd, room, db, log=print, door_only=False: "named"
+    store.open_at_free_spot = lambda hwnd, room, log=print, door_only=False: "named"
     store.set_store_location = lambda *a, **k: None
-    chan.STATE["channel"] = 13
-    up = store.open_somewhere(None, log)
+
+    def search():
+        """A search from channel 13: (the store went up, where it went)."""
+        went.clear()
+        chan.STATE["channel"] = 13
+        return store.open_somewhere(None, log), list(went)
     checks.append(("open_somewhere: channel 30 room 4 claimed by Brahma is skipped, the store goes up in channel 16 "
-                   "room 5", (up, list(went)), (True, [("channel", 16), ("room", 5)])))
+                   "room 5", search(), (True, [("channel", 16), ("room", 5)])))
     checks.append(("... and that room is Illusionists' claim now", cs._SPOT_CLAIMS.get(I, (None, None))[:2], (16, 5)))
     # store_skip_rooms: nobody claimed channel 30 room 4, the owner's list keeps the search out of it
     cs._SPOT_CLAIMS.clear()
-    went.clear()
-    chan.STATE["channel"] = 13
     sync_client.load_config = lambda *a, **k: dict(CFG, store_skip_rooms=[[30, 4]])
-    up = store.open_somewhere(None, log)
     checks.append(("store_skip_rooms [[30, 4]]: that room skipped, the store goes up in channel 16 room 5",
-                   (up, list(went)), (True, [("channel", 16), ("room", 5)])))
+                   search(), (True, [("channel", 16), ("room", 5)])))
     checks.append(("... and the log says so", "  kept out of (store_skip_rooms): ch 30 room 4" in logs, True))
     sync_client.load_config = lambda *a, **k: CFG
     went.clear()
     up = store.open_somewhere(None, log)
     checks.append(("... none listed: channel 30 room 4 tried first again", (up, list(went)), (True, [("channel", 30), ("room", 4)])))
-    # our last store stood in channel 30 room 4: the new one goes up in another room (owner, 2026-12-18: "every time a
-    # shop closes you go to another room to set up new shop"; OWNER_DECISIONS 299)
+    # our last store stood in channel 30 room 4: the new one goes up in another room (owner, 2026-12-18; OWNER_DECISIONS 299)
     json.dump({"channel": 30, "room": 4, "how": "found a spot"}, open(store.STORE_LOCATION, "w"))
-    went.clear()
-    chan.STATE["channel"] = 13
-    up = store.open_somewhere(None, log)
     checks.append(("our last store in channel 30 room 4: that room skipped, the store goes up in channel 16 room 5",
-                   (up, list(went), any("ch 30 room 4, kept out" in m for m in logs)),
+                   (*search(), any("ch 30 room 4, kept out" in m for m in logs)),
                    (True, [("channel", 16), ("room", 5)], True)))
     os.remove(store.STORE_LOCATION)
-    store.open_at_free_spot = lambda hwnd, room, db, log=print, door_only=False: "nothing"
+    store.open_at_free_spot = lambda hwnd, room, log=print, door_only=False: "nothing"
     rm.back_to_room_entrance = lambda hwnd, room, log=print, **k: True
     rm.leave_room = lambda hwnd, log=print, **k: True
     store.SEARCH_ROOMS = 1   # (one room looked into, no spot: the search over)
     cs._SPOT_CLAIMS.clear()
-    went.clear()
-    chan.STATE["channel"] = 13
-    up = store.open_somewhere(None, log)
-    checks.append(("a search that ends without a store drops its claim", (up, I in cs._SPOT_CLAIMS), (False, False)))
+    checks.append(("a search that ends without a store drops its claim", (search()[0], I in cs._SPOT_CLAIMS), (False, False)))
 finally:
-    (rm.where_am_i, rm.back_to_entrance, rm.enter_room, rm.change_channel_persistently, rm.back_to_room_entrance,
-     rm.leave_room) = saved_rm
-    for k, v in saved_store.items():
-        setattr(store, k, v)
-    chan.STATE.clear()
-    chan.STATE.update(saved_chan)
-    sync_client.load_config, traders.account = saved["load_config"], saved["account"]
     srv.shutdown()
 
 src = open(os.path.join(ROOT, "deploy", "push_server.py")).read()
 checks.append(("deploy/push_server.py sends central_server.py", "central_server.py" in src, True))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f"\n       got  {got}\n       want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

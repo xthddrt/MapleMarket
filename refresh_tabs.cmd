@@ -1,7 +1,6 @@
 @echo off
-rem Refresh the Fair price tab on the newest data and publish it to the website (about 2-3 minutes). The Scalp and
-rem Backtest tabs are left as they are (owner, 2026-10-11: they take too long); to refresh them too, run
-rem   .venv-research\Scripts\python.exe research\optimize\refresh_scalp.py --push
+rem Don't run it now (README.md, "The website's tabs"): it puts the models of before 2026-12-06 over the live prices.
+rem Refresh the Fair price tab on the newest data and publish it to the website (about 2-3 minutes).
 rem Double-click this file, or run it from a terminal. Needs the research packages in .venv-research (one time:
 rem   py -3.12 -m venv .venv-research
 rem   .venv-research\Scripts\python -m pip install --only-binary=:all: -r research\requirements.txt )

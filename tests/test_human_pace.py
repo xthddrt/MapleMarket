@@ -1,15 +1,16 @@
-"""The buy-order runner's pace (shop_reader.HUMAN; owner, 2026-11-25: "slow it down ... the only faster actions i want
-are when you go and actually execute the buy order"): glides, clicks, keys and typing at a person's times, the
-fastest people's on the way to a purchase (RUSH, tests/test_rush_pace.py). Input and sleeps stubbed, no game. Ends with "FAILURES: n"."""
+"""The buy-order runner's pace (shop_reader.HUMAN; owner, 2026-11-25): glides, clicks, keys and typing at a person's
+times, the fastest people's on the way to a purchase (RUSH, tests/test_rush_pace.py). Input and sleeps stubbed, no game.
+Ends with "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shop_reader as sr  # noqa: E402
 import store  # noqa: E402
 
 slept, pos = [], [0, 0]
-sr.time.sleep = slept.append
+sr.time.sleep = slept.append   # (every module's sleeps: the one time module)
 sr.gio.set_cursor_pos = lambda x, y: pos.__setitem__(slice(None), [x, y])
 sr.gio.cursor_pos = lambda: tuple(pos)
 sr.gio.mouse_down = sr.gio.mouse_up = lambda: None
@@ -39,7 +40,7 @@ def click_waits():
 scraper = (glide(500), glide(100))
 sr.HUMAN = True
 human = (glide(500), glide(100))
-# (both on the one distance curve since 2026-12-05, sr.rush_glide_s: the scraper's x SCRAPER_GLIDE, a person's x HUMAN_GLIDE)
+# (both on the one distance curve, sr.rush_glide_s: the scraper's x SCRAPER_GLIDE, a person's x HUMAN_GLIDE)
 checks.append(("a 500 px glide: the scraper's ~0.16-0.21 s, a person's ~0.37-0.49 s",
                (0.15 <= scraper[0] <= 0.22, 0.35 <= human[0] <= 0.5), (True, True)))
 checks.append(("a 100 px glide: the scraper's ~0.08-0.11 s, a person's ~0.19-0.26 s",
@@ -51,7 +52,6 @@ sr._last_key[:] = [None, 0.0]
 slept.clear()
 sr.press_key("esc")
 first = sum(slept)
-slept.clear()
 sr.press_key("backspace")
 sr._last_key[1] = sr.time.time()
 slept.clear()
@@ -59,7 +59,6 @@ sr.press_key("backspace")
 again = sum(slept)
 checks.append(("a key at a person's pace: a look first (0.18-0.4 s with the hold); the same key again: no look",
                (0.18 <= first <= 0.4, again <= 0.21), (True, True)))
-store.time.sleep = slept.append
 slept.clear()
 store.type_text("12345")
 typed = sum(slept)
@@ -71,7 +70,7 @@ checks.append(("typing 5 digits: a person's 1.5x the scraper's", (0.35 <= typed 
                (True, True)))
 sr.HUMAN = True
 sr.HUMAN_PACE[0] = store.LIST_PACE   # (store.add_listing, while it fills the store)
-# a price's digits (owner, 2026-12-17: ".1 to .25 with keys held atleast .04s ... don't overcorrect. i like the speed as is")
+# a price's digits (owner, 2026-12-17: 0.1 to 0.25 s apart, each key held at least 0.04 s, the speed otherwise as it was)
 t, downs, held, keep = [0.0], [], [], (sr.key_down, sr.key_up, store.time.sleep)
 store.time.sleep = lambda s: t.__setitem__(0, t[0] + s) if s >= 0 else checks.append(("a wait under 0", s, 0))
 sr.key_down, sr.key_up = lambda k: downs.append(t[0]), lambda k: held.append(t[0] - downs[-1])
@@ -101,20 +100,18 @@ import buyer  # noqa: E402
 import random  # noqa: E402
 
 
-def same_draws(pace, fn):
-    sr.time.sleep = slept.append   # (every module's sleeps: the one time module)
+def same_draws(pace):
+    """The last glide's sleeps, after a click and a key, at BUYER_PACE `pace`: the same random draws each time."""
     sr.BUYER_PACE[0] = pace
     random.seed(7)
-    slept.clear()
-    fn()
-    return sum(slept)
+    click_waits()
+    sr.press_key("esc")
+    return glide(300)
 
 
 for label, human_on, rush_on in (("a person's pace", True, False), ("on the way to a purchase (RUSH)", True, True)):
     sr.HUMAN, sr.RUSH = human_on, rush_on
-    base = same_draws(1.0, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
-    slow = same_draws(buyer.ORDER_PACE, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
-    quick = same_draws(buyer.QTY_PACE, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
+    base, slow, quick = same_draws(1.0), same_draws(buyer.ORDER_PACE), same_draws(buyer.QTY_PACE)
     checks.append((f"{label}: every glide, rest, press and key at ORDER_PACE 7.5% slower, at QTY_PACE 7.5% quicker",
                    (round(slow / base, 3), round(quick / base, 3)), (buyer.ORDER_PACE, buyer.QTY_PACE)))
 sr.BUYER_PACE[0] = buyer.ORDER_PACE
@@ -129,10 +126,4 @@ finally:
 checks.append(("a quantity box's QTY_PACE ends with its buy: ORDER_PACE again after", sr.BUYER_PACE[0], buyer.ORDER_PACE))
 sr.BUYER_PACE[0] = 1.0
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

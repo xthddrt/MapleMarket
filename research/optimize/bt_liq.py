@@ -77,12 +77,11 @@ def main(mode='all', out_name='bt_liq.json', from_h=0, quad=False, bands=False):
     Q = pd.DataFrame({'kind': q.key.map(kind).values, 'r': q.price_each.values / fair, 'fair': fair, 'e': expo})
     S = D['sales'].assign(r=lambda x: x.price / x.fair)
     S = S[S.h >= from_h]
-    fs = S.skind.isin(('sold_on_first_sight', 'partial_on_first_sight')).values
+    S = S.assign(fs=S.skind.isin(('sold_on_first_sight', 'partial_on_first_sight')))
     if mode == 'seen':
-        S = S[~fs]
+        S = S[~S.fs]
     W = np.where(np.isfinite(S.t_after), (S.t - S.t_after) * 24, np.nan)
-    S = S.assign(W=np.where(np.isfinite(W) & (W > 0), np.minimum(W, 48.0), 12.0),
-                 fs=S.skind.isin(('sold_on_first_sight', 'partial_on_first_sight')).values)
+    S = S.assign(W=np.where(np.isfinite(W) & (W > 0), np.minimum(W, 48.0), 12.0))
     out = {}
     for kd in ('nx', 'scroll'):
         def binned(df, w):
@@ -102,10 +101,10 @@ def main(mode='all', out_name='bt_liq.json', from_h=0, quad=False, bands=False):
             for b_, Ws in Wb.items():
                 base = float(e.get(b_, 0.0))
                 yb = float(y.get(b_, 0.0))
+                Wm = np.median(Ws)
                 ex = 0.0
                 for _ in range(30):
                     lam_b = yb / max(base + ex, 1e-6)
-                    Wm = np.median(Ws)
                     ex_new = nb[b_] * fs_exposure(lam_b, Wm)
                     if abs(ex_new - ex) < 1e-3 * max(ex, 1):
                         break
@@ -128,7 +127,6 @@ def main(mode='all', out_name='bt_liq.json', from_h=0, quad=False, bands=False):
         if bands:
             out[kd]['bands'] = band_fit(yy, ee, rr, L, BANDS[kd])
             print(f'{kd} bands:', [(round(10 ** z["Lc"] * 50_000), round(z["b"], 2)) for z in out[kd]['bands']])
-        # the raw curve at fair ~50k (|L| < 0.15) and overall, for the record
         print(f'{kd}: rate = exp({th[0]:.3f} + {th[1]:.2f}(r-1) + {th[2]:.2f}L + {th[3]:.2f}(r-1)L)  '
               f'units {yy.sum():,.0f} / listing-hours {ee.sum():,.0f}')
         for F in (5_000, 20_000, 50_000, 150_000, 500_000):

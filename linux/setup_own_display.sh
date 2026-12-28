@@ -5,9 +5,8 @@
 #
 #   cd ~/MapleMarket-N && MM_DISPLAY=:N linux/setup_own_display.sh
 #
-# Walled off (owner, 2026-12-03: "a full wall between the two that nothing is sharing any folders or data or access"): the
-# display's config.local.json is its own file, never a link to another checkout's (this script made such links until
-# 2026-12-03), and its Wine prefix, Chrome folder and sandbox state are its own (linux/display_walls.py check).
+# Walled off (owner, 2026-12-03): the display's config.local.json is its own file, never a link to another checkout's, and its
+# Wine prefix, Chrome folder and sandbox state are its own (linux/display_walls.py check).
 cd "$(dirname "$0")/.." || exit 1
 HERE=$PWD
 MAIN=${MM_MAIN:-$HOME/MapleMarket}
@@ -26,8 +25,8 @@ echo "-- programs"
 for p in Xwayland xdpyinfo xwininfo wine winetricks google-chrome python3 bwrap pasta curl openssl git; do
     command -v "$p" >/dev/null && ok "$p" || todo "$p is missing (linux/NEW_PC_SETUP.md, part 1)"
 done
-# (xdotool: no program here runs it, only a person following 4.4's keyboard-focus step; HOME-1, HOME-2, Mini-1 and Mini-5,
-#  2026-12-03: a TODO on every display of PCs that ran for weeks without it)
+# (xdotool: a note, not a TODO: a display runs without it. Used by 4.4's keyboard-focus step, by hand, and by own_display.sh,
+#  which puts the game's window back to its size)
 command -v xdotool >/dev/null && ok xdotool ||
     echo "  note  xdotool isn't installed: only by hand, 4.4's keyboard-focus step (sudo apt install xdotool)"
 command -v wine >/dev/null && { v=$(wine --version 2>/dev/null); case "$v" in wine-1[01].*) ok "$v";; *) todo "Wine is $v: Wine 10 or 11 is needed";; esac; }
@@ -65,7 +64,7 @@ print(os.path.expanduser(c.get("wine_prefix") or ""))
 sys.exit(1 if bad else 0)
 EOF
     ) || TODO=$((TODO+1))
-    VPN=1; [ "$(python3 home_line.py config.local.json)" = home ] && VPN=0   # (this PC's own line: only a buyer/seller, home_line.py)
+    VPN=1; [ "$(python3 home_line.py config.local.json)" = home ] && VPN=0   # (this PC's own line: a buyer/seller, or a scraper the owner allowed, home_line.py)
 fi
 if [ -x .venv/bin/python ]; then ok ".venv$( [ -L .venv ] && echo " (the PC's: $(readlink .venv))")"
 else todo "no .venv: ln -s $MAIN/.venv .venv (the PC's Python, part 2)"
@@ -128,8 +127,7 @@ print("        launcher's first \"Continue with Google\" (part 4, step 4.4). Nev
 sys.exit(1)
 EOF
 
-# (every game PC runs the desktop's extras off: owner, 2026-12-12, linux-B: "switch off all the gnome extras and have that as
-#  a default setting of todo in the set up guide"; linux/NEW_PC_SETUP.md part 1, step 7)
+# (every game PC runs with the desktop's extras off: owner, 2026-12-12; linux/NEW_PC_SETUP.md part 1, step 7)
 echo "-- this PC's memory (linux/memtrim.sh)"
 TRIM=$HERE/linux/memtrim.sh; [ -x "$TRIM" ] || TRIM=$MAIN/linux/memtrim.sh
 if [ ! -x "$TRIM" ]; then todo "no linux/memtrim.sh in $HERE or $MAIN: git pull there"

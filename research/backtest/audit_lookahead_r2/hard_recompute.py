@@ -89,7 +89,6 @@ def sup_hard(t, who, ch, room):
         j = bisect.bisect_right(c[0], t)
         # every complete crawl starting after the reading, finishing before the seller's next scan of any kind
         fins = c[1][j:]
-        st = c[0][j:]
         m = fins < nxt_seen
         if m.any():
             best = min(best, float(fins[m].min()))
@@ -174,7 +173,6 @@ def chan_min(bk, ch):
     return float(x.pe.min()) if len(x) else None
 
 
-rng = np.random.default_rng(7)
 rows = []
 # 1) buy checks: 50 eligible, 20 ineligible (K rule)
 fb = fair[fair.purpose == "buy_check"]
@@ -212,7 +210,6 @@ for r in pd.concat([e0.sample(30, random_state=14), e1.sample(30, random_state=1
 # 4) end marks: 20 keys with leftovers (lag does not apply at T_END in the engine)
 fe = fair[(fair.purpose == "end_mark") & fair.key.isin(set(buys.key))].sample(20, random_state=16)
 for r in fe.itertuples():
-    ti_save = lag
     n, Sm, sg = hard_sales(r.key, engine.T_END)
     bk = hard_book(r.key, engine.T_END, lifted_before(r.key, engine.T_END + 1))
     nb = 0 if bk is None else len(bk)
@@ -252,9 +249,6 @@ show = ["kind", "key", "t", "n_e", "n_h", "nb_e", "nb_h", "fair_e", "fair_h", "s
 print(bad[[c for c in show if c in bad]].to_string())
 
 # ------------------------------------------------------------------ book membership diffs, classified
-lid_by_key = {}
-for k, kd in data["keys"].items():
-    pass
 evb = ev[ev.universe.notna() & (ev.liftable == 1) & ~ev.placeholder].sort_values(["t", "listing_id"], kind="mergesort")
 lid_arr = {k: g.listing_id.values for k, g in evb.groupby("key", sort=False)}
 evi = ev.set_index("listing_id")

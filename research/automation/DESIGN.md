@@ -1,19 +1,15 @@
 # Three-account trader: design (draft for the owner, 2026-10-10)
 
-> **Pricing update (2026-10-10, final):** where this design says "sell at fair + b/2 sigma", b 0.5/0.5/0.75 or a
-> 20k mesos cap, the owner has since settled on: buy at fair x 10^(-1.0 sigma) for every kind and at least 25% below
-> fair (2026-10-11), **sell at fair**, at
-> no mesos cap, and of any item at most max(1, 10% of its 12 h volume) held (2026-10-11). See OWNER_DECISIONS.md and
-> research/optimize/strategy.py.
+> **Never built as written; kept as a record.** There is no `trader/` package, `trader.db` or `/api/trader/*`. What was
+> built instead: `pricing.py` (the prices), `buyer.py` and `orders.py` (buying), `store.py` (our store), `traders.py` with
+> the server's `/api/traders/*` (who buys and who sells; no items change hands between those accounts), and before it
+> `money_swap.py` and `trade.py` (one shop, its stock traded to the next host). The pricing below (b 0.5 / 0.5 / 0.75,
+> selling at fair + b/2 sigma, the 20,000 mesos cap) was replaced on 2026-10-10 and 10-11:
+> [OWNER_DECISIONS.md](OWNER_DECISIONS.md) 5.
 
-This is a design only. No code has been written for it. It builds on the owner's decisions in
-[OWNER_DECISIONS.md](OWNER_DECISIONS.md) and on four read-only analyses:
-- the game-control primitives ([notes/game_control_primitives.md](notes/game_control_primitives.md));
-- the game mechanics;
-- the fair-value service;
-- three-account coordination.
-
-Line numbers are as of commit f5a95ce.
+It builds on the owner's decisions ([OWNER_DECISIONS.md](OWNER_DECISIONS.md)) and four read-only analyses: the
+game-control primitives ([notes/game_control_primitives.md](notes/game_control_primitives.md)), the game mechanics, the
+fair-value service and three-account coordination. Line numbers are as of commit f5a95ce.
 
 Words used below:
 - **host**: the account sitting in its store.
@@ -28,8 +24,8 @@ Words used below:
 
 ## 0. Before anything is built: three things the owner must settle
 
-1. **The server.** The owner runs this game server (OWNER_DECISIONS #1); it is an automation research project.
-   Phase 1 below adds no new game actions; phases 2-4 do.
+1. **The server.** Settled: the owner runs this game server (OWNER_DECISIONS #1). Phase 1 below adds no new game
+   actions; phases 2-4 do.
 2. **Screenshots of the screens the code has never seen** (OWNER_DECISIONS #6), saved to samples/:
    - the buy quantity dialog, and the messages for not enough mesos, inventory full and sold meanwhile;
    - the inventory window (each tab, and its meso display);
@@ -111,8 +107,7 @@ the cap, so only cheaper pieces of it can ever be bought.
 - **Primitives:** typing digits and text; the inventory and meso readers; the owner-side store window; the
   trade window; name tags.
 - **Server side:** the trader prices step, trader.db, the `/api/trader/*` routes and the orchestrator.
-- **Packaging:** research/ is untracked in git. Anything the PCs or the server import (trader rules, the
-  prices step) must be committed, and new server files added to `FILES` in deploy/push_server.py.
+- **Packaging:** new files the server imports are added to `FILES` in deploy/push_server.py.
 
 ---
 
@@ -146,13 +141,11 @@ price_bundle (listing) = ask_each * bundle_size
 
 ### 4.1 Where the numbers come from
 The server publishes one file every hour, computed in its own light step of refresh_scalp.py, right after
-"fair events" and before the heavy export. A failing export then never stops the prices. (The analysis found
-the export may now fail: `engine.check_config` refuses the default fair fit, and export_scalp passes no
-`fair_t_fit`.)
+"fair events" and before the heavy export, so a failing export never stops the prices.
 
 The file is swapped in atomically with `export_scalp.swap_in(..., 'link')` and served at
-`GET /api/trader/prices` (section 7.2). Each PC polls it every 5-10 min (about 36 KB gzipped), keeps the last
-good copy on disk (`trader_cache/prices.json`), and decides locally.
+`GET /api/trader/prices` (section 7.2). Each PC polls it every 5-10 min, keeps the last good copy on disk
+(`trader_cache/prices.json`), and decides locally.
 
 | Age of the cached file (`now - snapshot_at`) | Buying | Listing / repricing |
 |---|---|---|
@@ -168,8 +161,7 @@ open. It returns at once (no clicks) unless every one of these holds for a row:
 1. Mode is `live` (otherwise the decision is only logged; section 9.2), and no kill switch is set
    (section 8).
 2. The reading is verified: `name_checked`, `price_checked` and `item_id_checked`, plus `stats_checked` for
-   equipment, and not `quantity_doubtful`. Only exact readings are bought; this is the data-accuracy rule
-   applied to money.
+   equipment, and not `quantity_doubtful`. Only exact readings are bought.
 3. The row is not sold (`sold` False, `quantity > 0`), and the bundle price is under the placeholder
    (10,000,000).
 4. The key is in `buy_list` and `eligible_buy` in the cached prices, and that file is at most 180 min old.
@@ -299,16 +291,15 @@ Opening 3-10 min. The store spot sits empty from CLOSE until X's store is open: 
 ### 5.6 Rollback rules (simple on purpose)
 - **No item has moved yet:** H reopens its store at its spot with its own items, X and Y resume scraping, and
   the rotation is `ROLLED_BACK`.
-- **At least one H→X round succeeded:** X is committed to hosting. X opens with what it holds. What did not
-  move stays with its giver (H or Y), keeps its lots in the ledger, and is handed over at the next rotation or
-  restock.
+- **At least one H→X round succeeded:** X hosts, with what it holds. What did not move stays with its
+  giver (H or Y), keeps its lots in the ledger, and is handed over at the next rotation or restock.
 - **A crashed or stale partner** (heartbeat over 3 min): its step fails at the deadline. The rotation goes on
   without it where it can:
   - Y missing: X hosts with H's items and its own.
   - H missing: X hosts with its own items. H's store is assumed closed (a store ends at logout).
 
 ### 5.7 Optional: restock without a full rotation (owner question 10)
-Bought items wait in scrapers' bags until the next rotation, and listing delay is the biggest measured cost.
+Without it, bought items wait in scrapers' bags until the next rotation (the listing delay of section 1).
 The host already closes its store every 2 h to reprice. A scraper holding at least `restock_min_value` (for
 example 10,000 at cost) could meet the host at that moment for an item-only handover (scraper gives, host
 receives), using the same trade round. This needs a short walk by the host to the Entrance and back, which only
@@ -384,10 +375,7 @@ The server computes it at the moment of opening (`GET /api/trader/store_plan`), 
 and the current prices. If the server cannot be reached, the host computes the same thing locally from the
 cached prices.json and its local copy of the ledger.
 
-- **Every key held is priced:**
-  - `ask_each = ceil(max(cost_each/0.97 + 1, fair_now * 10**(sell_k*sigma)))`;
-  - `cost_each` is the highest lot cost among the lots merged into the slot;
-  - a key with no fair price keeps its last listed ask, or its floor.
+- **Every key held is priced** by the rules of section 3 (`ask_each`, merged lots, a key with no fair price).
 - **Bundles.**
   - Stackables are listed as `bundle_size = 1` with `bundles = units`, split across slots only if one slot
     cannot hold them (unknown: owner question 16). 98% of listed rows in the market are bundles of 1, and
@@ -566,8 +554,8 @@ A `decision` event type carries dry-run decisions (section 9.2).
 ## 8. Failure handling and safety
 
 ### 8.1 Safety limits (defaults; the owner sets the numbers)
-- **Price.** Never buy above `buy_limit(now)`, and never at or above the placeholder price. Never list below
-  the floor. The floor is checked twice: by the server's plan, and locally just before typing.
+- **Price.** Never buy above `buy_limit(now)` or at the placeholder price or more. Never list below the floor, checked
+  twice: by the server's plan, and locally just before typing.
 - **Only verified readings** are bought, traded or priced.
 - **Spending:**
   - `max_per_buy` 20,000;
@@ -580,8 +568,7 @@ A `decision` event type carries dry-run decisions (section 9.2).
 - **Prices stale over 180 min, an unknown schema, or the server unreachable:** no buys (fail closed).
 - **An unknown outcome** (a `buy_unknown` or a trade mismatch) stops all buying and trading for that account
   until it has been reconciled.
-- **Trades:** never with anyone but the partner the server named for the current step. The meso field is never
-  typed into, and must read 0 on both sides before confirming. Trade invites from strangers are declined.
+- **Trades** (sections 5.3, 5.5): only with the partner the server named for the current step, and never any mesos.
 - **Kill switch, three layers:**
   1. A local file `STOP_TRADING.txt` in the repo folder stops every money action at once, while scraping goes
      on.
@@ -591,7 +578,7 @@ A `decision` event type carries dry-run decisions (section 9.2).
 
   A host that is killed keeps its store open; selling is safe.
 - **Dry run is the default.** `mode` is `live` only when the server says so for that account **and** the PC's
-  `config.local.json` has `"trader_live": true`. Both must agree.
+  `config.local.json` has `"trader_live": true`.
 - **Audit log:** every decision, reservation, buy, listing, sale, trade round and command result is an
   append-only `events` row on the server and a line in `logs/trader.log`, with before and after screenshots.
   How long the screenshots are kept is the owner's choice (central images are kept 14 days today).
@@ -649,8 +636,7 @@ mesos and posts an `inventory` event.
 ### 9.2 Dry run on the live scrapers (Windows PCs; no new game actions)
 - The buy hook runs in every room. It reads the meso box (a read only) and logs `decision` events: "would buy
   20 x Iron Ore at 290 (limit 357), cost 5,800, cap left 14,200". It clicks nothing.
-- The server keeps them, and a review tab shows them.
-- After a few days this shows:
+- The server keeps them, and a review tab shows them. After a few days:
   - how many buys the rules would make, and how many mesos they would spend;
   - which rows tempt it, with screenshots to check by eye;
   - whether the "would buy" rows later sold to someone else at those prices (evidence of real edge);
@@ -666,8 +652,8 @@ mesos and posts an `inventory` event.
   messages. Reprice once, close.
 
 ### 9.4 Staged live
-- **Day 1-2:** live buying with `max_per_buy` 1,000, `max_per_pass` 5,000 and only stackables. The owner checks
-  each buy's screenshots.
+- **Day 1-2:** live buying within the first-days limits of section 8.1, only stackables. The owner checks each buy's
+  screenshots.
 - **Then:** the full limits; equipment only after its stats checks have been looked at.
 - **Rotation:** first attended, then unattended.
 
@@ -693,9 +679,8 @@ effects over windows.
 
 ## 11. Open questions for the owner
 
-1. **Server.** Answered: the owner's own server (OWNER_DECISIONS #1).
-2. **Accounts.** Which character name is on which machine
-   (desk1, desk2, Mac)? Can you capture each one's name tag?
+1. **Server.** Answered (section 0).
+2. **Accounts.** Which character name is on which machine (desk1, desk2, Mac)? Can you capture each one's name tag?
 3. **Buying in this client.** Do you select the row and press BUY ITEM, or double-click the row? What does the
    quantity dialog look like? What messages appear (not enough mesos, inventory full, sold meanwhile)? Is the
    number next to the coin in a shop window your own mesos?
@@ -733,13 +718,13 @@ effects over windows.
 
 ## 12. Review (adversarial, 2026-10-10)
 
-A read-only review of sections 0-11. Line numbers are as of f5a95ce. Severity: **blocker** (must be settled
-before the phase it gates), **high** (will lose money or break the rotation in normal use), **medium** (will
-break in a predictable case), **low** (cleanup). Each finding ends with the change I propose.
+A read-only review of sections 0-11. Severity: **blocker** (must be settled before the phase it gates), **high** (will
+lose money or break the rotation in normal use), **medium** (will break in a predictable case), **low** (cleanup). Each
+finding ends with the change I propose.
 
 ### 12.1 Blockers
 
-1. **The server (resolved).** The owner runs the server (OWNER_DECISIONS #1), so no outside terms apply.
+1. **The server.** Resolved (section 0).
 2. **The 3% meso-trade fee is assumed, not measured (blocker for phase 4, high for ROI).** The whole rotation
    exists to avoid that fee. No source confirms it for the trade window: the 3% that is confirmed is the store
    fee on sales. Old GMS taxed trades on a sliding scale, close to 0% for small amounts. If the real fee on
@@ -863,9 +848,8 @@ break in a predictable case), **low** (cleanup). Each finding ends with the chan
 
 ### 12.4 Low
 
-1. **README and CLAUDE.md still say "Scraping PC: never move the character inside a Free Market room"**,
-   with no exception for the host. A later Claude session on a scraping PC will follow them. **Change:** once
-   the owner confirms OWNER_DECISIONS #2, add the host exception to both.
+1. **The rule "never move the character inside a Free Market room" had no exception for the host.** Done: README's
+   working rules have it (owner, 2026-10-10), and CLAUDE.md no longer states the rule.
 2. **Unclear units.** "About 60 map px apart" (5.3) against the example's `giver_x 112.0, receiver_x 118.0`,
    which is 6 minimap px or 96 game px (MINIMAP_SCALE 16). **Change:** state which unit is meant.
 3. **Two-account pass time** is given as "about 4 h" (5.8), but 2 x 1.5 h makes 3 h. Halving the scrapers

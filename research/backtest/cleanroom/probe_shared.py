@@ -12,17 +12,15 @@ buys = tr[tr.event == 'buy']; fills = tr[tr.event == 'fill']
 
 # (1) duplicate shops in an as-of book: same seller with >1 live scan at t
 rng = np.random.default_rng(0)
-dups = 0; checks = 0; dup_rows = 0
+dups = 0; checks = 0
 scans = ev.drop_duplicates('scan_id')[['scan_id', 'who', 't', 'valid_until', 'channel', 'room']]
 for t in rng.uniform(T_START, T_END, 300):
     live = scans[(scans.t < t) & ~(scans.valid_until <= t) & ((t - scans.t) * 24 <= 3)]
     c = live.groupby('who').size()
-    checks += 1; dups += int((c > 1).sum()); dup_rows += int(c[c > 1].sum())
+    checks += 1; dups += int((c > 1).sum())
 print(f'(1) 300 random t: sellers with >1 live reading in the book: {dups} total ({dups/checks:.2f} per t); '
       f'mean live shops per t {len(scans)/1:.0f} scans overall')
-# same with the buy instants and how many book rows the duplicates carry for bought keys
 # (2) phantom of lifted quotes: same seller, same key, same price_bundle, same bundle, later obs, other lineage
-e2 = ev.set_index('quote_id')
 lin = dict(zip(ev.quote_id, ev.lineage_id))
 who_by_q = ev.drop_duplicates('quote_id').set_index('quote_id').who
 ph = 0; ph_obs = 0; ph_lots = []

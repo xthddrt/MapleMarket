@@ -14,7 +14,7 @@ the end mark up to the window's own end (horizon_end); fair_v3 fitted on data st
 window's start (prev: fill_table_T-24h.json, recent: fill_table_T-12h.json; review 1.1). The optimistic case runs the
 same windows with every p(k) at the upper end of its 90% interval (strategy.OPT_Z).
 J (the score, labelled NET on the page; owner, 2026-10-11) per item and window = the engine's net (checked lot by lot
-here; was its net_mark_le_cost). Store slots and the store: strategy.candidates / store_fcfs. Pass rule (owner):
+here). Store slots and the store: strategy.candidates / store_fcfs. Pass rule (owner):
 NET > 0 in BOTH windows and total NET >= 10,000; passing items are ranked by NET per slot-hour over both windows.
 Store numbers (review 1.2):
   out of sample (the headline): the item list is chosen on the previous 12 h only (items with J > 0 there, ranked by
@@ -187,7 +187,7 @@ def by_key(res):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=OUT)
-    ap.add_argument("--context-h", type=float, default=24.0)   # (owner, 2026-10-11: 24 h before; was 12)
+    ap.add_argument("--context-h", type=float, default=24.0)   # (owner, 2026-10-11)
     ap.add_argument("--step-min", type=float, default=10.0)
     ap.add_argument("--swap", choices=("dir", "link"), default="dir",
                     help="dir: rename the folder in (default); link: --out is a symlink switched atomically (server)")
@@ -274,7 +274,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
         kd, b = kind[key], ST.B_KIND[kind[key]]
         J, J_alt, sh_w, it_w, kb_all, kf_all, ke_all, hf_all, n_ent = {}, {}, {}, {}, [], [], [], [], 0
         for n in names:
-            _, _, a, e, _ = next(w for w in wins if w[0] == n)
+            e = split[n][1]
             for opt in (False, True):
                 R = runs[(n, opt)][0]
                 it = R["items"].loc[key]

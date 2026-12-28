@@ -1,5 +1,4 @@
-"""The market's sales and quotes on this PC, without the 7 GB database (owner, 2026-12-14: "when i want to do backtest or
-anything to just pull the sales and quotes data themselves instead of all the other useless things").
+"""The market's sales and quotes on this PC, for backtests, without the 7 GB database (owner, 2026-12-14).
 
     .venv/bin/python tools/market_tape.py pull [--last N]      # the whole of it from the server (~310 MB, ~9 minutes;
                                                                #  ~2 GB on disk, 12-14)
@@ -12,19 +11,18 @@ pull   one read-only pass over the server's central.db (one read transaction, th
        seconds, NaN = NULL); short texts (seller, kind, ...) as codes (.npy, -1 = NULL) + their values (.json); stats and
        serials as one utf-8 blob a column (.bin + .off.npy). The new copy replaces the old one only once complete.
        --last N: only each big table's newest N rows (a quick try).
-Avoid the server's refresh runs at about :20 and :50.
+Avoid the server's refresh runs, at :05, :20, :35 and :50.
 
 In research code:
     import market_tape as T          (sys.path: <repo>/tools)
-    s = T.sales()                    # extract.py's sales: item, group, t (julian day), lp (log10 price each), m, ...
-    q = T.quotes()                   # extract.py's quotes: unsold listings of each shop session's first read, ours as anyone's
+    s = T.sales()                    # every sale: item, group, t (julian day), lp (log10 price each), m, ...
+    q = T.quotes()                   # every quote: unsold listings of each shop session's first read, ours as anyone's
     L = T.load("listings")           # any table: {column: array (memory-mapped)}
     T.values("scans", "seller")      # a coded column's values; T.texts("listings", "stats", rows) a blob column's
     T.meta()                         # sqlite3 connection to meta.db (game_items, nx_trade_reads)
 """
 import hashlib
 import json
-import math
 import mmap
 import os
 import shlex
@@ -289,7 +287,7 @@ def jd(unix_s):
 
 
 def _is_equip(item, folder):
-    """extract.py's equipment: game_items category Equip, not cash."""
+    """Which items are equipment: game_items category Equip, not cash."""
     with meta(folder) as db:
         eq = {i for (i,) in db.execute("SELECT item_id FROM game_items WHERE category = 'Equip' AND COALESCE(is_cash, 0) = 0")}
     u, inv = np.unique(item, return_inverse=True)
@@ -297,7 +295,7 @@ def _is_equip(item, folder):
 
 
 def _equip_groups(table, rows, item, folder):
-    """extract.variant per row: blake2b-64 of item|equip_feed.copy_key (0: no key). Each distinct stats text parsed once,
+    """Each row's copy group: blake2b-64 of item|equip_feed.copy_key (0: no key). Each distinct stats text parsed once,
     read straight from the blob (millions of equipment rows: no list of texts in memory)."""
     sys.path.insert(0, ROOT)
     import equip_feed as ef
@@ -321,11 +319,11 @@ def _equip_groups(table, rows, item, folder):
     ck_of = {i: c for c, i in key_id.items()}
     g = np.array([0 if ck_of[k] is None else int.from_bytes(hashlib.blake2b(f"{it}|{ck_of[k]}".encode(), digest_size=8)
                                                             .digest(), "little", signed=True) for it, k in pair_id], np.int64)
-    return g[pid] if len(pid) else np.zeros(0, np.int64)
+    return g[pid]
 
 
 def _each(item, price, bundle):
-    """extract.py's price each: a set of stars or bullets one unit, else the price over the bundle."""
+    """The price each: a set of stars or bullets one unit, else the price over the bundle."""
     sys.path.insert(0, ROOT)
     import trade_items
     rech = np.isin(item // 10000, trade_items.RECHARGE)
@@ -333,9 +331,9 @@ def _each(item, price, bundle):
 
 
 def sales(folder=DEST):
-    """Every sale as extract.py / fair_table.py take it: {item, equip (bool), group (equipment: its copy group, else the
-    item; 0 = an equipment sale without readable slots), t (julian day), lp (log10 price each), m (mesos, else the price
-    each), id, seller (codes; values("sales", "seller"))}."""
+    """Every sale: {item, equip (bool), group (equipment: its copy group, else the item; 0 = an equipment sale without
+    readable slots), t (julian day), lp (log10 price each), m (mesos, else the price each), id, seller (codes;
+    values("sales", "seller"))}."""
     s = load("sales", ("id", "item_id", "unit_price", "bundle_size", "mesos", "t", "seller"), folder)
     item, price, bundle = num(s["item_id"]), num(s["unit_price"]), num(s["bundle_size"])
     pe = _each(np.nan_to_num(item).astype(np.int64), price, np.nan_to_num(bundle, nan=1.0))
@@ -350,8 +348,8 @@ def sales(folder=DEST):
 
 
 def quotes(folder=DEST):
-    """Every quote as extract.py takes it: the unsold listings (price over 0) of the FIRST read of each shop session (a
-    read with no session its own), our own stores' as anyone's (OWNER_DECISIONS 251): {item, equip, group, t (julian day of the read), lp, id,
+    """Every quote: the unsold listings (price over 0) of the FIRST read of each shop session (a read with no session its
+    own), our own stores' as anyone's (OWNER_DECISIONS 251): {item, equip, group, t (julian day of the read), lp, id,
     scan_id}."""
     sc = load("scans", ("id", "t", "session_id"), folder)
     sid, sess = np.asarray(sc["id"], np.int64), num(sc["session_id"])
@@ -380,8 +378,7 @@ def quotes(folder=DEST):
 
 
 def self_check():
-    """A tiny database through the whole path (the reading side run here, not over SSH): NULLs, types, codes, blobs,
-    first reads of a session, our stores and sold listings left out of the quotes, equipment groups."""
+    """A tiny database through the whole path (the reading side run here, not over SSH)."""
     import tempfile
     d = tempfile.mkdtemp(prefix="mm_tape_")
     db = sqlite3.connect(os.path.join(d, "c.db"))

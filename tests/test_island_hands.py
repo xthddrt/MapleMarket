@@ -1,10 +1,10 @@
-"""new-to-fm/maple_island.py's hands (owner, 2026-12-03: "i want humanized inputs. so one thing that is unhuman is when
-you move towards a snail or move in general with twitches of keyboard arrows"): Player.steer() and step() on a clock of
-their own and keys that are only written down (no game), and a snail approach with the screen's jitter as on mini-4 :8;
-input_review's numbers on a made-up key log. Prints each check and ends with "FAILURES: n"."""
+"""new-to-fm/maple_island.py's hands press as a person does, no twitches of the arrows (owner, 2026-12-03): Player.steer()
+and step() on a clock of their own and keys that are only written down (no game), and a snail approach with the screen's
+jitter as on mini-4 :8; input_review's numbers on a made-up key log. Prints each check and ends with "FAILURES: n"."""
 import os
 import random
 import sys
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "new-to-fm"))
@@ -43,7 +43,7 @@ class NoGame:
 def player():
     clock = Clock()
     p = mi.Player.__new__(mi.Player)
-    p.st, p.keys, p.hold_since, p.facing, p.walking = NoGame(), set(), {}, 1, 0
+    p.st, p.keys, p.hold_since, p.facing = NoGame(), set(), {}, 1
     p.init_hands(clock)
     p.gio = Keys(clock)
 
@@ -70,7 +70,7 @@ def arrows(p):
 random.seed(7)
 checks = []
 
-# --- a wish that flips every look (the screen's jitter, the old "coming" / stop-at-100 edge): the hands don't follow it
+# --- a wish that flips every look (the screen's jitter): the hands don't follow it
 p, clock = player()
 run(p, clock, [1, 0] * 50)
 checks.append(("walk / stand flipping every look for 5 s: no arrow pressed", arrows(p), []))
@@ -123,7 +123,6 @@ p, clock = player()
 run(p, clock, [1] * 20)
 p.hold("right", False)
 p.hold("left", True)
-run(p, clock, [])
 for _ in range(20):
     if p.steering:
         p.steer(p.wish, p.wish_urgent)
@@ -153,7 +152,7 @@ checks.append(("taps of 0.1 s: never all alike, 0.085-0.13 s", (len(set(taps)) >
 
 # --- a snail approach as on mini-4 :8: it comes at 40 px/s from 400 px, the screen's place for it jitters +-6 px each
 #     look; the fight's wish each look is approach_go's; we walk 154 px/s while an arrow is down. The attack takes over
-#     at START_PX (the fight's "ahead"): the run ends there.
+#     at START_PX at the latest (the fight's "ahead"): the run ends there.
 for seed in range(5):
     random.seed(seed)
     p, clock = player()
@@ -195,10 +194,4 @@ checks.append(("input_review: arrows, short ones, turn-arounds, stutters",
                (r["arrow presses"], r["arrows under 0.15 s"], r["turn-arounds within 0.5 s"],
                 r["stutters (same arrow within 0.2 s)"]), (3, 2, 1, 1)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print("ok  " if ok else "FAIL", name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -1,5 +1,5 @@
 """The market database's tables and views (shared by the scraper on each PC and the central server,
-which can't import the Windows-only screen reading code)."""
+which doesn't have the screen reading code)."""
 import sales
 
 
@@ -72,17 +72,18 @@ def ensure(db):
             FROM listings l JOIN scans s ON s.id = l.scan_id;
     """)
     crawl_columns = [r[1] for r in db.execute("PRAGMA table_info(crawls)")]
-    # server_shop_count / server_shops: the shops the game server listed in the room when it was entered (packet_shop,
-    # 2026-11-15): their count, and [{"owner_id", "title", "shop_id"}] as JSON; NULL without client-server's recording.
-    # shops_known: shops not opened because this PC had read them before (the same channel, seller and shop number;
-    # crawl_shops outcome 'known'): they count as read for the room's freshness with shops_logged (owner, 2026-11-15)
+    # server_shop_count / server_shops: the shops the game server listed in the room when it was entered (packet_shop):
+    # their count, and [{"owner_id", "title", "shop_id"}] as JSON; NULL without its recording.
+    # shops_known: shops not opened because some PC had read them before (the same channel, seller and shop number;
+    # crawl_shops outcome 'known'): with shops_logged they count as read for the room's freshness (owner, 2026-11-15)
     for col, kind in (("channel_confirmed", "INTEGER"), ("server_shop_count", "INTEGER"), ("server_shops", "TEXT"),
                       ("shops_known", "INTEGER")):
         if col not in crawl_columns:
             db.execute(f"ALTER TABLE crawls ADD COLUMN {col} {kind}")
     scan_columns = [r[1] for r in db.execute("PRAGMA table_info(scans)")]
-    # source 'server': read from the game server's data (packet_shop), else NULL (the screen); seller_id: the seller's
-    # character id there (stays the same when the name is read differently); shop_id: the shop's id in the room.
+    # source 'server': read from the game server's data (packet_shop), 'own': a sale of our own store (own_sales), else
+    # NULL (the screen); seller_id: the seller's account number in the server's data (stays the same when the name is
+    # read differently); shop_id: the shop's id in the room.
     for col, kind in (("title_checked", "INTEGER"), ("title_image", "TEXT"), ("seller_checked", "INTEGER"),
                       ("seller_image", "TEXT"), ("source", "TEXT"), ("seller_id", "INTEGER"), ("shop_id", "INTEGER")):
         if col not in scan_columns:
@@ -90,9 +91,9 @@ def ensure(db):
     db.execute("CREATE INDEX IF NOT EXISTS idx_scans_shop ON scans(seller_id, shop_id)")   # (a shop read before)
     columns = [r[1] for r in db.execute("PRAGMA table_info(listings)")]
     # From the game server's data (packet_shop), else NULL: listed_quantity, the items first put up in the slot (sold or
-    # not; not for throwing stars and bullets, whose slot is one stack); serial, the copy's own id (equipment, NX items,
-    # stars: the same copy in another shop later is the same serial); upgrades, scrolls that took; expires_at, when a
-    # time-limited item ends (NULL: never); tag, the name on an item; pet_name / pet_level.
+    # not; 1 for a throwing star or bullet set); serial, the copy's own id (equipment, NX items, stars: the same copy in
+    # another shop later is the same serial); upgrades, scrolls that took; expires_at, when a time-limited item ends
+    # (NULL: never); tag, the name on an item; pet_name / pet_level.
     for col, kind in (("name_checked", "INTEGER"), ("stats", "TEXT"), ("stats_checked", "INTEGER"),
                       ("item_id", "INTEGER"), ("reused_from", "INTEGER"), ("listed_quantity", "INTEGER"),
                       ("serial", "TEXT"), ("upgrades", "INTEGER"), ("expires_at", "TEXT"), ("tag", "TEXT"),
@@ -101,16 +102,14 @@ def ensure(db):
             db.execute(f"ALTER TABLE listings ADD COLUMN {col} {kind}")
     sales.ensure_table(db)   # also adds the scans and listings columns sales reads
     sales.sets_as_one(db)    # (a star or bullet set: one item, owner 2026-11-19; once, then nothing to do)
-    # A scan's listings and a crawl's scans (the offers views, the review page): on a made-up database
-    # of 76k scans and 765k listings, the offers views 1.5 s -> 0.4 s and the review page's Shops tab
-    # 9.5 s -> 0.9 s with these (2026-10-09). After ensure_table: old databases get scans.crawl_id there.
+    # A scan's listings and a crawl's scans: the offers views and the review page's Shops tab are several times slower
+    # without these. After ensure_table: old databases get scans.crawl_id there.
     db.executescript("""
         CREATE INDEX IF NOT EXISTS idx_listings_scan ON listings(scan_id);
         CREATE INDEX IF NOT EXISTS idx_listings_serial ON listings(serial);   -- a copy's history (the server's data)
         CREATE INDEX IF NOT EXISTS idx_scans_crawl ON scans(crawl_id);
     """)
-    # Each item's prices by channel and room (offers now, and sales), to compare locations: e.g.
-    # whether a room or channel commands a premium for the same item.
+    # Each item's prices by channel and room (offers now, and sales): does a place command a premium?
     db.executescript("""
         DROP VIEW IF EXISTS price_by_location;
         CREATE VIEW price_by_location AS
@@ -133,16 +132,15 @@ def ensure(db):
 def ensure_views(db):
     """(Re)create the offers views; also on their own, by the review page (no table is touched)."""
     db.executescript("""
-        -- Offers by Free Market room (channel + room), as of each room's latest visit. The central
-        -- server numbers rows in the order they arrive from the PCs, not the order shops were visited,
-        -- so this goes by visit time: julianday(), since each PC writes its own UTC offset and text
-        -- order can then be wrong. The owner's decisions (2026-10-09):
+        -- Offers by Free Market room (channel + room), as of each room's latest visit. By visit time, not
+        -- row number: the central server numbers rows in the order they arrive from the PCs. julianday(),
+        -- since each PC writes its own UTC offset and text order can then be wrong.
+        -- The owner's decisions (2026-10-09):
         -- - A room's version is its latest complete crawl (every shop found was tried; channel not shown
-        --   wrong). One that found no shop counts too: quiet channels' rooms 9-11 really hold 0-2 shops
-        --   (desk2, 2026-10-09), and the room was confirmed by name before looking. The shops it read are current, each with
-        --   its newest usable reading; so are shops read since, by an interrupted crawl or another PC
-        --   (each reading judged by its own time): an interrupted crawl never hides a shop or makes one
-        --   look older than it is.
+        --   wrong), one that found no shop too: quiet channels' rooms 9-11 really hold 0-2 shops. The
+        --   shops it read are current, each with its newest usable reading; so are shops read since, by an
+        --   interrupted crawl or another PC (each reading judged by its own time): an interrupted crawl
+        --   never hides a shop or makes one look older than it is.
         -- - A shop read there or since whose newest reading couldn't be used (not read to the end, or
         --   left out) keeps its newest usable reading in the room, flagged last_visit_unopened
         --   (last_visit_outcome 'left_out').
@@ -152,11 +150,10 @@ def ensure_views(db):
         --   sign is at the same point on every visit), flagged last_visit_unopened. Not when that seller
         --   has been seen since somewhere else, or when a complete crawl since tried every shop it found,
         --   didn't scan them and found no shop it couldn't open or read at their spot (closed).
-        --   Where that crawl has the game server's list of the room's shops (crawls.server_shops, 2026-11-15) and
-        --   the reading its seller id and shop number, the list decides instead: a shop in it is still there (a
+        --   Where that crawl has the game server's list of the room's shops (crawls.server_shops) and the
+        --   reading its seller id and shop number, the list decides instead: a shop in it is still there (a
         --   shop read before isn't opened again: outcome 'known'), whatever a shorter crawl in between found;
-        --   one not in it has closed, whoever now stands at its spot. (Until 2026-11-22 a full shop's spot kept
-        --   the last seller's listing, 233 of 14,378 shops, and one short crawl hid a shop that was still listed.)
+        --   one not in it has closed, whoever now stands at its spot.
         -- - At each spot only the newest reading stands: a shop where a later usable reading found
         --   another seller's shop (even an interrupted crawl's) is gone.
         -- - Crawls from before shop spots were recorded (no crawl_shops rows): only the shops they read
@@ -165,8 +162,8 @@ def ensure_views(db):
         -- - A room with no complete crawl yet: every shop read there counts (room_visit_complete = 0),
         --   rather than dropping the shops an interrupted crawl didn't reach.
         -- A seller has one shop: a later reading (usable or not) in another room means they moved. Left
-        -- out: scans from a crawl whose channel turned out wrong (channel_confirmed = 0: labelled with
-        -- the wrong channel), and scans without a channel, room or seller (they can't be placed).
+        -- out: scans from a crawl whose channel turned out wrong (channel_confirmed = 0), and scans
+        -- without a channel, room or seller (they can't be placed).
         -- offer_scans: per room, the reading behind each seller's listing there: is_current 1 for
         -- current_offers, 0 for previous_offers (their newest usable reading in a room where it isn't
         -- current; older readings are in listing_log).
@@ -263,14 +260,14 @@ def ensure_views(db):
         -- What was read exactly: name_checked, price_checked, stats_checked (the item row), item_id_checked
         -- (only one game item has that name; the id is still a guess when the name isn't checked),
         -- seller_checked, title_checked (the scan). NULL: not known (older readings): not verified.
-        -- (Added at the end of both views, 2026-10-09: what read them by position keeps working.)
-        -- The game server's data (packet_shop, 2026-11-15), also at the end: listed_quantity, serial, upgrades,
-        -- expires_at, tag, pet_name, pet_level (NULL for screen readings), and the scan's source / seller_id.
+        -- From the game server's data (packet_shop; NULL for screen readings): listed_quantity, serial,
+        -- upgrades, expires_at, tag, pet_name, pet_level, and the scan's source / seller_id.
+        -- New columns go at the end of both views: what reads them by position keeps working.
         -- "+li.item_id": game_items copied from the server has untyped columns, and comparing them with
-        -- an INTEGER column converts them, so no index (not even an automatic one) could be used: 0.38 s
-        -- for desk2's 2,486 offers on 2026-10-09, 0.01 s with "+" (the ids are integers on both sides).
+        -- an INTEGER column converts them, so no index (not even an automatic one) could be used: 40 times
+        -- slower without the "+" (the ids are integers on both sides).
         -- CROSS JOIN keeps this order (the few offer scans first): SQLite otherwise chose to scan every
-        -- listing, 6.7 s instead of 0.55 s for previous_offers on a made-up 765k listings (2026-10-09).
+        -- listing, 12 times slower for previous_offers.
         CREATE VIEW current_offers AS
             SELECT li.item_name, li.quantity, li.bundle_size, li.price,
                    1.0 * li.price / li.bundle_size AS price_each,

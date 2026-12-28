@@ -1,6 +1,6 @@
 """Read-only, on the server (2026-12-13 ~18:15 CST): deals per new shop, set-up shops vs the rest (6 h); one scraper more or less.
 Run on the server with python3."""
-import sqlite3, json, collections, math, time, sys, bisect
+import sqlite3, json, collections, math, time, sys
 from datetime import datetime, timezone
 sys.path.insert(0, "/srv/market/app")
 import buy_rule, trade_items

@@ -1,6 +1,6 @@
 """Live (value base) vs list-fair base, both 4 d, N+2, each with its refitted curve (onegraph_score.json): how far the base
 moves on every replay offer, and the bids on every copy either rule buys."""
-import json, math, pickle, sqlite3, importlib.util
+import json, pickle, importlib.util
 import numpy as np
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -9,14 +9,13 @@ spec = importlib.util.spec_from_file_location("og", f"{H}/onegraph.py"); O = imp
 sc = json.load(open(f"{H}/onegraph_score.json"))
 cv, cl = sc["value_h4_a2"]["curve"], sc["list_h4_a2"]["curve"]
 D = pickle.load(open(f"{O.A.S}/agree/pass_h4.pkl", "rb"))
-ratio, base_v = [], []
+ratio = []
 by = {}
 for z in D["rows"]:
     v, N, *_, sd, sdl = z["x"]
     if v < 60_000: continue
     bv, bl = O.base("value", 2, v, N, sd, z["sell"], z["sv"]), O.base("list", 2, v, N, sd, z["sell"], z["sv"])
-    if bv > 0 and bl > 0:
-        ratio.append(bl / bv); base_v.append(bv)
+    if bv > 0 and bl > 0: ratio.append(bl / bv)
     by[(O.names.get(z["copy"][0], "?"), round(z["p"]), round(z["t"]))] = (z, bv, bl)
 ratio = np.array(ratio)
 key = lambda b: (b[0], b[1], b[2])

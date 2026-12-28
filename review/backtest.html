@@ -80,10 +80,9 @@
 <script src="/colfilter.js"></script>
 <script>
 // The Backtest tab, item by item, to check by eye that its buys and sells make sense: by default the Scalp strategy
-// on the latest 12 h with unlimited slots (the Scalp tab's recent window, the same run). The data is written by
-// research/backtest/export_web.py (served by review_server.py: /api/backtest/items and /api/backtest/item?key=...).
-// The chart, the trade list and the helpers are review/chart.js (shared with scalp.html). Times are unix ms, prices
-// mesos per item.
+// on the last 24 h as one run with unlimited slots (the recent 12 h while the 24 h can't be measured). The data is written
+// by research/backtest/export_web.py. Retired (owner, 2026-10-13): review_server.py sends /backtest to /fair and has no
+// /api/backtest. The chart, the trade list and the helpers are review/chart.js. Times are unix ms, prices mesos per item.
 const API = "/api/backtest";
 const S = {items: [], meta: null, sort: {k: "net", dir: -1}, f: {q: "", cat: "", traded: false}, view: [], sel: null,
            ctx: true, log: false, robust: true, adj: true, rings: false, cache: {}, item: null, reloaded: null};

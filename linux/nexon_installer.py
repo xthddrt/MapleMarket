@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Nexon's launcher installer as each display downloads it for itself (linux/new_display.sh, through the display's own VPN:
-linux/vpn_netns.sh fetch), and whether a file is it. One copy kept for every display is gone (owner, 2026-12-03: "a full wall
-between the two that nothing is sharing any folders or data or access"): two downloads that morning were the same size,
-7,880,968 bytes, and differed in their bytes, so one display's copy may hold something of its own download.
+linux/vpn_netns.sh fetch), and whether a file is it. Never one copy for two displays (owner, 2026-12-03: nothing shared): two
+downloads of the same size differed in their bytes, so a copy may hold something of its own download.
 
 A file is taken for it when it is a Windows program (MZ, PE) that is an NSIS installer (the "Nullsoft" self-extractor) and
 carries an Authenticode certificate issued to NEXON Korea Corporation (read with openssl). A sanity check of what came from
@@ -12,7 +11,6 @@ Nexon's own server over HTTPS, not a full signature verification.
     python3 linux/nexon_installer.py check FILE     exit 0: it is (one line: size, sha256, signer); 1: it isn't (why)
 """
 import hashlib
-import os
 import struct
 import subprocess
 import sys

@@ -1,17 +1,16 @@
-// Paste into the display from the owner's own computer (owner, 2026-12-25: "right now I can't copy paste into a Wayland
-// display and have to type everything myself"). linux/remote_view.sh serves noVNC's page with this module added.
+// Paste into the display from the owner's own computer (owner, 2026-12-25). linux/remote_view.sh serves noVNC's page with
+// this module added.
 //
 // Ctrl+V (Cmd+V on a Mac, or Shift+Insert) on the display's picture types the owner's clipboard into the display, key by
 // key, wherever its cursor is: Chrome's Google sign-in, the launcher, the game. Up to 2,000 characters a paste, English
 // letters, digits, symbols and new lines (others came out jumbled, x11vnc changing the keyboard map for each: left out,
 // with a note at the top of the view).
 // Why typed, and not through the display's clipboard: x11vnc 0.9.16 on these Xwayland displays logs "Set CLIPBOARD" for
-// what noVNC sends and then doesn't own it (tested 2026-12-25 on a throwaway display: nothing to paste there; a plain X
-// program owns it fine), so noVNC's Clipboard panel and Ctrl+V in the display gave nothing. Key presses need nothing of it.
+// what noVNC sends and then doesn't own it (tested 2026-12-25): there is nothing to paste there. Key presses need nothing
+// of it.
 // Why the hidden text box: the view is plain http on the Tailscale address, where a browser won't let a page read the
 // clipboard itself; a paste the owner makes into a text box of the page is always allowed. So for that one key press the
-// focus moves to a hidden text box, the browser pastes into it, and its text is typed into the display. Works in the
-// owner's Firefox 153 (2026-12-25: three pastes into :16's Google sign-in).
+// focus moves to a hidden text box, the browser pastes into it, and its text is typed into the display.
 import UI from './app/ui.js';
 
 const MAX = 2000;

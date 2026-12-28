@@ -1,10 +1,10 @@
-"""The bid lines' update works through only the lines something came in for or that can have moved, and every line comes out the same
-(owner, 2026-12-25: "make sure the calculations are done exactly to the logic we want but optimized with least time and
-computations needed"; OWNER_DECISIONS 333; level_store.advance, further; buy_level.due).
+"""The bid lines' update works through only the lines something came in for or that can have moved, and every line comes out
+the same (owner, 2026-12-25; OWNER_DECISIONS 333; level_store.advance, further; buy_level.due).
 
-Forty hours of made-up offers, sales and scrolled copies (a serial seen again with other stats) of six copies of one sword, then 65
-nearly quiet ones, an update every 15 minutes, a change of the buy rules on the way, on two stores side by side: one as it runs on the server, the other without its
-asks table before every update, so that all of the item's lines are worked through for anything that came in, and at every look:
+Forty hours of made-up offers, sales and scrolled copies (a serial seen again with other stats) of six copies of one sword,
+then 65 nearly quiet ones, an update every 15 minutes, a change of the buy rules on the way, on two stores side by side:
+one as it runs on the server, the other without its asks table before every update, so that all of the item's lines are
+worked through for anything that came in, and at every look:
   - every line the same, point by point
   - far fewer worked through
   - an update by code without the asks table in between: nothing kept from before it is gone by
@@ -18,6 +18,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -133,10 +134,4 @@ checks.append(("... lines that moved: over a hundred points", sum(map(len, lines
 checks.append((f"... {done['kept']} worked through, not {done['all']}", done["kept"] < 0.5 * done["all"], True))
 pricing.KINDS["Equipment"]["cap"], L.rules_now = cap, rules
 
-wrong = 0
-for name, got, want in checks:
-    ok = got == want
-    wrong += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", wrong)
-sys.exit(bool(wrong))
+conclude(checks)

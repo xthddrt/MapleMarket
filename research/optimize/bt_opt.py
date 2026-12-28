@@ -70,8 +70,7 @@ def describe(x):
 
 
 if __name__ == '__main__':
-    # rolling validation (owner, 2026-10-16): fit on the first 20% of the hours, test on the next 20%; the first 40%,
-    # the next 20%; ... the first 80%, the last 20%. --fold k (1..4) runs one of them (they run in parallel).
+    # (--fold k runs one of the four folds: they run in parallel)
     ap = argparse.ArgumentParser()
     ap.add_argument('--fold', type=int, required=True)
     ap.add_argument('--overlap', type=float, default=None)

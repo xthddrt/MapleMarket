@@ -1,5 +1,5 @@
-"""The equipment fair's lean by age, and three fixes scored on the later half of the days: a discount per day of age (fitted
-on the earlier half), the sales moved with the item's clean price, both."""
+"""The equipment fair's lean by age, and two fixes scored on the later half of the days: a discount per day of age (fitted
+on the earlier half), the sales moved with the item's clean price; beside them the runner's own fair (with asks)."""
 import pickle, sys, math, collections, bisect
 import numpy as np
 D = pickle.load(open(sys.argv[1], "rb")); S = D["S"]
@@ -33,7 +33,6 @@ big = F >= math.log10(40000)
 split = np.median(T[big]); late = T > split
 print(f"{int(big.sum())} sales of 40k+ copies with 3+ identical earlier sales; drift known for {np.isfinite(FD[big]).mean()*100:.0f}%")
 d = Y - F
-# day by day: the 40k+ copies against the last-20-sales fair
 print("mean lean (price-weighted) of sold price against the last-20-sales fair, 40k+:")
 for lo, hi in ((3, 9), (10, 19), (20, 20)):
     m = big & (n >= lo) & (n <= hi)

@@ -1,8 +1,8 @@
-"""Is "the store sells 0.25 of an item's daily volume" what our own store did? (owner, 2026-12-01: "we need to assess if
-this is an accurate measurement of sales ... maybe all our items can sell faster"). Per real lot: units / (days x the
-item's daily volume), on the wall clock and on the hours the store was open (store_closed.jsonl's spans); whether hours
-to sell grow with units / volume at all (the model says in proportion: slope 1); the cheapest fair the proposed pairs
-buy; what the C floors cost; and the proposed pairs replayed at the measured speeds.
+"""Is "the store sells 0.25 of an item's daily volume" what our own store did? (owner, 2026-12-01: is it accurate, or
+can all our items sell faster?) Per real lot: units / (days x the item's daily volume), on the wall clock and on the
+hours the store was open (store_closed.jsonl's spans); whether hours to sell grow with units / volume at all (the model
+says in proportion: slope 1); the cheapest fair the proposed pairs buy; what the C floors cost; and the proposed pairs
+replayed at the measured speeds.
 
     MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python sell_rate_check.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 """

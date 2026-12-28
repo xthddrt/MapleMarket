@@ -1,6 +1,9 @@
 # One fair formula for every item (2026-12-01)
 
-**THE CURRENT CHAMPION** for fair pricing (owner, 2026-12-01: "lets save this as the fair pricing current champion. and refit N, A and C on this unified fair next"). Not built into live yet: the Fair tab and the equipment table still run the old fairs. A new candidate must beat it on `score.py`'s table (every kind, by mesos) to replace it.
+**The champion of 2026-12-01** for fair pricing (owner, 2026-12-01: "lets save this as the fair pricing current
+champion. and refit N, A and C on this unified fair next"). Live from 2026-12-01 (OWNER_DECISIONS 75, 77), taken back on
+2026-12-02 (78): "live" and "today" below are of those days. A new candidate had to beat it on `score.py`'s table (every
+kind, by mesos) to replace it.
 
 Owner: "i want equipment and nx and scrolls and etc to all have the exact same fair price formula ... see what formulation best gets fair price for all items meso weighted in terms of miss metric. for all our entire quote and sales history ... as good if not slightly better than the formulation that is currently used live".
 

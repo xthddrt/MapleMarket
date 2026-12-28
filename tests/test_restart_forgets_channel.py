@@ -6,6 +6,7 @@ Offline: the client restart is faked.
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import channel  # noqa: E402
@@ -61,10 +62,4 @@ finally:
     channel.MISMATCHES.clear()
 checks.append(("a new pass starts without the last pass's mismatch", got, []))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

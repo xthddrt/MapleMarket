@@ -1,5 +1,5 @@
-"""The least a buy must bring: what it costs us to make it and hold it (owner, 2026-12-01: "the floor is cost of the trip to
-go buy it and the cost of listing it and holding a slot up ... first estimate what is the true floor opportunity cost").
+"""The least a buy must bring: what it costs us to make it (the trip) and to hold it (its slot in the store) (owner,
+2026-12-01: estimate that true opportunity cost first).
 
     <repo>/.venv-research/bin/python floor_cost.py [<the buyer's logs folder>]
 

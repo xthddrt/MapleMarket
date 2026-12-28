@@ -22,17 +22,8 @@ import folds as FO  # noqa: E402  (the shared fold / probe / paired code, also u
 
 LOG = os.path.join(HERE, 'validate_v3.jsonl')
 FOLDS = FO.FOLDS
-HRS, STEP, RAMP = FO.HRS, FO.STEP, FO.RAMP
 _F = FO.Folds(common.item_ev)
-predict_all, noise_metrics, shift_fn, probe, paired = FO.predict_all, FO.noise_metrics, FO.shift_fn, FO.probe, FO.paired
-
-
-def events(f):
-    return _F.events(f)
-
-
-def fold_queries(f):
-    return _F.queries(f)
+probe, paired = FO.probe, FO.paired
 
 
 def score(make, f='B', probes=True):

@@ -15,15 +15,13 @@ SALES (ev.sales, one row per recorded sale)
     a knowledge time), lp, price_each, kind (sold / partial / sold_on_first_sight), seen (1 = sold or
     partial, i.e. the sale was seen happening), quantity, quantity_assumed (1 = one bundle assumed:
     a lower bound), bundle_size, channel, room, category, is_cash, segment, main_delta (regular
-    equipment only), fat_finger (running and causal: > 10x off the median of the key's sales known
-    strictly earlier, >= 3 of them; flagged sales are not added to that running history).
+    equipment only), fat_finger (none since 2026-10-17, FAT_FINGER; before, running and causal: > 10x off the
+    median of the key's sales known strictly earlier, >= 3 of them, flagged sales not added to that history),
+    expires_at.
     Dropped: the sales counted twice (mm_paths.duplicate_sales: a shop listing compared twice, found by
-    content, not by id: 26087/26088 in the 2026-10-10 research.db, 46676/46677 in research_s1.db), regular
-    equipment without stats or scrolled (the equipment model prices those), time-limited copies (expires_at;
-    KEEP_TIMED), rows without an item_id. Kept (owner, 2026-11-18: "no nothing should be dropped. and for
-    rechargables it is just price per 1 unit. the charge amount doesn't matter"; until then dropped): pets, and
-    rechargeable stars/bullets (item_id // 10000 in 207, 233), priced per set: a listing is one unit at its full
-    price, whatever its charge (recharge_unit).
+    content, not by id), regular equipment without stats or scrolled (the equipment model prices those),
+    time-limited copies (expires_at; KEEP_TIMED), rows without an item_id. Kept (owner, 2026-11-18; dropped
+    until then): pets, and rechargeable stars/bullets (item_id // 10000 in 207, 233), priced per set (recharge_unit).
 
 QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable scan)
     obs_id (= listing_id), key, item_id, t (scan time: known from then on), valid_until (when this
@@ -31,14 +29,13 @@ QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable 
     gone; NaN = never superseded within the snapshot), lp, price_each, bundle_size, qty (items
     available), quote_id (= session_id:position, stable inside one shop listing),
     lineage_id (carries the quote across relists/reprices), shop_session, channel, room,
-    segment, main_delta.
+    segment, main_delta, expires_at.
     IMPORTANT: valid_until is itself information that only becomes known AT valid_until. At time t
     a reading is in the book iff t_obs < t and not (valid_until < t). Never use valid_until > t to
     "know" a reading will survive. ev.truncate(t) masks it for you (valid_until >= t -> NaN).
-    Dropped: regular equipment without stats or scrolled, time-limited copies, rows without an item_id. Kept (owner,
-    2026-11-18: "i think no ask should be treated as placeholders they are all valid asks"; until then an ask of
-    10,000,000 or more a bundle was dropped as a placeholder): every ask, pets, rechargeables (one set a unit). Next-look outcome columns of quote_book are
-    deliberately not exposed (they are future information).
+    Dropped: regular equipment without stats or scrolled, time-limited copies, rows without an item_id. Kept: pets,
+    rechargeables (one set a unit), and every ask (owner, 2026-11-18; until then an ask of 10,000,000 or more a bundle
+    was dropped as a placeholder). quote_book's next-look outcome columns are deliberately not exposed (future information).
 
 KEYS (ev.keys, one row per key; static attributes only, nothing computed from the future)
     key, item_id, item_name, category, is_cash, item_type, segment, bucket ('' or '-', '0', '+').
@@ -72,19 +69,17 @@ _TAG = mm_paths.TAG
 CACHE = os.path.join(mm_paths.work_dir(HERE, 'harness'), 'cache' + ('_' + _TAG if _TAG else ''), 'events.pkl')   # MM_TAG
 QUOTE_EVENTS = os.path.join(mm_paths.work_dir(os.path.join(RESEARCH, 'deepdive', 'quotes'), 'quotes'),   # (= quote_book.
                             'quote_events.store.pkl' + ('.' + _TAG if _TAG else ''))                  #  store_path())
-T_END = mm_paths.last_scan_jd()      # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
+T_END = mm_paths.last_scan_jd()      # last scan of the snapshot (2461324.2639930556 for the 2026-10-10 12:20 snapshot)
 T_START = T_END - 0.5                # test window [T_START, T_END]
 T_CUTOFF = T_START                   # hyperparameters may only use what is known before this
 ONE_SECOND = 1.0 / 86400
-N_DOUBLE_COUNT = 0                   # sales counted twice, as far as known (mm_paths.duplicate_sales checks it): none since sales.py
-                                     # finds a later visit under a misread seller name (2026-10-11; were 3, then 11)
-EVENTS_VERSION = 'events v5'         # bump when _build changes what it writes (v5: screen-era ids of a shared name onto the server's, same_item_ids; v2: duplicates found by content; v3: no
-                                     # sale flagged fat-finger, FAT_FINGER; v4: time-limited copies left out, scrolls
-                                     # that took from the game server's data, expires_at)
-FAT_FINGER = False   # owner, 2026-10-17: every sale is real ("it is always justified ... make sure there is no sales data that
-                     # is dropped out of fair pricing formula"): no sale flagged, so none is left out anywhere (fair_v3,
-                     # the eligibility counts) nor crossed out on the Fair tab. True: the >10x flag below, as before
-SEGMENTS = ('Etc', 'Use', 'Cash/NX', 'Equip', 'Setup')
+N_DOUBLE_COUNT = 0                   # sales counted twice that are expected (_build alerts on any other number): none since
+                                     # sales.py finds a later visit under a misread seller name (2026-10-11)
+EVENTS_VERSION = 'events v5'         # bump when _build changes what it writes (v2: duplicates found by content; v3: no sale
+                                     # flagged fat-finger; v4: time-limited copies left out, scrolls that took from the game
+                                     # server's data, expires_at; v5: same_item_ids)
+FAT_FINGER = False   # owner, 2026-10-17: every sale is real, none dropped from the fair price: no sale flagged, so none is left
+                     # out anywhere (fair_v3, the eligibility counts) nor crossed out on the Fair tab. True: the >10x flag below
 
 sys.path.insert(0, os.path.join(RESEARCH, 'deepdive', 'item_identity'))
 
@@ -97,8 +92,7 @@ def _segment(category, is_cash):
 
 def _running_fat_finger(keys, t, lp):
     """Causal fat-finger flag: |lp - median(earlier unflagged sales of the key)| > 1 (10x), with at least
-    3 of them, using only sales known STRICTLY before (sales seen in the same scan don't see each other).
-    Off (FAT_FINGER False, owner 2026-10-17): no sale flagged."""
+    3 of them, using only sales known STRICTLY before (sales seen in the same scan don't see each other)."""
     if not FAT_FINGER:
         return np.zeros(len(t), dtype=bool)
     order = np.lexsort((t, keys))
@@ -198,9 +192,9 @@ def check_quote_events():
                              'MM_DB / MM_TAG / MM_LEAN: python research/deepdive/quotes/quote_book.py --pkl-only')
 
 
-KEEP_NOSTATS = False   # equipment read without its stats kept (owner, 2026-10-12, the website's Fair tab only:
-                       # equipment isn't hovered since 2026-10-11, so every new reading of it has none and the tab's
-                       # equipment stopped updating; export_fair.py builds its own events with this on, never the cache)
+KEEP_NOSTATS = False   # equipment read without its stats kept (owner, 2026-10-12, the website's Fair tab only: equipment
+                       # isn't hovered since 2026-10-11, so every new reading of it then had none; export_fair.py builds
+                       # its own events with this on, never the cache)
 KEEP_SCROLLED = False  # scrolled equipment kept (owner, 2026-11-21, the website's Fair tab only: its totals count every
                        # sale and offer; its line and dots only the copies the equipment model prices from 3+ identical sales)
 KEEP_TIMED = False     # time-limited copies (expires_at, from the game server's data, 2026-11-15) kept: for an item
@@ -211,8 +205,8 @@ KEEP_TIMED = False     # time-limited copies (expires_at, from the game server's
 def permanent_items(db_path=None):
     """The items the game server's data has shown permanent (a listing with listed_quantity, i.e. server data, and no
     expires_at): only for these is a time-limited copy another product, set apart. An item only ever seen time-limited
-    is priced from those copies, they are the item: on 2026-11-15, 13 NX items (hair/face coupons, Item Megaphone,
-    Water of Life, Safety Charm) came only time-limited and none both ways. Empty on a snapshot without the columns."""
+    is priced from those copies, they are the item (2026-11-15: 13 NX items, e.g. Item Megaphone, Safety Charm).
+    Empty on a snapshot without the columns."""
     import sqlite3
     db = sqlite3.connect(f"file:{db_path or mm_paths.DB}?mode=ro", uri=True)
     try:
@@ -242,12 +236,11 @@ def name_id_counts(db, after=0, upto=None):
 
 
 def same_item_ids(db_path=None, counts=None):
-    """{screen-era id: the server's id} (owner, 2026-11-19: "White Label Ring 1112100 ... no more sales and quotes data
-    since nov 15 ... that looks like a bug"): a name several game items share, read from the screen before the server's
-    data (2026-11-15), was given the first id that fit (shop_reader.set_game_item: "which of the same-named items it is
-    doesn't matter", owner 2026-10-10), e.g. White Label Ring 1112100; the server's data has shown only 1112222 for it
-    since. Mapped: an id the server's data never showed, of a name it showed under exactly one id, at least
-    MIN_SERVER_READINGS times. 2026-11-19: White Label Ring, Item Megaphone, Megaphone, Super Megaphone."""
+    """{screen-era id: the server's id} (owner, 2026-11-19): a name several game items share, read from the screen
+    before the server's data (2026-11-15), was given the first id that fit (shop_reader.set_game_item), e.g. White Label
+    Ring 1112100; the server's data has shown only 1112222 for it since. Mapped: an id the server's data never showed,
+    of a name it showed under exactly one id, at least MIN_SERVER_READINGS times. 2026-11-19: White Label Ring, Item
+    Megaphone, Megaphone, Super Megaphone."""
     import sqlite3
     db = sqlite3.connect(f"file:{db_path or mm_paths.DB}?mode=ro", uri=True)
     try:
@@ -280,10 +273,9 @@ def onto_server_ids(df, ids):
 
 
 def recharge_unit(df, price, qty):
-    """Rechargeable stars and bullets one set a unit (owner, 2026-11-18: "for rechargables it is just price per 1 unit.
-    the charge amount doesn't matter"): price_each = the listing's or sale's full price, bundle_size 1, and the quantity
-    in sets (a listing holds one: its 'quantity' is its charge). A part-used set sells as a full one (it is recharged):
-    Steely Throwing Knives, 631 stars 10,999,999, 1,000 stars 11,999,999."""
+    """Rechargeable stars and bullets one set a unit, whatever the charge (owner, 2026-11-18): price_each = the listing's
+    or sale's full price, bundle_size 1, and the quantity in sets (a listing holds one: its 'quantity' is its charge).
+    A part-used set sells as a full one (it is recharged): Steely Throwing Knives, 631 stars 10,999,999, 1,000 stars 11,999,999."""
     r = df.recharge.fillna(False).astype(bool).values
     if not r.any():
         return df
@@ -321,13 +313,11 @@ def _keyed_check(db, cut):
 def _keyed():
     """(item_key.keyed's sales, its quotes' key columns QK, same_item_ids): each row's key is its own (the listing, the
     game's item), so the rows of scans and sales from before the last build's cut are kept (KEYED) and only the later
-    ones are read and keyed again: 6 h of them, not 13 days (37 + 10 + 7 of the build's 54 s were reading every row
-    again, 2026-11-22). Kept only while _keyed_check says they are what a whole build would make, and not across a
-    whole copy of the database (deploy/fetch_central.py: rows changed in place)."""
+    ones are read and keyed again. Kept only while _keyed_check says they are what a whole build would make, and not
+    across a whole copy of the database (deploy/fetch_central.py: rows changed in place)."""
     import sqlite3
     import eligibility
     import item_key
-    import load
     if mm_paths.LEAN:   # (the server's lean build, 2 GB of memory: nothing kept, as before)
         s, q = item_key.keyed(lean=True)
         return s, q[QK], same_item_ids()
@@ -394,7 +384,6 @@ def _keyed():
             os.remove(tmp)
         raise
     s = eligibility.running_median_flags(s)
-    s["in_test"] = s["t_seen"] >= load.T_TEST
     return s, qk[QK], ids
 
 
@@ -404,8 +393,8 @@ def _build():
     perm = permanent_items()
 
     # ---------------- sales (the double count by content: sale ids are renumbered between snapshots)
-    # (owner, 2026-10-12: an unexpected double count stopped the feed for 1.5 h. A twin that matches its kept sale is
-    # dropped and the feed carries on, flagged at once; a twin that differs still raises in duplicate_sales)
+    # (owner, 2026-10-12, after a double count stopped the feed for 1.5 h: a twin that matches its kept sale is dropped
+    # and the feed carries on, flagged at once; a twin that differs still raises in duplicate_sales)
     dup = mm_paths.duplicate_sales(mm_paths.DB)
     print(f'double-counted sales dropped: {dup}', file=sys.stderr)
     if len(dup) != N_DOUBLE_COUNT:
@@ -484,14 +473,12 @@ def _quote_frame(ev, qk, ids, perm, extra=()):
     return quotes, ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))
 
 
-def game_names(db=None):
-    """{item_id: (name, item_type)} of the game's items, as _keys_frame reads them."""
+def game_names():
+    """The game's items for _keys_frame: a frame of name and item_type, indexed by item_id."""
     import sqlite3
-    own = db is None
-    db = db or sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
+    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
     gi = pd.read_sql('SELECT item_id, name, item_type FROM game_items', db)
-    if own:
-        db.close()
+    db.close()
     gi['item_id'] = pd.to_numeric(gi.item_id, errors='coerce')
     return gi.dropna(subset=['item_id']).drop_duplicates('item_id').set_index('item_id')
 

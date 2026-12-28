@@ -1,5 +1,5 @@
 """Fresh-seed validation of the proposed rule vs the current rule and the per-scenario grid best."""
-import sys, os, json, itertools, multiprocessing as mp, time
+import sys, os, json, multiprocessing as mp, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scen import *
 POOL = load_pool()

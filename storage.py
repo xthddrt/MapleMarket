@@ -1,41 +1,35 @@
-"""Storage: the Storage Keeper keeps items for us (owner, 2026-12-10: "i put items into the storage and took it out. it
-takes 100mesos to put in. so in the future you can do this. to have inventory management"). When to use it:
+"""Storage: the Storage Keeper keeps items for us (owner, 2026-12-10; OWNER_DECISIONS 139). When to use it:
 storage_policy.py.
 
-The owner's own trip on Counterfeits (:8, 2026-12-09 20:31:13-20:32:08 CST; tools/record_display.py's clicks and
-screenshots, and :8's packet recording):
+How it works (the owner's own trip on Counterfeits, :8, 2026-12-09, recorded):
   - our store closed, out of its room into the Free Market Entrance (map 80002000);
-  - Scrooge, the Storage Keeper (on the top ledge, beside Fredrick the Store Banker, above dot x ~54.5), double-clicked
-    from where we stood: his window opens at once, no talk;
+  - Scrooge, the Storage Keeper (on the top ledge, beside Fredrick the Store Banker, above dot x ~54.5), double-clicked:
+    his window opens at once, no talk;
   - its right half is our inventory (tabs Equip, Use, Set-up, Etc.; no Cash or Deco), a tab's items drawn in their
-    slots' order with no gaps (the owner double-clicked the first cell 22 times: slots 1, 2, 3, 4, 5, 6, 8, 9, ... 29
-    went in, in that order); one double-clicked: a stack asks "How many will you store?" (all of it filled in: Enter),
+    slots' order with no gaps; one double-clicked: a stack asks "How many will you store?" (all of it filled in: Enter),
     then "It costs 100 mesos to store the item(s). Are you sure ...?" (Enter);
   - its left half is what's stored ("All"): Equip's first, then Use's, Set-up's and Etc's, each tab's in the order
-    they went in (21:03, 21:06); one double-clicked: a stack asks how many, then "Are you sure you want to recover the
-    item(s) from storage?" (Enter); free. 5 x 6 cells in view, the wheel moves the list a row a notch (21:06, 31
-    stored: 50 slots on Counterfeits); his window opens at the top;
+    they went in; one double-clicked: a stack asks how many, then "Are you sure you want to recover the item(s) from
+    storage?" (Enter); free. 5 x 6 cells in view, the wheel moves the list a row a notch; his window opens at the top;
   - an item that can't be stored (an untradeable chair: The Green Relaxer) says "You cannot store this item." (OK);
   - EXIT (top of the left half) closes it.
 
-Packets first (owner, 2026-12-10: "use packet data whenever possible. only fall back on ocr if there is no packet
-data"): the game server's own messages (packet_shop.parse_storage: his window opened with every tab's list, and each
-item put in or taken out answered with that tab's new list) say what's stored and how many slots there are, that the
-window opened, and that each step went through; ours to him (parse_storage_request) that it closed. They come from
-MapleMarket's recording once its proxy has the 2026-12-09 numbers, else from client-server's full recording of the
-display (packet_shop.display_feed). Our inventory: the game server's too (packet_shop's feed). The screen is read only
-where the game sends nothing: Scrooge's name tag (where to double-click), the boxes after a double-click (the client's
-own), and, with no packet data, whether the window is open and each cell's tooltip name before a double-click.
+Packets first, the screen only without them (owner, 2026-12-10). The game server's messages (packet_shop.parse_storage:
+his window opened with every tab's list, and each item put in or taken out answered with that tab's new list) say what's
+stored and how many slots there are, that the window opened, and that each step went through; ours to him
+(parse_storage_request) that it closed. They come from MapleMarket's recording, or client-server's full one of the display
+(packet_shop.display_feed). Our inventory: the game server's too (packet_shop's feed). The screen is read only where the
+game sends nothing: Scrooge's name tag (where to double-click), the boxes after a double-click (the client's own), and,
+with no packet data, whether the window is open and a stored cell's tooltip name before it's taken out.
 
 What's stored is kept in logs/storage.json (the last the game server said, or the steps since when it said nothing);
-every step goes to logs/storage.jsonl and the server (POST /api/storage: the Buyers tab).
+every step goes to logs/storage.jsonl, the puts and takes to the server too (POST /api/storage: the Buyers tab).
 
     MM_DISPLAY=:8 linux/own_display.sh .venv/bin/python tests/storage_live.py show | put <id> | take <id> | policy
 """
 import collections
 import contextlib
 import difflib
-import functools
 import json
 import os
 import re
@@ -49,12 +43,11 @@ import shop_reader as sr
 FEE = 100                       # mesos for each item stored (taking out is free)
 KEEPER_TAG = "storagekeeper"    # his name tag's second line ("Scrooge" over "Storage Keeper")
 TAG_BOX = (0, 0, 1366, 420)     # where his tag is looked for: the top of the screen (the ledge)
-ABOVE_TAG = 45                  # his body this far above the tag's middle (the owner's double-click: y 103, tag at 147)
-KEEPER_DOT = 54.5               # the minimap x under him (Counterfeits stood there, his tag straight above, 20:40)
+ABOVE_TAG = 45                  # his body this far above the tag's middle (the owner's double-click)
+KEEPER_DOT = 54.5               # the minimap x under him (his tag straight above)
 SETTLE_S = 1.0                  # under him: the camera's catch-up before his tag is read
-KEEPER_FLOOR = 1                # (room_mover.FLOORS index) ... on floor 1: his ledge is above it (the owner's trip, 20:31,
-#                                 and ours: all on floor 1). From the ground his tag isn't in view: the runner's first
-#                                 trip, 21:36, walked the ground to 54.5 (beside the exit) and gave up
+KEEPER_FLOOR = 1                # (room_mover.FLOORS index) ... on floor 1: his ledge is above it, and from the ground
+#                                 his tag isn't in view
 WINDOW_BOX = (560, 205, 900, 275)   # EXIT, TAKE OUT, ORGANIZE ITEM (left), STORE (right): his window is open
 EXIT = (641, 222)
 TABS = {"equip": (711, 310), "use": (756, 309), "setup": (799, 310), "etc": (844, 310)}   # our inventory's tabs
@@ -64,9 +57,9 @@ PITCH = (36, 34)
 COLS, ROWS = 5, 6               # cells in view (our tabs hold 30: never scrolled; what's stored is, a row a notch)
 BOX = (560, 330, 830, 445)      # the boxes after a double-click ("How many ...", the fee's, "recover ...")
 TIP = (6, -6, 360, 26)          # a tooltip's first line (the item's name), from the cursor: x0, y0, x1, y1
-MATCH = 0.8                     # a tooltip's name this alike (difflib, letters only) is the item
+MATCH = 0.8                     # a tooltip's name this alike (difflib, letters and digits) is the item
 OPEN_S, BOX_S, SERVER_S = 4.0, 3.0, 4.0
-TAKE_BOX_S = 5.0   # (a take's first box: Brahma's Wooden Top 2026-12-09 23:35 came after the 3 s, right after a put)
+TAKE_BOX_S = 5.0   # (a take's first box: one came after the 3 s, right after a put, Brahma 2026-12-09)
 LEDGER = os.path.join(sr.ROOT, "logs", "storage.json")
 STEPS_LOG = os.path.join(sr.ROOT, "logs", "storage.jsonl")
 REFUSED = os.path.join(sr.ROOT, "logs", "storage_refused.json")   # items the game won't store: {item_id: when}
@@ -78,9 +71,9 @@ class Failed(Exception):
 
 _TAB = [None]       # our inventory's tab open in his window (None: not known, or the window closed)
 _SCROLL = [None]    # rows the stored list is scrolled down; None: not known (his window just opened, or a step since:
-#                     _show_row goes to the top first). Counterfeits, 2026-12-10 09:2x and 10:05: with 43-49 stored (more
-#                     rows than fit in view) every take after a put was the wrong cell, scrolls taken out in a row for
-#                     the Dark Shadow Pants asked for (22 in two trips); with 30 or fewer stored (no scrolling) none was
+#                     _show_row goes to the top first). When the list was assumed not to have moved, with more rows
+#                     stored than fit in view, every take after a put hit the wrong cell: 22 scrolls came out for one
+#                     piece asked for (Counterfeits 2026-12-10)
 HOME_NOTCHES = 12   # wheel notches up that reach the stored list's top from anywhere (50 slots: 10 rows)
 _SESSION = {"feed": None}   # the packet feed that told us his window opened (its storage lists are current)
 _EVENTS = []        # steps not sent to the server yet (report)
@@ -88,28 +81,17 @@ _EVENTS = []        # steps not sent to the server yet (report)
 
 def switch_tab(tab):
     """True when `tab` must be clicked: another one is open, or none known since the window opened. The tab stays open
-    for the next item (owner, 2026-12-10: "you don't have to constantly reclick the tab. you stay in that same tab until
-    you switch it")."""
+    for the next item (owner, 2026-12-10)."""
     if _TAB[0] == tab:
         return False
     _TAB[0] = tab
     return True
 
 
-def _paced(f):
-    @functools.wraps(f)
-    def run(*a, **kw):
-        with pace():
-            return f(*a, **kw)
-    return run
-
-
 @contextlib.contextmanager
 def pace():
-    """Storage at the fastest people's pace, never faster (owner, 2026-12-10: "make sure when you use storage to use
-    humanized speed, you went lightning fast. so just a variance top 90 percentile fast not unhuman fast"): sr.RUSH, the
-    buy trip's top-10% timings (shop_reader.RUSH_*: the look at a new target or box, glides by distance, the rest before
-    a press, keys held, each random within its range), whatever pace the process had (a scraper's has none of these)."""
+    """Storage at the fastest people's pace, never faster (owner, 2026-12-10): sr.RUSH, the buy trip's top-10% timings
+    (shop_reader.RUSH_*), whatever pace the process had."""
     was = sr.RUSH
     sr.RUSH = True
     try:
@@ -141,7 +123,8 @@ def held_units(inv, tab, item_id):
 
 def all_index(tabs, tab, i):
     """The place in his "All" list of the i-th stored stack of tab: Equip's first, then Use's, Set-up's, Etc's."""
-    return sum(len(tabs.get(t) or []) for t in TABS if list(TABS).index(t) < list(TABS).index(tab)) + i
+    order = list(TABS)
+    return sum(len(tabs.get(t) or []) for t in order[:order.index(tab)]) + i
 
 
 def scroll_for(row, off):
@@ -155,12 +138,12 @@ def box_kind(text):
     t = _letters(text)
     if "cannot" in t or "isfull" in t or "notenough" in t:
         return "refused"
-    if "howmany" in t or re.search(r"many(willyou|doyou)", t) or "totakeout" in t:   # (the OCR dropped "How": Brahma,
-        return "count"                                                                  #  2026-12-11 22:23-23:27, 0 out)
+    if "howmany" in t or re.search(r"many(willyou|doyou)", t) or "totakeout" in t:   # (the OCR dropped "How":
+        return "count"                                                                  #  Brahma 2026-12-11)
     if "costs" in t or "storetheitem" in t:
         return "fee"
     if "recover" in t or "fromstorage" in t or re.search(r"re[a-z]{1,2}over", t):   # (the OCR's "resover", "reaover",
-        return "recover"                                                            #  "rRcover": 4 trips missed, 12-10)
+        return "recover"                                                            #  "rRcover", 2026-12-10)
     return None
 
 
@@ -410,8 +393,7 @@ def _keeper(hwnd):
 
 def _steady_keeper(hwnd, timeout=8.0):
     """His tag where it stays: two reads 0.3 s apart within a few pixels (the camera settles after a walk, a drop or the
-    floor's portal; owner, 2026-12-10: "go to first floor portal up and wait you will always see him"), or None: not in
-    view by the end. (3 s wasn't enough: 21:41 both came up the portal under him and gave up; an OCR read is ~0.8 s.)"""
+    floor's portal), or None: not in view by the end. (3 s wasn't enough after the portal; an OCR read is ~0.8 s.)"""
     time.sleep(SETTLE_S)
     end, last = time.time() + timeout, None
     while True:
@@ -440,8 +422,7 @@ def _tooltip(hwnd, x, y):
     cx, cy = sr.gio.cursor_pos()
     if abs(cx - left - x) < PITCH[0] and abs(cy - top - y) < PITCH[1]:
         # (the cursor on that cell already, the list closed up under it after a take-out: the old item's tooltip stays
-        #  until the cursor moves, so off the cell and back; 2026-12-09 20:43:49, cell 17 still named the scroll just
-        #  taken out)
+        #  until the cursor moves, so off the cell and back)
         sr.move_mouse(left + x, top + y - PITCH[1])
         time.sleep(0.15)
     sr.move_mouse(left + x, top + y)
@@ -470,10 +451,10 @@ def _show_row(hwnd, row):
     return row - _SCROLL[0]
 
 
-@_paced
+@pace()
 def open_window(hwnd, log=print, stop=None):
-    """His window open, from anywhere in the Free Market (out to the Entrance first, up or down to floor 1, along it
-    under him; our own store must be closed before). stop(): a buy order waits: the walk given up at once. Raises
+    """His window open, from anywhere in the Free Market (our own store closed if it still stands, out to the
+    Entrance, up or down to floor 1, along it under him). stop(): a buy order waits: the walk given up at once. Raises
     Failed."""
     import packet_shop
     if window_open(hwnd):
@@ -482,8 +463,7 @@ def open_window(hwnd, log=print, stop=None):
         raise Failed("not in the Free Market Entrance")
     old = rm.WALK_INTERRUPT
     rm.WALK_INTERRUPT = stop or old
-    try:   # (always under him first: a tag read from elsewhere, the camera still moving after a drop, was clicked
-        #     beside him at 21:38, "his window didn't open")
+    try:   # (always under him first: a tag read from elsewhere, the camera still moving, was clicked beside him)
         pos = rm.find_dot(hwnd)
         if pos is not None and pos[1] != rm.FLOORS[KEEPER_FLOOR]:
             log(f"  the Storage Keeper is above floor {KEEPER_FLOOR}: there first")
@@ -523,15 +503,14 @@ def open_window(hwnd, log=print, stop=None):
         time.sleep(0.15)
 
 
-@_paced
+@pace()
 def close_window(hwnd, log=print):
     _TAB[0] = None
     p = _packets_open()
     if p is False or (p is None and not is_open(hwnd)):
         return True
     feeds = _feeds()
-    # (every box closed first: EXIT does nothing under one; owner, 2026-12-09 23:39: "it needed to close storage asap.
-    #  but you need to close all popups before you can click close storage")
+    # (every box closed first: EXIT does nothing under one)
     for _ in range(3):
         if not _box(hwnd, 0):
             break
@@ -539,7 +518,7 @@ def close_window(hwnd, log=print):
         sr.press_key("esc")
         time.sleep(0.3)
     for k in range(3):
-        if k:   # (a box over the window: EXIT does nothing under it; Esc cancels it, then EXIT again)
+        if k:
             log("  storage: EXIT didn't close it: Esc (a box over it?), then EXIT again")
             sr.press_key("esc")
             time.sleep(0.4)
@@ -548,11 +527,8 @@ def close_window(hwnd, log=print):
         end = time.time() + 2.5
         while time.time() < end:
             time.sleep(0.2)
-            if _request_since(t0, "close", _feeds()) or (not feeds or time.time() > end - 1.5) and not is_open(hwnd):
-                log("  storage closed")
-                _SESSION["feed"] = None
-                return True
-            if _packets_open() is False:   # (the Esc closed it)
+            if (_request_since(t0, "close", _feeds()) or (not feeds or time.time() > end - 1.5) and not is_open(hwnd)
+                    or _packets_open() is False):   # (the last: the Esc closed it)
                 log("  storage closed")
                 _SESSION["feed"] = None
                 return True
@@ -563,20 +539,19 @@ def close_window(hwnd, log=print):
 def _through_boxes(hwnd, last, what, first_s=BOX_S):
     """Enter on each box of a double-click until `last` ("fee" or "recover"): a stack's count box first (all of it).
     "refused" (the game won't store it): its OK pressed, "refused" returned. None known in time: Esc (a box that came
-    late, or one not known, cancelled: EXIT does nothing under it; Brahma 2026-12-09 23:35, Wooden Top: "it tried to
-    close storage but it didn't close the popup first"), and what the box's place read is said."""
+    late, or one not known, cancelled: EXIT does nothing under it), then Failed with what the box's place read."""
     for k in range(3):
         kind = _box(hwnd, first_s if k == 0 else BOX_S)
         if kind is None:
             words = " ".join(w for w, _, _ in _words(hwnd, BOX))
-            try:   # (the screen as it was, for what the box was: logs/, never pushed)
+            try:   # (meant to keep the screen in logs/, for what the box was; never does: grab's array has no .save)
                 sr.grab(hwnd).save(os.path.join(sr.ROOT, "logs", f"storage_nobox_{time.strftime('%Y%m%d_%H%M%S')}.png"))
             except Exception:   # noqa: BLE001
                 pass
             sr.press_key("esc")
             time.sleep(0.3)
             raise Failed(f"no box known after double-clicking {what} (its place read {words!r}; Esc pressed)")
-        sr.react()   # (the box seen before its Enter: the owner's came ~0.2 s after it showed)
+        sr.react()   # (the box seen before its Enter)
         sr.press_key("enter")
         if kind in (last, "refused"):
             return kind
@@ -584,7 +559,7 @@ def _through_boxes(hwnd, last, what, first_s=BOX_S):
     raise Failed(f"the boxes for {what} didn't end")
 
 
-@_paced
+@pace()
 def put_slot(hwnd, tab, pos, log=print):
     """Our inventory's stack at tab's slot pos into storage (his window open): the tab (clicked only to switch), its
     cell, double-click, the boxes; done when the game server answers with the tab's new list (else: empties the slot
@@ -639,7 +614,7 @@ def put_slot(hwnd, tab, pos, log=print):
 def moved(before, after):
     """The item ids one list gained or lost units of (before, after: a tab's stored stacks, "units" or the packet's "qty"):
     (gained, lost) as sorted lists, each id once. By units, not stacks: a scroll put onto a stack of its own kind already
-    stored is no new stack (2026-12-10, Counterfeits: two such puts were logged as "ANOTHER ITEM")."""
+    stored is no new stack."""
     def units(rows):
         c = collections.Counter()
         for it in rows:
@@ -650,10 +625,9 @@ def moved(before, after):
 
 
 def _check(d0, hit, tab, item_id, gained, log):
-    """Log it when his answer moved another item than ours (a cell off: the next steps go by his lists anyway)."""
-    after = [{"item_id": it["item_id"], "units": it.get("qty") or 1} for it in hit[2]["tabs"].get(tab) or []]
-    g, lost = moved(d0["tabs"].get(tab) or [], after)
-    got = g if gained else lost
+    """Log it when his answer moved another item than ours (a cell off: puts go on by his lists, a take ends the trip)."""
+    came, went = moved(d0["tabs"].get(tab) or [], hit[2]["tabs"].get(tab) or [])
+    got = came if gained else went
     if got != [item_id]:
         log(f"  (the game's answer moved {[_name(i) for i in got]}, not {_name(item_id)})")
         return False
@@ -692,7 +666,7 @@ def put(hwnd, item_id, log=print):
     return put_slot(hwnd, *found[0], log=log)
 
 
-@_paced
+@pace()
 def take_at(hwnd, tab, i, log=print):
     """The i-th stored stack of tab (his window's order) back into our inventory (his window open): scrolled to, its
     cell (its name checked on the tooltip only when what's stored isn't the game server's word), double-click, the

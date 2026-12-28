@@ -1,8 +1,6 @@
 """A VPN exit that moved its address under the tunnel is restarted at once, on a new exit, past the restart guard, from
-any stall (owner, 2026-11-29: "is there something we can build that can watch for these vpn exit change addresses and
-immediately restart rather than stall"; Mini-5 :5 at 20:37 stood a minute at room 19's portal, then was refused,
-"restarted less than 5 min ago: stopped for the owner"). exit_watch's own look (poll_once) first. Offline: the exits,
-the restart and the tunnel faked.
+any stall (owner, 2026-11-29: Mini-5 :5 stood a minute at a portal, then the guard refused its restart). exit_watch's own
+look (poll_once) first. Offline: the exits, the restart and the tunnel faked.
 
     python tests/test_exit_drift_restart.py      ends with FAILURES: n
 """
@@ -11,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as arm  # noqa: E402
@@ -23,8 +22,7 @@ saved_env = os.environ.get("DISPLAY")
 saved_ew = (ew.seen_exit, ew.start_exit, ew.drifted, ew.check_now, dict(ew._state))
 ew._quality = lambda n, drift: None   # (this PC's real VPN record left alone: vpn_quality)
 
-# -- exit_watch.poll_once: a moved exit reported once, then acknowledged (owner, 2026-11-29: "Yes, build it"; was
-#    tests/test_exit_watch.py)
+# -- exit_watch.poll_once: a moved exit reported until it's acknowledged
 start = lambda n: "70.55.1.2"   # noqa: E731
 checks.append(("poll_once: the same address as at the sandbox's start: no change",
                ew.poll_once("5", seen=lambda n: "70.55.1.2", start=start), None))
@@ -168,9 +166,4 @@ finally:
     else:
         os.environ["DISPLAY"] = saved_env
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,6 +1,6 @@
 """Best items to scalp with one 18-slot store, from the old 12 h (the snapshot central/research_s1.db) and the new 12 h
 (the current snapshot). Strategy: D with a per-kind discount a (stackable 0.5, NX piece 0.5, equipment piece 0.75:
-strategy.B_KIND), b = 0.5, ask = lowest offer anywhere - 1 (never below cost/0.97), no cap, no delay
+strategy.B_KIND as it was then), b = 0.5, ask = lowest offer anywhere - 1 (never below cost/0.97), no cap, no delay
 (store18_peritem.BASE). Stackable and the store: research/optimize/strategy.py.
   MM_DB=central/research_s1.db MM_TAG=s1 python best_items.py old     -> items_old12.csv (+ .meta.json)
   python best_items.py new                                            -> items_new12.csv + ranking test

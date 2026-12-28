@@ -1,12 +1,11 @@
-"""Proposals A and B beside proposal 1 (no unsold-copy cap) on review.py's replay (owner, 2026-12-09: "test A and B and
-show me what it looks like"):
+"""Proposals A, B and C beside proposal 1 (no unsold-copy cap) on review.py's replay (owner, 2026-12-09):
   A  the chance it sells on the sales N as of the variant's newest sale, not faded to now: equip_feed.price's own
      n_new (the median window's), N x 2^((now - newest sale) / F.HALF_MS); the bid flat between sales
   B  no chance term: bid = S(list fair) x list fair
   C  A on the fair, not on our list fair: no cut to another seller's cheaper ask (under 10 sales) in the bid; the
-     store's list price, MIN_FAIR and the profit check keep it (owner, 2026-12-09: "Test C"). An offer's fair: the
-     higher of its own list fair and the hour's fair (shortcut: the hour's table fair counts the offering seller's own
-     sales, price() leaves them out; they differ only when that seller sold this variant)
+     store's list price, MIN_FAIR and the profit check keep it. An offer's fair: the higher of its own list fair and
+     the hour's fair (shortcut: the hour's table fair counts the offering seller's own sales, price() leaves them out;
+     they differ only when that seller sold this variant)
 Each under the 12.5% line as the replay recorded it. Adds bidA, bidB, bidC to each line point and A, B, C to each offer (0 no,
 1 buys, 2 under its bid but refused by the line). The newest sale: the variant's newest sale read by then, ours too
 (shortcut: the table's "nt" is the newest sale its last run counted, up to an hour behind; this takes the exact one).

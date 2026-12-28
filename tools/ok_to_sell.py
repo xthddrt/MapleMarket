@@ -1,5 +1,5 @@
 """The owner's OK to sell something got at a fair of 5,000,000 or more each (sell_ok.py; OWNER_DECISIONS 324). ONLY ON THE OWNER'S WORD
-for that very thing (owner, 2026-12-24: "all items that are 5mil fair or higher require my explicit approval to sell").
+for that very thing (owner, 2026-12-24).
 
     .venv/bin/python tools/ok_to_sell.py 11                          what display 11's account holds that waits for an OK
     .venv/bin/python tools/ok_to_sell.py 11 --ok d57a01000c --why "the owner's words"      that equipment copy (its serial)
@@ -29,7 +29,7 @@ def bought(co, item_id=None):
         with open(os.path.join(co, "logs", "buys.jsonl"), encoding="utf-8") as f:
             for line in f:
                 r = json.loads(line)
-                if r.get("outcome") == "bought" and r.get("item_id") in ((item_id,) if item_id else (r.get("item_id"),)):
+                if r.get("outcome") == "bought" and (not item_id or r.get("item_id") == item_id):
                     out.append(r)
     except (OSError, ValueError):
         pass

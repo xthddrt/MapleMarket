@@ -1,6 +1,6 @@
-"""Which Mysterium plan each PC's VPN tunnel is signed in to (owner, 2026-12-10: "build something that our server or website
-knows this and its in the pc tab"): vpn_plans.py's fingerprint, its reading of `vpn_netns.sh plans`, the display a tunnel is
-for; the server's store, the owner's plan names and the PCs tab's view, over HTTP with the site's password. Temp folder."""
+"""Which Mysterium plan each PC's VPN tunnel is signed in to (owner, 2026-12-10): vpn_plans.py's fingerprint, its reading
+of `vpn_netns.sh plans`, the display a tunnel is for; the server's store, the owner's plan names and the PCs tab's view,
+over HTTP with the site's password. Temp folder."""
 import base64
 import json
 import os
@@ -9,6 +9,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP = tempfile.mkdtemp(prefix="mm_vpn_plans_")
@@ -44,7 +45,7 @@ for n, m in (("7", "linux-home-2-F"), ("12", "linux-home-2-J"), ("sales-backup-2
     json.dump({"machine": m}, open(os.path.join(home, f"MapleMarket-{n}", "config.local.json"), "w"))
 checks.append(("machines: tunnel mm<N> is display :N's checkout's machine", vpn_plans.machines(home),
                {"mm7": "linux-home-2-F", "mm12": "linux-home-2-J"}))
-# (owner, 2026-12-16: "make sure pc tab reflects it"): the displays on this PC's own line, by home_line.py
+# the displays on this PC's own line, by home_line.py (owner, 2026-12-16)
 json.dump({"machine": "linux-home-2-J", "vpn_netns": False, "scraper_home_line": "owner, 2026-12-16: words"},
           open(os.path.join(home, "MapleMarket-12", "config.local.json"), "w"))
 os.makedirs(os.path.join(home, "MapleMarket-9"))
@@ -53,21 +54,25 @@ json.dump({"machine": "linux-home-2-I", "vpn_netns": False},   # (a scraper with
 checks.append(("own_line: a scraper the owner allowed; not one with vpn_netns false alone, not a VPN display",
                vpn_plans.own_line(home), ["linux-home-2-J"]))
 
+
+def report(host, machine, *tunnels, **more):
+    """A PC's report; a tunnel: (ns, plan, connected, machine)."""
+    cs.put_vpn_plans({"host": host, "machine": machine,
+                      "tunnels": [dict(zip(("ns", "plan", "connected", "machine"), t)) for t in tunnels], **more})
+
+
 # the server: two PCs' reports, the fullest plan first, signed-out tunnels apart, a PC's next report replaces its last
 cs.PC_NAMES.update({"t-a7": "pc-A :7", "t-a8": "pc-A :8", "t-b5": "pc-B :5"})
-cs.put_vpn_plans({"host": "pc-a", "machine": "t-a7", "tunnels": [
-    {"ns": "mm7", "plan": "aaaaaaaa", "connected": True, "machine": "t-a7"},
-    {"ns": "mm8", "plan": "bbbbbbbb", "connected": False, "machine": "t-a8"},
-    {"ns": "mm6", "plan": "-", "connected": False, "machine": None},
-    {"ns": "bad", "plan": "aaaaaaaa", "connected": True}]})
-cs.put_vpn_plans({"host": "pc-b", "machine": "t-b5", "tunnels": [{"ns": "mm5", "plan": "aaaaaaaa", "connected": True, "machine": "t-b5"}]})
+report("pc-a", "t-a7", ("mm7", "aaaaaaaa", True, "t-a7"), ("mm8", "bbbbbbbb", False, "t-a8"), ("mm6", "-", False, None),
+       ("bad", "aaaaaaaa", True))
+report("pc-b", "t-b5", ("mm5", "aaaaaaaa", True, "t-b5"))
 v = cs.vpn_plans_view()
 checks.append(("view: plans fullest first, lines = signed-in tunnels, connected counted",
                [(p["plan"], p["lines"], p["connected"]) for p in v["plans"]], [("aaaaaaaa", 2, 2), ("bbbbbbbb", 1, 0)]))
 checks.append(("view: a tunnel shows its display's PCs-tab name", [t["pc"] for t in v["plans"][0]["tunnels"]], ["pc-A :7", "pc-B :5"]))
 checks.append(("view: signed out holds no line, listed apart", [(t["pc"], t["ns"]) for t in v["signed_out"]], [("no display", "mm6")]))
 checks.append(("view: 10 lines a plan", v["lines"], 10))
-cs.put_vpn_plans({"host": "pc-b", "machine": "t-b5", "tunnels": [{"ns": "mm5", "plan": "bbbbbbbb", "connected": True, "machine": "t-b5"}]})
+report("pc-b", "t-b5", ("mm5", "bbbbbbbb", True, "t-b5"))
 checks.append(("a PC's next report replaces its last (pc-b moved to the other plan)",
                sorted((p["plan"], p["lines"]) for p in cs.vpn_plans_view()["plans"]), [("aaaaaaaa", 1), ("bbbbbbbb", 2)]))
 try:
@@ -77,11 +82,10 @@ except ValueError:
     bad_host = True
 checks.append(("a report without a proper host name is refused", bad_host, True))
 cs.PC_NAMES.update({"t-w6": "pc-W :6"})
-cs.put_vpn_plans({"host": "pc-w", "machine": "t-w6", "tunnels": [{"ns": "mm6", "plan": "aaaaaaaa", "connected": False,
-                                                                  "machine": "t-w6"}], "own_line": ["t-w6", 5, ""]})
+report("pc-w", "t-w6", ("mm6", "aaaaaaaa", False, "t-w6"), own_line=["t-w6", 5, ""])
 checks.append(("view: a PC's displays on its own line, by PCs-tab name; junk left out",
                [(o["pc"], o["host"]) for o in cs.vpn_plans_view()["own_line"]], [("pc-W :6", "pc-w")]))
-cs.put_vpn_plans({"host": "pc-w", "machine": "t-w6", "tunnels": []})
+report("pc-w", "t-w6")
 checks.append(("... its next report without them: none", cs.vpn_plans_view()["own_line"], []))
 
 # over HTTP: a PC's report with the token; the owner's name for a plan and the view with the site's password, not without
@@ -104,46 +108,44 @@ def call(method, path, body=None, headers=None):
         return e.code, None
 
 
+def set_plan(**body):
+    """The owner's name or limit for a plan, sent with the site's password: the HTTP status."""
+    return call("POST", "/api/vpn/plan_name", body, {"Authorization": auth})[0]
+
+
 checks.append(("HTTP: a PC's report needs the token",
                (call("POST", "/api/vpn/plans", {"host": "pc-c", "tunnels": []})[0],
                 call("POST", "/api/vpn/plans", {"host": "pc-c", "machine": "m", "tunnels": [{"ns": "mm9", "plan": "cccccccc", "connected": True}]},
                      {"Authorization": "Bearer tok"})[0]), (401, 200)))
 checks.append(("HTTP: naming a plan needs the site's password",
                (call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "name": "Plan one"})[0],
-                call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "name": "  Plan   one "}, {"Authorization": auth})[0],
-                call("POST", "/api/vpn/plan_name", {"plan": "not-hex", "name": "x"}, {"Authorization": auth})[0]), (401, 200, 400)))
+                set_plan(plan="aaaaaaaa", name="  Plan   one "), set_plan(plan="not-hex", name="x")), (401, 200, 400)))
 st, body = call("GET", "/api/vpn/plans", headers={"Authorization": auth})
 checks.append(("HTTP: the view, with the plan's name", (st, {p["plan"]: p["name"] for p in body["plans"]}),
                (200, {"bbbbbbbb": None, "aaaaaaaa": "Plan one", "cccccccc": None})))
 checks.append(("HTTP: the view needs the site's password", call("GET", "/api/vpn/plans")[0], 401))
-call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "name": ""}, {"Authorization": auth})
+set_plan(plan="aaaaaaaa", name="")
 checks.append(("an empty name removes it", {p["plan"]: p["name"] for p in cs.vpn_plans_view()["plans"]}.get("aaaaaaaa"), None))
-# each account's own limit (owner, 2026-12-12: "sallyliu is 15 limit and richardzhangg is 10 limit ... i will increase the 10
-# limit to 15 soon"): set on the tab, a name left as it is; a bad one refused
+# each account's own limit (owner, 2026-12-12)
 lim = lambda: {p["plan"]: (p["name"], p["limit"]) for p in cs.vpn_plans_view()["plans"]}   # noqa: E731
-call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "name": "Plan one"}, {"Authorization": auth})
+set_plan(plan="aaaaaaaa", name="Plan one")
 checks.append(("HTTP: a plan's limit set on the tab, its name kept; not a number, 0 or over 100: refused",
-               ([call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "limit": v}, {"Authorization": auth})[0]
-                 for v in ("15", "x", 0, 101)], lim()["aaaaaaaa"], lim()["bbbbbbbb"]),
+               ([set_plan(plan="aaaaaaaa", limit=v) for v in ("15", "x", 0, 101)], lim()["aaaaaaaa"], lim()["bbbbbbbb"]),
                ([200, 400, 400, 400], ("Plan one", 15), (None, 10))))
-call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "limit": ""}, {"Authorization": auth})
+set_plan(plan="aaaaaaaa", limit="")
 checks.append(("... an empty limit: back to the default", lim()["aaaaaaaa"], ("Plan one", 10)))
 srv.shutdown()
 
-# the two accounts by their fingerprints, and the split: 20 to the Minis (two sign-ins a Mini), 5 to the HOME PCs, none
-# to WORK ("the 25 limit is split between the 20 running mini-pc waylands and 5 for the two home scrapers. the work pc will
-# run without vpn ip address for now")
+# two accounts by their fingerprints, and the split (owner, 2026-12-12): 20 to the Minis (two sign-ins a Mini), 5 to the
+# HOME PCs, none to WORK
 R, S = "1f0ba701", "0326ac65"
 cs._vpn_plans_write({"hosts": {}, "names": {}, "limits": {}})
 cs.PC_NAMES.update({"t-m1a": "mini-1", "t-m1b": "mini-1.1", "t-m3a": "mini-3.1", "t-m3b": "mini-3.2", "t-h": "home-1-D",
                     "t-w": "work-1.1"})
-cs.put_vpn_plans({"host": "m1", "machine": "t-m1a", "tunnels": [{"ns": "mm5", "plan": R, "connected": True, "machine": "t-m1a"},
-                                                                  {"ns": "mm6", "plan": R, "connected": False, "machine": "t-m1b"}]})
-cs.put_vpn_plans({"host": "m3", "machine": "t-m3a", "tunnels": [{"ns": "mm6", "plan": R, "connected": True, "machine": "t-m3a"},
-                                                                  {"ns": "mm7", "plan": "-", "connected": False, "machine": "t-m3b"}]})
-cs.put_vpn_plans({"host": "h1", "machine": "t-h", "tunnels": [{"ns": "mm7", "plan": R, "connected": True, "machine": "t-h"},
-                                                                {"ns": "mm9", "plan": S, "connected": False, "machine": "t-h"}]})
-cs.put_vpn_plans({"host": "w1", "machine": "t-w", "tunnels": [{"ns": "mm5", "plan": R, "connected": True, "machine": "t-w"}]})
+report("m1", "t-m1a", ("mm5", R, True, "t-m1a"), ("mm6", R, False, "t-m1b"))
+report("m3", "t-m3a", ("mm6", R, True, "t-m3a"), ("mm7", "-", False, "t-m3b"))
+report("h1", "t-h", ("mm7", R, True, "t-h"), ("mm9", S, False, "t-h"))
+report("w1", "t-w", ("mm5", R, True, "t-w"))
 checks.append(("the accounts by fingerprint: richardzhangg 10, sallyliu 15", lim(), {R: ("richardzhangg", 10), S: ("sallyliu", 15)}))
 cs.name_vpn_plan({"plan": R, "limit": 4})
 v = cs.vpn_plans_view()
@@ -161,16 +163,10 @@ checks.append(("what's left: the account that can't hold the Minis' second displ
                 "WORK: 1 connected, 0 in the split (no VPN for now, or a test on sallyliu, 1 over: the owner's call)",
                 "Minis with fewer than 2 sign-ins (one for each live display, once on three accounts): mini-3",
                 "Minis with both sign-ins on one account, one to the other account: mini-1 (richardzhangg)"]))
-cs.put_vpn_plans({"host": "m1", "machine": "t-m1a", "tunnels": [{"ns": "mm5", "plan": R, "connected": True, "machine": "t-m1a"},
-                                                                  {"ns": "mm6", "plan": R, "connected": True, "machine": "t-m1b"}]})
+report("m1", "t-m1a", ("mm5", R, True, "t-m1a"), ("mm6", R, True, "t-m1b"))
 checks.append(("... over its limit now: said first", cs.vpn_plans_view()["todo"][0], "richardzhangg: 5 connected, over its 4"))
 checks.append(("which share a display draws on, by its PCs-tab name",
                [cs.vpn_group(n) for n in ("mini-1.2", "mini-10", "home-2-C", "home-2.1-buyer", "work-1.1.1", "no display", None)],
                ["minis", "minis", "home", "home", "work", "other", "other"]))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,14 +1,14 @@
 """Global comparison of the engine's valid_until_hard with an independent hard supersession time (every book row),
 and of the quote_book (v1) valid_until: which rows does the engine remove BEFORE the removal is known?"""
-import sys, runpy
-import numpy as np, pandas as pd
+import sys
+import numpy as np
 sys.argv = ["x", "0"]
 # reuse only the raw-table part of hard_recompute (no engine run): exec up to the sales section
 src = open("/Users/sallyliu/MapleMarket/research/backtest/audit_lookahead_r2/hard_recompute.py").read()
 src = src.split("# ------------------------------------------------------------------ sales")[0]
 g = {}
 exec(compile(src, "hr", "exec"), g)
-R, ev, scans = g["R"], g["data"]["ev"], g["scans"]
+R, ev = g["R"], g["data"]["ev"]
 x = R[["listing_id", "scan_id", "t", "sup", "who"]].merge(ev[["listing_id", "valid_until_hard", "valid_until", "next_t", "outcome"]], on="listing_id")
 vh = x.valid_until_hard.fillna(np.inf)
 sp = x.sup
@@ -20,7 +20,6 @@ print("engine_hard later (kept longer, conservative):", int((d > 1e-6).sum()), "
 e = x[d < -1e-6]
 if len(e):
     # explain: is the engine time the quote's next look (next_t) by a different seller name?
-    nxt = scans.set_index("scan_id")
     print(e.outcome.value_counts().to_string())
     print("engine time == next_t:", int(np.isclose(e.valid_until_hard, e.next_t).sum()))
     print(((e.valid_until_hard - e.t) * 24).describe())

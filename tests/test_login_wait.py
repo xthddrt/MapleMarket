@@ -1,8 +1,10 @@
-"""The login never gives up (owner, 2026-10-15, the 9 AM maintenance): after TRIES_BEFORE_WAIT failed tries in a row,
-until the next :10 or :40 if the round saw maintenance (owner, 2026-12-17), WAIT_NO_MAINTENANCE_S if not (owner, 2026-11-28), then again; the client restart only on the first try of each round. Offline: the tries, the window
-and the sleeps stubbed."""
+"""The login never gives up (owner, 2026-10-15): after TRIES_BEFORE_WAIT failed tries in a row it waits, until the next :10
+or :40 if the round saw maintenance (owner, 2026-12-17), else WAIT_NO_MAINTENANCE_S (owner, 2026-11-28), then tries again;
+a game stuck on a login screen, or gone, restarted only on the first try of each round, or after its popup. Offline: the
+tries, the window and the sleeps stubbed."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import login  # noqa: E402
@@ -36,12 +38,12 @@ check("no maintenance seen: 30 s between tries, 5 min after the 5th (not 30), th
 check("the client restart allowed on the 1st try of each round only (tries 1 and 6)",
       list(tries), [True, False, False, False, False, True, False, False])
 
-# the next try in a maintenance (owner, 2026-12-17: "at the :10 and :40 time ... 7:40 next, then 8:10 next")
+# the next try in a maintenance
 at_ = lambda h, m, s=0: login.time.mktime((2026, 12, 17, h, m, s, 0, 0, -1))  # noqa: E731
 check("maintenance: the next :10 or :40 after now", [maintenance.next_try(at_(*t)) for t in (
     (7, 12), (7, 39, 59), (7, 40), (7, 40, 1), (7, 55), (8, 10), (23, 45))],
       [at_(7, 40), at_(7, 40), at_(8, 10), at_(8, 10), at_(8, 10), at_(8, 40), at_(24, 10)])
-real_next, MARK = maintenance.next_try, 1111.0
+MARK = 1111.0
 maintenance.next_try = lambda now=None: login.time.time() + MARK   # (its wait told from the others)
 marks = lambda: sum(abs(s - MARK) < 5 for s in sleeps)  # noqa: E731
 
@@ -51,15 +53,12 @@ tries.clear()
 popups = iter([True] + [False] * 20)
 maintenance.close = lambda log=print: bool(next(popups) and maintenance.seen())   # (said; a game window still up)
 outcomes = iter([False] * 10 + [True])
-login._login_try = lambda hwnd, log=print, may_restart=True: tries.append(may_restart) or next(outcomes)
 login.ensure_in_game(1, log=lambda *a: None)
 check("maintenance seen in round 1, a game window still up: its 5 tries, then :10 or :40; round 2 saw none: 5 min",
       ([round(s, -1) for s in sleeps if s > 30], len(tries)), ([1110, 300], 11))
-maintenance.close = lambda log=print: False
 
 # the game's white popup (maintenance, a banned IP or a bad connection: it doesn't say which): closed, the launcher opened
-# at once whichever try it is, and no maintenance unless the launcher says so (owner, 2026-12-17: "what does white popup do
-# then. retry launcher? then how come it didnt do that and is staying at white popup. fix it")
+# at once whichever try it is, and no maintenance unless the launcher says so (owner, 2026-12-17)
 sleeps.clear()
 restarts.clear()
 popups = iter([False, False, True] + [False] * 20)
@@ -101,14 +100,8 @@ login._login_try = lambda hwnd, log=print, may_restart=True: True
 check("in the game at once: no wait", (login.ensure_in_game(1, log=lambda *a: None), list(sleeps)), (True, []))
 
 
-def gone(hwnd):
-    raise OSError("no window")
-
-
 sleeps.clear()
 calls = []
-sr.grab = gone
-sr.find_game_window = lambda: None
 outcomes2 = iter([True])
 login._login_try = lambda hwnd, log=print, may_restart=True: calls.append(hwnd) or next(outcomes2)
 state = {"n": 0}
@@ -195,9 +188,4 @@ check("... gone: out of the game and no orders at once, its last sales logged, t
       pass_of_loop(True, again=8), ([("out",), ("beat", OUT), ("sales",), ("login", None), ("in",)], (False, 0.0, 8, 8, 0.0)))
 check("... there: nothing done", pass_of_loop(False), ([], (True, 99.0, 5, 5, 9.0)))
 check("... gone while logged out on purpose: nothing done", pass_of_loop(True, logged_out=True)[0], [])
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

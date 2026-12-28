@@ -1,15 +1,13 @@
-"""A display's game from its launcher to character select, by the runner's own steps (owner, 2026-12-03: "save all the
-from new rebuilt to launcher logic you have so far as real code so in future it doesn't need you to manually diagnose it
-and click the next thing and is automatic"). In turn:
+"""A display's game from its launcher to character select, by the runner's own steps (owner, 2026-12-03). In turn:
   - the launcher opened (unless the game is up already);
   - Google's sign-in as the config's google_account, when the launcher asks for it (account_recover_mac, the
     runner's: the account picked, "Use another account" backed out of);
   - PLAY: on a display built from nothing, first the games page's MapleStory tab, Classic World, DOWNLOAD (or PLAY NOW),
     the Download window's Download and the game's download (~1.1 GB) waited for;
-  - the sign-in Chrome and the launcher closed once the game is up (~1 GB each; the game keeps running);
+  - the sign-in Chrome closed before PLAY, the launcher once the game is up (~1 GB each; the game keeps running);
   - the game's login: Login, the WINDIA tab when another world's channels show (a new account's client opened on
     ZENITH's, work-1 :5 2026-12-03), channel 18 or the first lit one; stopped at character select, where
-    new_to_fm.py starts.
+    create_character.py, new_to_fm.py's next stage, starts.
 
 From the display's checkout, through linux/own_display.sh (its display, sandbox and Chrome folder):
 

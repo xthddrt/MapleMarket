@@ -1,13 +1,14 @@
-"""game_io.linux.mouse_down: a mouse button left held by a fake press of a stopped process (2026-11-15 23:04: the scraper
-stopped mid-click, then the game's quit box ignored OK) is let go with a fake release at once, not waited on for 10 min;
-one that stays held (the real mouse's) is still waited on; a cursor move lets a held button go first (it would drag
-the window under it). Offline: the X display is faked.
+"""game_io.linux.mouse_down: a mouse button left held by a fake press of a process stopped mid-click (2026-11-15: the
+game's quit box then ignored OK) is let go with a fake release at once; the real mouse's by turning its pointer off and on,
+and only one still held after that is waited on; a cursor move lets a held button go first (it would drag the window under
+it). Offline: the X display is faked.
 
     python tests/test_stuck_button.py      ends with FAILURES: n
 """
 import os
 import sys
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from game_io import linux  # noqa: E402
@@ -52,8 +53,7 @@ try:
         raised = True
     checks.append(("the real mouse's held button: still waited on, then an error; no press of ours", (raised, list(sent)),
                    (True, [(X.ButtonRelease, 1)])))
-    # (2026-11-30 21:45 on :8: a real mouse's held button let go only at the click, after the glide had dragged our
-    #  store's window up-left; every move lets it go first now)
+    # (:8, 2026-11-30: a real mouse's button was let go only at the click, after the glide had dragged our store's window)
     sent.clear()
     held[0] = 1
     linux.STUCK_WAIT_S = 600
@@ -68,9 +68,4 @@ finally:
     (linux._stuck_button, linux._fake, linux.STUCK_WAIT_S, linux.time.sleep, linux._release_real_buttons,
      linux.subprocess.run) = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

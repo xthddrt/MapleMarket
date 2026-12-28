@@ -1,15 +1,14 @@
-"""The lowest other offers over time (low_history.py; owner, 2026-12-09: "for each point in time there are 3 more
-additional metrics which is lowest ask right now, lowest ask in the last 30min and lowest ask in the last 60min. and we
-can build off that"; later that day "lets remove the 10min, lets just keep 30min and 60min"): the server's 10-minute snapshots of low_offers.Store in their own SQLite file. A row only when a
-key's numbers changed, a closing row when its offers leave, the snapshot times kept (a gap is the server down), a
-restart that reads its last rows back, the keep times (items 30 days, equipment copies 7), and the numbers at a point in
-time read back equal to what the store answered then.
-Offline: a temp file, made-up offers. Prints each check and ends with "FAILURES: n"."""
+"""The lowest other offers over time (low_history.py; owner, 2026-12-09): the server's 10-minute snapshots of
+low_offers.Store in their own SQLite file. A row only when a key's numbers changed or stood a day, a closing row when
+its offers leave, the snapshot times kept (a gap is the server down), a restart that reads its last rows back, the keep
+times (items 30 days, equipment copies 7), and the numbers at a point in time read back equal to what the store answered
+then. Offline: a temp file, made-up offers. Prints each check and ends with "FAILURES: n"."""
 import os
 import sqlite3
 import sys
 import tempfile
 import threading
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -176,9 +175,4 @@ except ValueError as e:
 checks.append(("a snapshot of three windows (a server on other code than this file): refused whole, said why",
                (three, count(os.path.join(TMP, "three.db"))), ("a snapshot of 3 windows, not the 30 and 60 minutes", 0)))
 
-fails = 0
-for name, got_, want in checks:
-    ok = got_ == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got_!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
+conclude(checks)

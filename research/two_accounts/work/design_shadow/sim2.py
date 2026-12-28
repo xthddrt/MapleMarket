@@ -9,7 +9,6 @@ never refilled until the next swap. Sales: NX piece at rate 1/h_nx per hour; scr
 s^gamma / H1 per hour. Proceeds = phi_kind x 0.97 x store_price(F). Trading mesos held at M: a sale returns its cost to
 the shop's cash, the margin goes to a profit tally.
 """
-import math
 import sys
 
 import numpy as np
@@ -66,7 +65,7 @@ def simulate(rule, P, M=1_000_000, lam=16.3, mac_share=0.0, slots=18, h_nx=6.93,
     profit = 0.0
     st = dict(bought_units=0, bought_cost=0.0, deals_pass=0, lost_cash=0, lost_down=0, swaps=0, broke_h=0.0,
               listed_slot_h=0.0, unlisted_cost_h=0.0, sold_cost=0.0, nx_bought=0, sc_bought=0, proceeds=0.0,
-              stack_units_max=0, cash_idle_shop_h=0.0, buyer_cash_h=0.0, profit_by_kind=[0.0, 0.0])
+              cash_idle_shop_h=0.0, buyer_cash_h=0.0, profit_by_kind=[0.0, 0.0])
     t = 0.0
     steps = int(hours / dt)
 
@@ -188,7 +187,6 @@ def simulate(rule, P, M=1_000_000, lam=16.3, mac_share=0.0, slots=18, h_nx=6.93,
                     do_swap()
                 else:
                     pending = True
-        # stack sizes
     H = hours - warm
     out = dict(profit_h=profit / H, bought_cost_h=st['bought_cost'] / H, sold_cost_h=st['sold_cost'] / H,
                units_h=st['bought_units'] / H, nx_h=st['nx_bought'] / H, sc_h=st['sc_bought'] / H,

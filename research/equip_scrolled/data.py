@@ -35,7 +35,7 @@ from functools import reduce
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build import ARMOR_PREFIX, COL, ROOT, TIP, Fair, load_scrolls, ms, serial_key  # noqa: E402
+from build import ARMOR_PREFIX, ROOT, TIP, Fair, load_scrolls, ms, serial_key  # noqa: E402
 
 H = 3600 * 1000
 
@@ -58,9 +58,8 @@ def families(db):
 
 def _middle(values):
     """The median as a value a copy has: of an even number's two middle values, the one more copies have (the lower on a
-    tie). statistics.median gave their average, a stat like 5.5 that no copy equals: the item then had no typical copy,
-    no clean price and no fair line at all (28 items with 725 sales, Blue Jangoon Armor's 119 among them; 2026-11-22),
-    until its next clean sale made the count odd again."""
+    tie). statistics.median gives their average, a stat like 5.5 that no copy equals: the item then has no typical copy,
+    no clean price and no fair line at all (28 items with 725 sales; 2026-11-22)."""
     v = sorted(values)
     lo, hi = v[(len(v) - 1) // 2], v[len(v) // 2]
     return hi if v.count(hi) > v.count(lo) else lo

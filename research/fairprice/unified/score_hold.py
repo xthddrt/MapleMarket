@@ -1,8 +1,7 @@
-"""A strict improvement, no new rule (owner, 2026-12-01: "this doesn't seem like for sure an improvement given that it adds
-complexity and has so many cases it makes it worse. is there no other formulation that is strictly an improvement"). The
-4-day fade (St4) with the ask's hold loosened upward only, a number change: A held within S / 1.5 .. S x HI.
-Scored per kind (mesos), per half of the period, and item by item (traded items: is each item's meso-weighted |miss|
-closer or farther than the fade alone, and than the champion).
+"""A strict improvement, no new rule (owner, 2026-12-01: the new-level rule adds complexity and makes many cases worse; is
+there a formulation that is strictly better?). The 4-day fade (St4) with the ask's hold loosened upward only, a number
+change: A held within S / 1.5 .. S x HI. Scored per kind (mesos), per half of the period, and item by item (traded items:
+is each item's meso-weighted |miss| closer or farther than the fade alone, and than the champion).
 
     <repo>/.venv-research/bin/python score_hold.py <outdir with parts.pkl and parts_equip.pkl> <repo> [<item id>]
 """
@@ -53,13 +52,12 @@ if __name__ == "__main__":
         it = {i: SC.err(f(P), y, w)[0] for i, (P, y, w) in I.items()}
         eq = np.abs(f(E[0]) - E[1])
         res[lab] = (e, h, it, eq, float(10 ** f(last)[0]))
-    ref = {"champion": res["champion"], "fade alone": res["fade alone (x1.5)"]}
     print(f"{len(I)} traded items with sales scored; equipment copies {len(E[1]):,} sales")
     print("candidate | all | " + " | ".join(K) + " | halves | traded items closer / farther than (champion; fade alone) | equipment sales closer / farther (same) | the item's fair")
     for lab, (e, h, it, eq, fi) in res.items():
         a = sum(e[k] * tot[k] for k in K) / sum(tot.values())
         cmp = []
-        for rl, r in ref.items():
+        for r in (res["champion"], res["fade alone (x1.5)"]):
             c = sum(it[i] < r[2][i] - 1e-9 for i in it); fa = sum(it[i] > r[2][i] + 1e-9 for i in it)
             ce = int((eq < r[3] - 1e-9).sum()); fe = int((eq > r[3] + 1e-9).sum())
             cmp.append((c, fa, ce, fe))

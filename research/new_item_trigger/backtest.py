@@ -1,6 +1,5 @@
 """Was a buy trigger still a buy 12 h and 24 h later? (owner, 2026-11-25: a new NX item's fair starts high and falls
-within a day, so its first triggers are no buys; "very simple logic ... backtest ... buy trigger for all items we would
-have bought in all our data history. and see if after 12h or 24h the fair at that time was still a buy trigger")
+within a day, so its first triggers are no buys; backtest it for all items we would have bought in all our data)
 
 Read from the lean refresh's own files (central/lean_out: each item's fair line every 10 minutes as it was known then,
 its readings, its sales). A trigger: an offer's first reading at or under buy_rule's S-curve bid on the fair of that
@@ -116,7 +115,7 @@ def main():
     rows = triggers()
     t0 = min(r["first"] for r in rows)
     for r in rows:
-        r["old"] = r["first"] < t0 + START_DAYS * 24 * H   # there from the data's start: age unknown, counted as old
+        r["old"] = r["first"] < t0 + START_DAYS * 24 * H
     day = lambda ms: time.strftime("%m-%d %H:%M", time.localtime(ms / 1000))   # noqa: E731
     print(f"{len(rows):,} triggers, {day(min(r['t'] for r in rows))} to {day(max(r['t'] for r in rows))}\n")
     print("still a buy at            +12 h              +24 h")

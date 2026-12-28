@@ -1,11 +1,12 @@
-"""Scrape-only mode (owner, 2026-10-25: "a just scrape and send buy order mode for an account"): config "scrape_only"
+"""Scrape-only mode (owner, 2026-10-25): config "scrape_only"
 true overrides "money_account" and "buy_live": the PC is never the money account (no order serving, no
-store), never buys (buyer.settings live False) and sends its buys as orders. Without it the old keys behave as
+store), never buys (buyer.buys_live False) and sends its buys as orders. Without it the old keys behave as
 before. Offline: a temp config, no game. Prints each case and ends with "FAILURES: n"."""
 import json
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -20,7 +21,7 @@ checks = []
 
 def roles(cfg):
     json.dump(cfg, open(os.path.join(TMP, "config.local.json"), "w"))
-    return {"money": orders.is_money(), "sends": orders.sends_orders(), "live": buyer.settings()[0], "scrape_only": orders.scrape_only()}
+    return {"money": orders.is_money(), "sends": orders.sends_orders(), "live": buyer.buys_live(), "scrape_only": orders.scrape_only()}
 
 
 def check(name, cfg, want):
@@ -48,10 +49,4 @@ check("... unless send_buy_orders is false", {"send_buy_orders": False}, {"sends
 check("scrape_only false changes nothing (outside a buy-order runner: not live)", dict(money, scrape_only=False),
       {"money": True, "sends": False, "live": False})
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

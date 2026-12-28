@@ -234,8 +234,7 @@ LP factors. I treat both as relaxable.
 ## 9. Where desk1's draft is wrong or weak
 
 1. **Deals = all sales with `min(1, n/n_h)` overstates capture by one to two orders of magnitude for cheap items**
-   (D1). At n = n_h it credits every cheap sale, though historically 94–98% of cheap NX were sold before any scraper
-   saw them. This inflates the value of scraping, hence the fitted "few shops", and the profit levels
+   (D1, 4.1). This inflates the value of scraping, hence the fitted "few shops", and the profit levels
    (133–162k/h vs about 50k/h).
    - **Fix:** the capture model (4.1). It keeps the owner's "all sales" stream and "more scrapers see more", but with
      the right curve, and no cap at the historical n.
@@ -248,8 +247,7 @@ LP factors. I treat both as relaxable.
 4. **Pooled cash is material** (D5). Per-account cash and swap costs must be modelled.
 5. **Synthetic start stock built from the rule's own buys** makes the start state policy-dependent.
    - **Fix:** use the real snapshots (section 3).
-6. **The wind-down objective** (frozen fair, stock at cost, up to 400 h) rewards dumping and late shops.
-   - **Fix:** liquidation-value terminal (5). desk1's own point 15 says as much.
+6. **The wind-down objective** rewards dumping and late shops (reason and fix: section 5). desk1's own point 15 says as much.
 7. **b's free form** `beta − A·(M/2M)^gamma / fair` has 6 parameters and no meaning. Fold 1 degenerated to "never
    buy".
    - **Fix:** derive b from θ and κ (4.3): fewer parameters, monotone, and the M-dependence the owner wants.

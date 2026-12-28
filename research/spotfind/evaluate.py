@@ -1,8 +1,8 @@
 """Store-spot research, the test: models (model.py) trained on the earlier crawls, judged on the later ones and on
 our own permit tries. Nothing from store.py's spot rules.
 
-v2 (2026-10-13, the owner: "there is space that counts as can't overlap as well ... it includes portals ... i expect
-you think rooms 1-6 has more slots is your not factorign that in right"): three Spacing models side by side:
+v2 (the owner's guess, 2026-10-13: v1 finds more slots in rooms 1-6 because it doesn't count the space where no store
+can stand, portals included): three Spacing models side by side:
   v1          as published: data.py v1's floors only (it never saw the stores on rooms 1-6's two small floors by the
               cave, data.py), no zones;
   all floors  v1's model on data.py v2's floors;
@@ -409,7 +409,6 @@ def main():
                     for (L, b) in Z.layout_span}}
     json.dump(js, open(os.path.join(HERE, "results", f"spot_model_v2_{date}.json"), "w"), indent=1, default=int)
     out.append(f"\n({time.time() - t0:.0f} s)")
-    os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
     path = os.path.join(HERE, "results", f"evaluation_v2_{date}.txt")
     open(path, "w", encoding="utf-8").write("\n".join(out))
     print("\n".join(out))

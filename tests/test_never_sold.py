@@ -1,7 +1,6 @@
-"""What was offered but never seen sold is on the Fair price and Variants tabs too (never_sold.py; owner, 2026-12-23: "I want to
-add all items with at least 1 offer and variant to be included on the tabs", "Make sure you have fair for these items. Which would
-just be based on offer median"; OWNER_DECISIONS 315): its rows and chart from the refresh's own state, its fair the offer median
-over the kind's premium (the formula without a sale), nothing in the files the buyers and stores price by, and gone from there once it sells. Made-up
+"""What was offered but never seen sold is on the Fair price and Variants tabs too (never_sold.py; owner, 2026-12-23;
+OWNER_DECISIONS 315): its rows and chart from the refresh's own state, its fair the offer median over the kind's premium (the
+formula without a sale), nothing in the files the buyers and stores price by, and the refresh's own row once it sells. Made-up
 shops in a temp folder, the refresh itself run on them; ends with "FAILURES: n".
 
     python tests/test_never_sold.py
@@ -16,6 +15,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "research", "lean"))
@@ -201,9 +201,5 @@ checks.append(("a filter's list draws a part of a long column (100,000 variants)
                ("found.slice(0, MOST)" in js, "Math.min(...vals)" in js), (True, False)))
 checks.append(("the new file goes with a deploy", '"never_sold.py"' in read("deploy/push_server.py"), True))
 
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in bad:
-    print(f"FAIL {n}\n   got  {got!r}\n   want {want!r}")
-print(f"{len(checks)} checks, FAILURES: {len(bad)}")
 srv.shutdown()
-sys.exit(1 if bad else 0)
+conclude(checks)

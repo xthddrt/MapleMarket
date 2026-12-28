@@ -1,5 +1,5 @@
-"""Fit fair_simple's ask weight (ASK_W) on stat scrolls and NX only (owner, 2026-10-12: "our fair is too high ... fit
-it to those data ... weigh more to sales than ask"). For each ASK_W, fair at every sale (causal, t - 1 s, as the
+"""Fit fair_simple's ask weight (ASK_W) on stat scrolls and NX only (owner, 2026-10-12: our fair is too high, weigh
+sales more than asks). For each ASK_W, fair at every sale (causal, t - 1 s, as the
 harness scores, trend smoothing as live) against the sale: bias (median and mean of log10(sale/fair), as %; negative =
 fair ABOVE the sale) for all sales (each counted once) and by kind (watched = sold/partial; already-sold rows: shop seen
 before / first visit), and the median absolute error. Read-only on central/research.db (harness events).

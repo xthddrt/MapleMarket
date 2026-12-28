@@ -1,6 +1,5 @@
-"""The simple bid at EVERY minimum profit, on everything (owner, 2026-12-21: "run multiple different parameters of minimum profit
-needed for each category ... make sure you are including every single item and equipment variants ... even the ones we have on a
-don't trade or held list. just everything ... find the minimum profit parameterization that truly maximizes the backtest profit").
+"""The simple bid at EVERY minimum profit, on every item and equipment variant, held and not-traded ones too (owner, 2026-12-21:
+"find the minimum profit parameterization that truly maximizes the backtest profit").
 
 bid = min(0.80 x list, 0.97 x store price(list) - M), list the lower of the two medians, refit every 15 minutes (run.py's).
 Every offer read at or under 0.80 x list is a row with edge = 0.97 x store price(list) - price: at a minimum profit M it is
@@ -100,7 +99,7 @@ def main(out):
         r = step_before(ht)
         ns_i = np.searchsorted(gt, r, "right")
         z = gt[0]; pre = np.cumsum(2.0 ** (gt - z)); Sof = np.full(len(gt) + 1, np.nan)
-        # (S after k sales, only where an offer could be under the cap on the dearest sale of the last 60)
+        # (S after k sales, for each k an offer's refit knew)
         for k in np.unique(ns_i[ns_i > 0]).tolist():
             Sof[k] = wmed(gl[max(0, k - 60):k], fixed.get(g) or half_n(pre[k - 1] * 2.0 ** -(gt[k - 1] - z), F.SALES))
         S = Sof[ns_i]

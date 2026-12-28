@@ -1,7 +1,8 @@
-"""fair_v3: a robust damped-trend exponential smoother (continuous-time Holt) per item, keyed by item_id.
+"""fair_v3 with the clock of the book and the NX pool as a parameter (tick_min, minutes):
+a robust damped-trend exponential smoother (continuous-time Holt) per item, keyed by item_id.
 
-    import sys; sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/fairprice')
-    from fair_v3 import FairModel
+    import sys; sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/fairprice/work_tick')
+    from fair_tick import FairModel
     m = FairModel.from_db()                      # item-keyed events, constants fitted on data < T_END - 0.5
     fair, sigma = m.predict('5680001', times)    # log10 mesos per item; sigma = spread of sale prices
     lo = m.band('5680001', times, 0.10)          # empirical 10% quantile of where a sale prints
@@ -411,7 +412,3 @@ def _fit_s0(s):
     am = float(np.median(allv)) if allv else 0.13 ** 2
     return {g: float((np.median(per[g]) * len(per[g]) + 10 * am) / (len(per[g]) + 10)) if per.get(g) else am
             for g in GROUPS}
-
-
-class FairV3(FairModel):
-    name = 'fair_v3'

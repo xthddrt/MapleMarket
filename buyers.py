@@ -1,23 +1,19 @@
-"""The website's Buyers tab (owner, 2026-12-02: "some sort of running update on Buy Orders, and Inventory"): the buyer and
-seller accounts (status, mesos, holdings, hours online and with real input), every buy order with its packet verdict
-(buyer_report.py on each buyer PC), our flips' realized profit, and the market's edge against ours. Served by
-central_server.py (/buyers, /api/buyers, /api/buyers/chart, POST /api/buyers/report, /api/buyers/todo). Standard library
-plus pricing, equip_feed and trade_items.
+"""The website's Buyers tab: the buyer and seller accounts (status, mesos, holdings), every buy order with its packet
+verdict (buyer_report.py on each buyer PC), our flips' realized profit, and our share of
+the market edge. Served by central_server.py (/buyers, /api/buyers, /api/buyers/chart, /api/buyers/todo, /api/realized,
+POST /api/buyers/report, POST /api/storage). Standard library plus pricing, equip_feed, trade_items and variants.
 
-Market edge (owner: "every single shop and offer and sale we saw, if it was something that we would have bought, it is
-recorded ... with profits assuming it sold at what we would have listed it for"): the scraper judges every slot of a
-shop it reads, sold ones too, by the buy rule as it reads it: one it takes is a buy order, or a "no order" (sold before
-we read it, or skipped on the scraper, with why) sent the same way at the same moment (buyer.no_order; owner,
-2026-12-09: "when we scan a shop it should immediately tell us a buy order or no-order and have them share a path";
-was: a server pass over the uploaded shops, edge_update, minutes late). The no-orders are kept in edge.db's offers
-(no_orders). Profit = what our store would net at its list price less the price (pricing.profit). Ours: our
-bought orders; the market's: the offers seen sold that weren't ours; left: the rest (still up, or taken down unsold).
-A listing that came and sold between two scraper visits is never seen.
+Market edge: everything the scrapers saw that we would have bought, at the profit of our list price (owner, 2026-12-02).
+The scraper judges every slot of a shop it reads, sold ones too, by the buy rule: one it takes is a buy order, or a "no
+order" (sold before we read it, or skipped on the scraper, with why) sent the same way at the same moment
+(buyer.no_order; owner, 2026-12-09). The no-orders are kept in edge.db's offers (no_orders). Profit = what an offer nets
+at the list price it was judged on less its price (pricing.profit). Ours: our bought orders; the market: every order and
+no-order, sold or not, but the refused and the relisted ones (review/buyers.html adds them up). A shop that opened and
+closed between two scraper visits is never seen.
 
     python buyers.py --selfcheck
 """
 import json
-import os
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -73,8 +69,7 @@ def iso(t):
 
 
 # The buyer's own "no" before any trip (buyer.order_units, room_mover's declined; and the texts of older code): not
-# tried. Was judged "no_packets" (no recording of a trip there was never meant to be) and counted a missed buy: 298 orders
-# 12-07..12-14, 271 of them star sets under the old 60% rule (owner, 2026-12-14, order 5103: "do your proposed fix").
+# tried, and never "no_packets", which counts as a missed buy (owner, 2026-12-14, order 5103).
 TURNED_DOWN = ("not worth a trip", "not an item we buy", "not a buy to sell to an npc", "equipment buying is off",
                "never bought", "too little traded", "stars are bought only at", "declined by the buy rule")
 
@@ -94,11 +89,10 @@ def no_trip(result):
         return "over_line"
     if r.startswith("skipped: over the bid at our cut list") or (
             r.startswith("skipped: not a buy at our list price") and "before the cut" in r):
-        return "list_cut"   # (the server's own ask of the buy rule refused it at a list price another seller's offer of
-        #                     the last 60 min cut: central_server._rule; the first wording: before 2026-12-14)
+        return "list_cut"   # (the server's buy rule refused it at a list price cut by another seller's offer of the last
+        #                     60 min: central_server._rule; the first wording: until 2026-12-15)
     if r.startswith("skipped: not a buy at our list price"):
-        return "refused"    # (the server's buy rule refused what the sending PC took for a buy, no cut in it: a PC on
-        #                     older code; owner, 2026-12-15, order 5378 in Low 60m with a 60-min low over its price)
+        return "refused"    # (the same with no cut in it: a PC on older code took it for a buy; owner, 2026-12-15, order 5378)
     if r.startswith("skipped") or "passed" in r or "login" in r or "declined" in r:
         return "not_tried"
     return None
@@ -114,11 +108,9 @@ def from_result(o):
         return "waiting" if o.get("status") == "open" else "on_trip"
     if r.startswith("bought"):
         return "bought"
-    # (at once from the buyer's own result, the packet verdict replacing it ~5 min later: owner, 2026-12-06, order 1650:
-    #  "can we have a faster evaluation ... either stores not there or items not there when you open store or item sold
-    #  while you were in the shop or you never went for it and it expired 1h later")
+    # (at once from the buyer's own result, until the packet verdict replaces it minutes later: owner, 2026-12-06)
     if "sold before the click" in r or "sold before we got there" in r:
-        return "sold_before"   # (the packets found 41 of 45 "sold before the click" sold before we entered; they tell the rest)
+        return "sold_before"   # (mostly sold before we entered; the packets tell the rest)
     if r.startswith("not seen"):
         return "no_shop"
     return no_trip(r) or "not_judged"
@@ -153,8 +145,8 @@ def post_storage(db, body):
 
 def _units(item_id, units):
     """A stack's units as the holdings count them: a star or bullet set is one item, whatever its charge (the stock
-    record's own rule, store.record_inventory; trade_items.RECHARGE). Storage's rows came with the charge: Illusionists'
-    three Tobi Throwing Star sets, 3,000 units at 3.41m each, 10,234m held (2026-12-09 21:52)."""
+    record's own rule, store.record_inventory; trade_items.RECHARGE): a storage row from a PC on older code has the
+    charge as its units (three star sets counted as 3,000, 2026-12-09)."""
     import trade_items
     if item_id is not None and int(item_id) // 10000 in trade_items.RECHARGE:
         return 1
@@ -184,9 +176,8 @@ def place(rows, stor, group_of=None):
 
 def storage_of(ops, account, group_of=None):
     """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from, held:
-    {short name: units} (the hold list's, is_held), held_units: {item_id: units}}, or None: never told. tabs: the Storage
-    Keeper's own, as the PC sent it (owner, 2026-12-15: "split out storage by category as well"); never Deco: he takes
-    nothing of that tab (owner, 2026-12-17: "storage can't store deco items")."""
+    {short name: units} (the hold list's, is_held), held_units: {item_id: units}, serials: {item_id: {serial keys}}}, or
+    None: never told. tabs: the Storage Keeper's own, as the PC sent it; never Deco: he takes nothing of that tab."""
     try:
         r = ops.execute("SELECT at, slots, src, items FROM storage_state WHERE account = ?", (account,)).fetchone()
     except Exception:   # noqa: BLE001  (an ops.db from before storage)
@@ -196,7 +187,7 @@ def storage_of(ops, account, group_of=None):
     import trade_items
     items = json.loads(r[3] or "[]")
     tabs, units, held_units, serials = {}, {}, {}, {}
-    held = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)   # (the hold list's by short name; owner, 2026-12-17)
+    held = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)
     for it in items:
         tab = it.get("tab") or (it.get("item_id") is not None and _tab(int(it["item_id"]), group_of)) or "?"
         tabs[tab] = tabs.get(tab, 0) + 1
@@ -229,9 +220,8 @@ def copy_held(b):
 
 def mark_held_buys(ops, reports):
     """Each report's buys of a held equipment copy marked "held", by their buy order's copy key (buy_orders.low_key,
-    trade_items.held_key): the PCs' buys carry no stats. Owner, 2026-12-18: "on buyers tab, can you add the purchased
-    price for the work gloves. I'm not sure why that isn't there" (the held copy's row had no paid: its buy wasn't told
-    from the item's other copies')."""
+    trade_items.held_key): the PCs' buys carry no stats, and unmarked the held copy's row has no price paid (owner,
+    2026-12-18)."""
     import trade_items
     want = {int(b["order_id"]) for _, _, rep in reports.values() for b in (rep or {}).get("buys") or []
             if b.get("order_id") and b.get("item_id") in trade_items.HOLD_COPIES}
@@ -250,11 +240,10 @@ def mark_held_buys(ops, reports):
 
 
 def held_counts(hold, stor):
-    """{short name: units} of the hold list's an account has, wherever they are (owner, 2026-12-17: "storage can't store
-    deco items ... automatically have it in held updated correctly. so it still shows how many we have"): the holdings'
-    held rows (its tabs and storage), or what it last said is stored when that's more (a Work Gloves copy stored since the
-    last stock record). Every short name shown, 0 too. "Others", last: what waits for the owner's OK to be sold (got at a
-    fair of trade_items.SELL_OK_FAIR or more; owner, 2026-12-24)."""
+    """{short name: units} of the hold list's an account has, wherever they are (owner, 2026-12-17): the holdings' held
+    rows (its tabs and storage), or what it last said is stored when that's more (a Work Gloves copy stored since the last
+    stock record). Every short name shown, 0 too. "Others", last: what waits for the owner's OK to be sold (got at a fair
+    of trade_items.SELL_OK_FAIR or more; owner, 2026-12-24)."""
     import trade_items
     out = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)
     out.update((stor or {}).get("held") or {})
@@ -298,19 +287,16 @@ def report(db, body):
 
 
 # ---------- every realized sale, kept for good ----------
-# Owner, 2026-12-15: "i want to make sure we are saving this realized trades with the item exact variant or item itself and
-# number of cuts and total discount %. as this will eventually become valuable data i can use to model selling time and
-# real final sale price". A report holds its PC's last 14 days and replaces the one before it; this table only grows. It
-# begins with the timed cuts, REALIZED_FROM (owner, the same day: "we can just start it today from all of today's sales that
-# had the actual cut and cut% logic. previous sales and the cut method was crude and unreliable for data and analysis").
+# Kept to model selling time and the real final sale price (owner, 2026-12-15). A report holds its PC's last 14 days and
+# replaces the one before it; this table only grows. It begins with the timed cuts, REALIZED_FROM: the cuts before them
+# were too crude for such data (owner, the same day).
 # variant: the Variants tab's key ("item id|copy key") of a regular equipment copy as we sold it (sold_variant), None when
-# it isn't known;
-# the item id for everything else. sold_each: the store's price, net_each: after its fee. blend: the blended fair its
-# set-up listed it by; full_each: the price at that blend, cut_pct: how far under it the sale was (percent, every cut
-# together), cuts: how many timed cuts (None: no set-up on record listed it at that price). listed_h: hours in our store, held_h:
-# from its buy to its sale, bought_at, paid_each, fair_bought: its buy's. A stack's sale that took units of several buys:
-# their average, its oldest buy's time; profit: the whole sale's, None when a unit's buy isn't known.
-REALIZED_FROM = "2026-12-15T07:46:00Z"   # (01:46 CST: OWNER_DECISIONS 227's cuts live; the first set-up by them 01:48:59)
+# it isn't known; the item id for everything else. sold_each: the store's price, net_each: after its fee. blend: the blended
+# fair its set-up listed it by; full_each: the price at that blend, cut_pct: how far under it the sale was (percent, every
+# cut together), cuts: how many timed cuts (None: no set-up on record listed it at that price). listed_h: hours in our store,
+# held_h: from its buy to its sale, bought_at, paid_each, fair_bought: its buy's. A stack's sale that took units of several
+# buys: their average, its oldest buy's time; profit: the whole sale's, None when a unit's buy isn't known.
+REALIZED_FROM = "2026-12-15T07:46:00Z"   # (01:46 CST: OWNER_DECISIONS 227's cuts live)
 REALIZED = ("account", "sold_at", "item_id", "n", "name", "variant", "serial", "units", "sold_each", "net_each", "blend",
             "full_each", "cuts", "cut_pct", "listed_h", "held_h", "bought_at", "paid_each", "fair_bought", "profit", "saved_at")
 
@@ -390,8 +376,7 @@ def copy_read(central, item_id, serial, at=None, key=None):
     """(stats dict, scrolls taken) of an equipment copy as last read in a shop by a time (at: ISO; None: its newest read),
     or None. serial: whole, or its first 10 digits (_skey). key: only a read of these stats (equip_feed.copy_key).
     A row about the past names its time: a buyer scrolls the copy and puts it up again under the same serial (owner,
-    2026-12-23, four Black Napoleons sold as LUK 3 with 5 slots left, one of them shown as the LUK 13 with none left its
-    buyer had made of it 19 minutes later: "I want this to extend to all items"; 48 of the last 300 copies sold)."""
+    2026-12-23: a Black Napoleon sold as LUK 3 was shown as the LUK 13 its buyer had made of it 19 minutes later)."""
     import equip_feed
     if not serial:
         return None
@@ -414,9 +399,7 @@ def copy_read(central, item_id, serial, at=None, key=None):
 
 def sold_variant(central, item_id, sk, sold_at):
     """The Variants tab's key of an equipment copy as we sold it: its stats as last read in a shop by then, or None. Not
-    the newest read (Arc Staff 1c49c7926a, sold 2026-12-10 with 7 slots left, read at 1 slot and 8 more magic attack
-    40 min later; 109 of 546 sales were saved as what the copy became, on the table's first day). Against our own
-    set-ups' keys: 22 of 22 the same."""
+    the newest read: that may be what its buyer made of it (copy_read)."""
     import equip_feed
     r = copy_read(central, item_id, sk, sold_at)
     key = equip_feed.copy_key(r[0]) if r else None
@@ -427,7 +410,7 @@ def keep_realized(db, rows):
     """realized_rows put in the table: a sale once, a later report only filling in what the first didn't know (a buy older
     than the report's 14 days leaves the report, not the table). The variant alone is the newest report's: what it is
     worked out from doesn't leave, and the PC's own word or a shop read that came in late is better than none. Nothing from
-    before REALIZED_FROM stays (the first day's table had the sales since 12-02)."""
+    before REALIZED_FROM stays."""
     if rows:
         db.execute("DELETE FROM realized_sales WHERE sold_at < ?", (REALIZED_FROM,))
         cols = [c for c in REALIZED if c not in ("account", "sold_at", "item_id", "n", "saved_at")]
@@ -513,17 +496,15 @@ def lots_of(buys, sales, outs=(), opens=None):
     profit, held_h, listed_s, serial (the copy's key or None), cuts, cut_pct}], held lots {item_id: [[bought_at, units, paid each, fair,
     listed s, in the store since or None, the copy's serial or None], ...]}, oldest first).
     A sale with the copy's serial (equipment: the game server's own word on which copy sold; store_policy) is that
-    copy's (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999: a 12-01 copy gone with
-    no sale logged had pushed every later sale one copy back; that sale was a 9,000 copy's, the 560k copy sold at
-    1,369,999): its lot by the serial, the store's time on it (the copy in the store was the one that sold). A sale
-    without one, or with one no buy has: the oldest unit as before, of those no serial sale takes.
+    copy's: its lot by the serial, the store's time on it (the copy in the store was the one that sold). By age alone one
+    copy gone with no sale logged pushes every later sale one copy back (owner, 2026-12-09, a Blue Sauna Robe). A sale
+    without one, or with one no buy has: the oldest unit, of those no serial sale takes.
     outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would (the tabs'
     first), no flip.
-    opens (opens_of): the item's store openings. A unit's listed seconds are its own (owner, 2026-12-09: "listing time
-    and price paid should reflect the number of units and per unit what it was", "listing time shouldn't just be total
-    listing time for all of those while you have one"): from each opening that began after it was bought (one bought
-    while the store stands open waits in the tabs for the next) to its sale or the opening's end, and only when it was
-    among the opening's units, the oldest held first (units None: every unit held). Without opens: listed_s 0."""
+    opens (opens_of): the item's store openings. A unit's listed seconds are its own (owner, 2026-12-09): from each
+    opening that began after it was bought (one bought while the store stands open waits in the tabs for the next) to its
+    sale or the opening's end, and only when it was among the opening's units, the oldest held first (units None: every
+    unit held). Without opens: listed_s 0."""
     ev = ([(utc(b["at"]), 1, "buy", b) for b in buys] + [(utc(s["at"]), 3, "sale", s) for s in sales] +
           [(utc(o["at"]), 3, "out", o) for o in outs])
     for iid, spans in (opens or {}).items():
@@ -599,27 +580,20 @@ def lots_of(buys, sales, outs=(), opens=None):
 
 
 def fifo(buys, sales, outs=()):
-    """Our flips: each store sale unit matched to the oldest unsold unit bought of its item. -> (flips [{item_id, name,
-    bought_at, sold_at, paid, net, profit, held_h}], held lots {item_id: [[bought_at, units, paid each, fair], ...]}).
-    outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would, no flip.
-    (lots_of without the store's openings.)"""
+    """lots_of without the store's openings: its flips without "listed_s", each held lot only [bought_at, units, paid each,
+    fair]."""
     flips, lots = lots_of(buys, sales, outs)
     return ([{k: v for k, v in f.items() if k != "listed_s"} for f in flips],
             {k: [x[:4] for x in v] for k, v in lots.items()})
 
 
-# Items handed in the game from one of our accounts to another (owner, 2026-12-04: "list the shop with all the items i
-# traded from counterfeits buyer seller account to this one. and record it that its been transfered"): at (by then),
-# from, to, [(item_id, units, name)]. The giver's oldest unsold units of each leave its lots and its holdings (no
-# flip); the taker gets them at what the giver paid, each lot's own buy time and fair, so its store's sales count its
-# real profit. Units the giver has no buy on record for come over at no known price (none added).
+# Items handed in the game from one of our accounts to another (owner, 2026-12-04): at (by then), from, to,
+# [(item_id, units, name)]. The giver's oldest unsold units of each leave its lots and its holdings (no flip); the taker
+# gets them at what the giver paid, each lot's own buy time and fair, so its store's sales count its real profit. Units
+# the giver has no buy on record for come over at no known price (none added).
 TRANSFERS = [
-    # Counterfeits (linux-home-2-D :8) to Illusionists (mini-6 :6, mini-6.1-buyer): traded in the game by the owner
-    # after :6 was built (16:26Z); "at" is Illusionists' first stock record, every unit of these in it (its first store
-    # opening, before listing; the trade itself from Counterfeits' packet recording, ended 16:49:16Z): 14 units of 8
-    # items, channel 35 room 5 (owner: "its not 10 items its just 8, the non-nx ones"). Counterfeits kept its 2 Armor
-    # Crafting Catalysts, One-Handed Weapon Crafting Catalyst, Slime Stick, White High Top, The Green Relaxer and Snail
-    # (Illusionists holds its own Green Relaxer and Snail).
+    # Traded in the game by the owner: 14 units of 8 items, done by 16:49:16Z (Counterfeits' packet recording). "at":
+    # Illusionists' first stock record, every unit of these in it.
     {"at": "2026-12-04T16:49:46Z", "from": "Counterfeits", "to": "Illusionists",
      "items": [(2048000, 7, "Pet Equip Speed Scroll: Lesser"), (1332015, 1, "Shinkita"),
                (2044501, 1, "Bow Attack Scroll: Intermediate"), (1032007, 1, "Emerald Earrings"),
@@ -630,8 +604,8 @@ TRANSFERS = [
 
 def apply_transfers(reports, transfers=None):
     """reports {account: (machine, at, body)} (the buyer_reports rows) with TRANSFERS moved, oldest first: the giver's
-    body gets "outs" (fifo's and holdings' units gone), the taker's "buys" the units moved at what the giver paid. An
-    account without a report yet gets one with no machine or time. The rows given aren't changed."""
+    body gets "outs" (fifo's and holdings' units gone), the taker's "buys" the units moved at what the giver paid. A
+    taker without a report yet gets one with no machine or time. The rows given aren't changed."""
     out = {a: (m, at, dict(b)) for a, (m, at, b) in reports.items()}
     for tr in sorted(TRANSFERS if transfers is None else transfers, key=lambda tr: utc(tr["at"])):
         t, giver = utc(tr["at"]), out.get(tr["from"], (None, None, {}))[2]
@@ -653,8 +627,7 @@ def apply_transfers(reports, transfers=None):
     return out
 
 
-SLOT_LIMIT = {"equip": 30, "use": 30, "etc": 30}   # (owner, 2026-12-02: "currently there is a 30 slot limit in equip,
-                                                   #  use, etc, but not decorations")
+SLOT_LIMIT = {"equip": 30, "use": 30, "etc": 30}   # (the game's; none in Deco: owner, 2026-12-02)
 TAB_OF_ID = {1: "equip", 2: "use", 3: "setup", 4: "etc", 5: "cash"}   # (an item id's millions: its inventory tab)
 STACKS = ("use", "setup", "etc")   # (the tabs whose items stack: a bought one joins its stack; stars and bullets don't)
 
@@ -677,8 +650,7 @@ def listed_in(rep):
 
 
 def by_copy(r, kept, left, key_of, waits):
-    """An equipment item's row as one for each different copy held (owner, 2026-12-24: "we have two black napolean cap but
-    in stock it groups them together even though I think they are a separate variant"): [(row, its buys of kept, its units
+    """An equipment item's row as one for each different copy held (owner, 2026-12-24): [(row, its buys of kept, its units
     with no buy on record, whether it waits for the owner's OK)]. kept: [(units, lots_of's lot)]; key_of(lot): the copy's key
     of its buy order ("item id|copy key"; None: not known); waits(lot): sell_ok.py's rule. The rows carry "variant" and "left"
     (the Variants tab's words for its stats, its slots left) and "serials". Units with no buy on record: a row of their own
@@ -701,29 +673,29 @@ def by_copy(r, kept, left, key_of, waits):
 
 
 def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, order_of=None):
-    """What an account holds, by inventory slot (owner, 2026-12-02: "instead of units, it should first say slots. so
-    stackables that are all in one stack is a slot"): its latest inventory record (taken as its store opens, before
-    listing: everything back in its tabs) less its store's sales since and plus its buys since. Each item's slots,
-    units, worth at fair, how long its oldest unsold unit has been held; each tab's slots used (an item not identified
-    still takes one) against SLOT_LIMIT. order_of(order id): (the copy key it was bought as, the page's fair then):
-    equipment then a row for each different copy (by_copy)."""
+    """What an account holds, by inventory slot (a stack is one; owner, 2026-12-02): its latest inventory record (taken as
+    its store opens, before listing: everything back in its tabs) less its store's sales and hand-overs since, plus its
+    buys since. Each item's slots, units, worth at fair, how long its oldest unsold unit has been held; each tab's slots
+    used (an item not identified still takes one) against SLOT_LIMIT. order_of(order id): (the copy key it was bought as,
+    the page's fair then): equipment then a row for each different copy (by_copy)."""
     if not inv:
         return None
     import trade_items
+    rep = rep or {}
+    buys = rep.get("buys") or []
     taken = utc(inv["taken_at"])
     items, other = {}, {}
     record = json.loads(inv["items"] or "[]")
     # (what the owner OK'd selling at 5M or more, as the account's report has it (sell_ok.py): a copy by its serial key, else
-    #  the item's units got by then; owner, 2026-12-24: "when I remove an item from held to stock it shows on the buyer tab")
-    oks = [(int(i), sk, at or 0) for i, sk, at in (rep or {}).get("sell_ok") or [] if i is not None]
+    #  the item's units got by then)
+    oks = [(int(i), sk, at or 0) for i, sk, at in rep.get("sell_ok") or [] if i is not None]
     okd = lambda iid, x, equip: any(i == iid and (sk == x[6] if equip else not sk and at >= x[0]) for i, sk, at in oks)   # noqa: E731
     for it in record:
         where = it.get("where") or "?"
         if it.get("item_id") is None:
             other[where] = other.get(where, 0) + 1
             continue
-        # (the hold list's: a row of their own, never sold, valued at their PC's fair when it sent one; owner, 2026-12-17:
-        #  "a split out $m for just those items fair ... split out of inventory for held")
+        # (the hold list's: a row of their own, never sold, valued at their PC's fair when it sent one; owner, 2026-12-17)
         held = is_held(it)
         r = items.setdefault(("held", it["item_id"]) if held else it["item_id"],
                              {"item_id": it["item_id"], "name": it.get("name"), "units": 0, "where": where, "stacks": [],
@@ -736,26 +708,23 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
             r["sent"][1] += n * float(it["fair"])
         if r["where"] in ("store", "storage") and where not in ("store", "storage"):
             r["where"] = where   # (the tab it goes back to)
-    for s in (rep or {}).get("sales") or []:
-        if (utc(s["at"]) or 0) > taken and s["item_id"] in items:
-            r, n = items[s["item_id"]], int(s.get("units") or 1)
-            r["units"] -= n
-            for st in sorted(r["stacks"], key=lambda st: st[0] != "store"):   # (sold from the store first, then the last)
-                take = min(n, st[1])
-                st[1] -= take
-                n -= take
-    for o in (rep or {}).get("outs") or []:   # (handed to another of our accounts since: TRANSFERS, from the tabs first)
-        if (utc(o["at"]) or 0) > taken and o["item_id"] in items:
-            r, n = items[o["item_id"]], int(o.get("units") or 1)
-            r["units"] -= n
-            for st in sorted(r["stacks"], key=lambda st: st[0] == "store"):
-                take = min(n, st[1])
-                st[1] -= take
-                n -= take
-    for b in (rep or {}).get("buys") or []:
+
+    def take_out(gone, last):
+        # (units gone since the record come off their item's stacks; a stack that last(stack) is true for is emptied last)
+        for g in gone or []:
+            if (utc(g["at"]) or 0) > taken and g["item_id"] in items:
+                r, n = items[g["item_id"]], int(g.get("units") or 1)
+                r["units"] -= n
+                for st in sorted(r["stacks"], key=last):
+                    take = min(n, st[1])
+                    st[1] -= take
+                    n -= take
+    take_out(rep.get("sales"), lambda st: st[0] != "store")   # (sold from the store first)
+    take_out(rep.get("outs"), lambda st: st[0] == "store")   # (handed to another of our accounts, TRANSFERS: from the tabs first)
+    for b in buys:
         if (utc(b["at"]) or 0) > taken:
             iid, n = b["item_id"], int(b.get("units") or 1)
-            held = is_held(b)   # (a held copy by its stats: with the next stock record, from storage)
+            held = is_held(b)   # (a held copy too, by its order's copy key: mark_held_buys)
             r = items.setdefault(("held", iid) if held else iid,
                                  {"item_id": iid, "name": b.get("name"), "units": 0, "where": _tab(iid, group_of) or "?",
                                   "stacks": [], **({"held": True, "sent": [0, 0]} if held else {})})
@@ -765,13 +734,12 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
                 whole[0][1] += n
             else:
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
-    listed_since = (rep or {}).get("listed_since")
-    buys = (rep or {}).get("buys") or []
-    _, lots = sold or lots_of([b for b in buys if not copy_held(b)], (rep or {}).get("sales") or [],
-                              (rep or {}).get("outs") or [], opens_of(rep) if listed_since is not None else None)
+    listed_since = rep.get("listed_since")
+    _, lots = sold or lots_of([b for b in buys if not copy_held(b)], rep.get("sales") or [],
+                              rep.get("outs") or [], opens_of(rep) if listed_since is not None else None)
     _, held_lots = lots_of([b for b in buys if copy_held(b)], [])   # (a held copy's own buys: never sold)
     # (a lot's order, by its buy's item and time as fifo keeps them: copy_fair prices its copy from it)
-    order_at = {(b.get("item_id"), utc(b.get("at"))): b.get("order_id") for b in (rep or {}).get("buys") or []}
+    order_at = {(b.get("item_id"), utc(b.get("at"))): b.get("order_id") for b in buys}
     listed_secs = listed_in(rep)
     out, tabs, store = [], dict(other), 0
     for r in items.values():
@@ -785,8 +753,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
         if r["units"] <= 0:
             continue
         hsent = r.pop("sent", None)   # (the hold list's: [units, worth] of those its PC sent a fair with)
-        # (their buys, what was paid: every buy of a held item; a held equipment copy's, its own buys by their order's
-        #  copy key (mark_held_buys; owner, 2026-12-18: "add the purchased price for the work gloves"))
+        # (a held equipment copy's lots: its own buys, by their order's copy key (mark_held_buys))
         lot = (held_lots if r.get("held") and r["item_id"] not in trade_items.HOLD_IDS else lots).get(r["item_id"])
         # the units held, each by its own buy: the newest lots (the oldest are sold first), as many as are held
         kept, left = [], r["units"]
@@ -798,7 +765,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
         equip = group_of is not None and group_of(r["item_id"]) == "equipment"
         order = lambda x, i: (order_of and order_of(order_at.get((r["item_id"], x[0]))) or (None, None))[i]   # noqa: E731
         # (got at a fair of 5M a unit or more: sold only with the owner's OK, so under Held, Others, not in Stock, whatever
-        #  it's worth now; sell_ok.waits, on the same buys. Owner, 2026-12-24: "once they enter others they stay there")
+        #  it's worth now; sell_ok.waits' rule, on the same buys; owner, 2026-12-24)
         waits = lambda x: (max(x[3] or 0, order(x, 1) or 0) >= trade_items.SELL_OK_FAIR   # noqa: E731
                            and (equip or x[0] >= trade_items.SELL_OK_FROM) and not okd(r["item_id"], x, equip))
         parts = by_copy(r, kept, left, lambda x: order(x, 0), waits) \
@@ -810,29 +777,23 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
             r["fair_of"] = "item"
             if equip and lot:
                 # (each copy at its own stats' value: the equipment rule's fair for them now, copy_fair on its order's copy
-                #  (owner, 2026-12-07, after the switch to the one-formula fair: "everything should go from new fair,
-                #  including all tabs and values"), else the one logged at its buy. Owner, 2026-12-02: the tab had Serpent's
-                #  Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy a over priced
-                #  equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was valued 482,744 by
-                #  20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
+                #  (owner, 2026-12-07), else the one logged at its buy. Not the item's fair over every stat version: that had
+                #  a Serpent's Tongue of 482,744 at 125,229 (12-02). Units held beyond the lots: the item's fair)
                 have = [(n, (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3]) for n, x in kept]
                 if all(f for _, f in have):
                     worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
                     if not left or fair:
                         fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
-            # Paid each and Listed: each unit's own, the row their average over the units held (owner, 2026-12-09: "listing
-            # time and price paid should reflect the number of units and per unit what it was ... while grouping the items
-            # by one item group"; it was the oldest unit's price and the item's hours in the store since that unit's buy,
-            # other units' hours with them). "lots": each buy's [units, paid each, bought at, listed h], for the row's hover.
+            # Paid each and Listed: each unit's own, the row their average over the units held (owner, 2026-12-09).
+            # "lots": each buy's [units, paid each, bought at, listed h], for the row's hover.
             n_rec = sum(n for n, _ in kept)
             avg = lambda k: sum(n * x[k] for n, x in kept) / n_rec   # noqa: E731
             held = kept[0][1][0] if kept else None
             paid = avg(2) if kept else None
             r.update(fair=fair, worth=worth, paid=paid if paid is None else round(paid, 1) if paid < 1000 else round(paid),
                      held_h=round((now - held) / 3600, 1) if held else None)
-            # (owner, 2026-12-02: "not just oldest held but also a metric of listed hours. so it logs the length of time the
-            #  item is actually listed for": buyer_report's listed spans, lots_of. A unit held from before the first opening
-            #  logged: from that opening; units without a buy on record: the item's hours in the store since it: listed_partial)
+            # (listed_h: buyer_report's listed spans, lots_of. A unit held from before the first opening logged: from that
+            #  opening; units without a buy on record: the item's hours in the store since it: listed_partial)
             if listed_since is None:
                 r.update(listed_h=None, listed_partial=False)
             elif not kept:
@@ -845,10 +806,10 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
                 f = fair_of(r["item_id"])
                 rest = r["units"] - hsent[0]
                 if rest > 0 and r["item_id"] not in trade_items.HOLD_IDS:
-                    # (a held equipment copy bought since the stock record, which no PC has sent a fair with yet: at the held
-                    #  copy's fair, never the item's: the plain item's ~43k had Illusionists' two Work Gloves at 22.2M each
-                    #  (owner, 2026-12-21: "why is fair for work gloves 22mil"). The one copy on the list (HOLD_COPIES): the
-                    #  fair its PC sent for the others, else its own order's copy now (copy_fair), else its buy's)
+                    # (a held equipment copy bought since the stock record, which no PC has sent a fair with yet: at the fair
+                    #  its PC sent for the others (HOLD_COPIES has one copy an item), else its own order's copy now (copy_fair),
+                    #  else its buy's; the plain item's only when none is known: its ~43k beside a Work Gloves' ~44M made the
+                    #  row 22.2M each (12-21))
                     each = hsent[1] / hsent[0] if hsent[0] else None
                     newest, left_new = [], rest
                     for n, x in reversed(kept):
@@ -877,31 +838,32 @@ ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine",
               "item_id", "item_name", "price", "bundle_size", "units", "fair", "expected_profit", "status",
               "claimed_by", "result", "serial", "lows")
 # lows: the lowest other offers beside the order when it came, {"30" / "60": [price each, offers read] or null, "at",
-# "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line refused then, "list": our list price
-# after the stores' 30-min cut when it applied, "cut": whether the bid on it refused the offer} (central_server._judge_order)
+# "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line was switched on then, "list": the list
+# price it was judged on when another seller's offer had cut it, "cut": whether the buy rule refused the offer, "blend": the
+# page's fair then} (central_server._judge_order, _rule)
 
 
 def _store_rows(rep, rep_at, per="listed_rows"):
-    """[(item_id, slots)] of the listings that stood in our store at the account's last report: its listed spans
-    (buyer_report.listed_spans) still up then, the ones ending at the report. None: no store openings logged yet."""
+    """[(item_id, slots; per "listed_units": units as it opened)] of the listings that stood in our store at the account's
+    last report: its listed spans (buyer_report.listed_spans) still up then, the ones ending at the report. None: no store
+    openings logged yet."""
     if (rep or {}).get("listed_since") is None or not rep_at:
         return None
     t = utc(rep_at)
     spans = rep.get("listed") or []
     rows = rep.get(per) if len(rep.get(per) or []) == len(spans) else [1 if per == "listed_rows" else 0] * len(spans)
     up = [(s, n) for s, n in zip(spans, rows) if s[3] is not None and s[3] >= t - 120]
-    # (the latest opening's rows only: a store closed and opened again within those 2 min had the earlier opening's
-    #  rows end then too, and both were counted: Illusionists 2026-12-06 23:28 and 23:30 UTC, "22/12 listed")
+    # (the latest opening's rows only: a store closed and opened again within those 2 min counted both openings' rows,
+    #  "22/12 listed", 12-06)
     last = max((s[2] for s, _ in up), default=None)
-    # (each span's slots: two copies of an item are one span, two slots; 2026-12-09 Illusionists 18 listed, "16/18";
-    #  a report from before listed_rows: a span a slot, as before)
+    # (each span's slots: two copies of an item are one span, two slots; a report from before listed_rows: a span a slot)
     return [(s[0], int(n or 0)) for s, n in up if s[2] == last]
 
 
 def mark_in_store(items, rep, rep_at):
-    """Each holdings row's units standing in our store now, r["in_store"] (owner, 2026-12-27: "a bold cursive store label as
-    well so I know what is listed"): the store's listings at the account's last report by item, their units as it opened
-    (per="listed_units") less what sold since, given to the item's rows in turn, none over a row's units not in storage."""
+    """Each holdings row's units standing in our store now, r["in_store"] (owner, 2026-12-27): the store's listings at the
+    account's last report by item, their units as it opened less what sold since, given to the item's rows in turn, none
+    over a row's units not in storage."""
     t = utc(rep_at)
     if t is None:
         return
@@ -920,8 +882,7 @@ def mark_in_store(items, rep, rep_at):
 
 
 def store_listed(rep, rep_at):
-    """How many listings stood in our store at the account's last report (owner, 2026-12-02: "if in store, what the total
-    items listed is. so i know out of 18 or 12 how many slots are used"). None: no store openings logged yet."""
+    """How many of our store's slots (12 or 18) were filled at the account's last report. None: no store openings logged yet."""
     rows = _store_rows(rep, rep_at)
     return None if rows is None else sum(n for _, n in rows)
 
@@ -932,8 +893,7 @@ TABS_30 = {1: "equip", 2: "use", 4: "etc"}   # (an item id's millions: the tabs 
 def live_tabs(t, rep, rep_at):
     """The Equip, Use and Etc slots used now by the account's own beat (traders.note_held: the game server's data, every
     few seconds), less its open store's rows the beat counts with them (they come back when it closes): {tab: n}; None:
-    no beat counts. The holdings' record can be an hour old: Counterfeits 2026-12-09 22:10, its 21:43 record made Use
-    27/30 with 21 held (8 stored since; owner: "the slots for use is off. we have 21 now but it shows 27")."""
+    no beat counts. The holdings' record can be an hour old and miss what was stored since (Use 27/30 with 21 held, 12-09)."""
     try:
         tabs = json.loads(t.get("tabs") or "{}") if isinstance(t.get("tabs"), (str, bytes)) else dict(t.get("tabs") or {})
         tabs = {k: int(v) for k, v in tabs.items() if k in TABS_30.values() and v is not None}
@@ -950,9 +910,8 @@ def live_tabs(t, rep, rep_at):
 
 def beat_tabs(t, rep, rep_at, up, taken_at):
     """The Equip, Use and Etc slots the tab shows: the beat's (live_tabs) while the account is up; once it's down, its
-    last beat's, its store closed (the rows back in the tabs), if that beat came after its inventory record. None: the
-    record's count stands. Owner, 2026-12-10, Brahma down at Use 36/30: its 03:36 record plus its buys since, the 18 Use
-    slots it put in storage at 06:25 still in the tab ("that's a bug right"); its last beat at 07:03 had the game's count."""
+    last beat's, its store closed (the rows back in the tabs), if that beat came after its inventory record (which misses
+    what was stored since: Brahma, down, at Use 36/30, 12-10). None: the record's count stands."""
     if up:
         return live_tabs(t, rep, rep_at)
     beat, taken = utc(t.get("at")), utc(taken_at)
@@ -963,7 +922,8 @@ def beat_tabs(t, rep, rep_at, up, taken_at):
 
 def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view). skips(row): an order
-    not bought that the buy rule as it stands wouldn't take (rule_skips) is left out; a bought one stays (a real trade)."""
+    the buy rule as it stands wouldn't take (rule_skips) is left out, unless bought (a real trade), waiting, on its trip,
+    refused by the server (REFUSED) or an NPC lot."""
     now = now or time.time()
     lo = now - hours * 3600
     # (tabs: the beat's slots used by tab, a column central_server added 2026-12-05; an older table has none)
@@ -985,12 +945,11 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             return None
         return (row[0], json.loads(row[1] or "{}").get("blend")) if row else None
 
-    # (purpose: "npc" a lot bought to sell to an NPC, "shop" an offer at half the minimum in a shop whose offers bring
-    #  a set total together, owner 2026-12-10 decision 165, off since decision 201; an older table has no column)
+    # (purpose: "npc" a lot bought to sell to an NPC, "shop" an offer at half the minimum in a shop whose offers bring a
+    #  set total together, OWNER_DECISIONS 165, off since 201; an older table has no column)
     have = {r[1] for r in ops.execute("PRAGMA table_info(buy_orders)")}
     purpose = "o.purpose" if "purpose" in have else "NULL"
-    # (shop_closed_s: its shop went this long after the scraper was in it, seen from the room (central_server.order_closes;
-    #  owner, 2026-12-13: "in the buyers tab you can say shop not there. and if you have the info like closed in .5 s"))
+    # (shop_closed_s: its shop went this long after the scraper was in it, seen from the room: central_server.order_closes)
     closed = "o.shop_closed_s" if "shop_closed_s" in have else "NULL"
     rows = ops.execute(f"SELECT {', '.join('o.' + c for c in ORDER_COLS)}, {purpose}, {closed}, v.verdict, v.detail, v.entered_at, "
                        "v.bought_at, v.others, v.sold_after_s FROM buy_orders o LEFT JOIN order_verdicts v ON "
@@ -1013,16 +972,15 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             o["verdict"] = no_trip(o["result"])                       #  code: not a missed buy; TURNED_DOWN)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])
-        # (one the server refused is kept, in the Refused table: owner, 2026-12-16, "so it has all the refused orders there")
+        # (one the server refused is kept, for the Refused table: owner, 2026-12-16)
         if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") + REFUSED and o.get("purpose") != "npc" \
                 and o["price"] and skips(dict(o, each=o["price"] / max(o["bundle_size"] or 1, 1))):
             continue   # (an NPC lot goes by its own NPC rule, not this one)
         made = utc(o["created_at"])
         gap = lambda t: round(utc(t) - made, 1) if t and made else None
-        # FIRST_TIMES (owner, 2026-12-11: "buyers tab should just show the total time from first account that went for
-        # order to when first account see it or buy it"): from the first claim (the first account off; the order's
-        # making before any claim) to the first account in the seller's shop, of every account that went (a race's
-        # too), and to the buy (the buyer's own; a bought order names its buyer, central_server._credit_buyer)
+        # FIRST_TIMES (owner, 2026-12-11): from the first claim (the first account off; the order's making without a
+        # claim) to the first account in the seller's shop, of every account that went (a race's too), and to the buy
+        # (the buyer's own; a bought order names its buyer, central_server._credit_buyer)
         first = min([(t, m) for t, m in tries.get(o["id"], []) if utc(t)]
                      + ([(o["entered_at"], o["claimed_by"])] if o["entered_at"] and utc(o["entered_at"]) else []),
                      key=lambda x: utc(x[0]), default=(None, None))
@@ -1051,16 +1009,15 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
                   "logged out" if not t["in_game"] else
                   "doing storage" if str(t.get("note") or "") == "doing storage" else   # (storage_policy.DOING)
                   "in its store" if t["store_open"] else "waiting in the FM")
-        # (shop sell only mode, traders.sell_only; owner, 2026-12-02: "yes show on buyers tab if a shop is on sell only
-        #  mode": beating, but not taking orders, so the server routes it none and doesn't count it live; another
-        #  reason not to take them, e.g. the login limit near: "not taking buy orders")
+        # (shop sell only mode, traders.sell_only: beating, but not taking orders, so the server routes it none and doesn't
+        #  count it live; another reason not to take them, e.g. its game window gone: "not taking buy orders")
         sell_only = up and str(t.get("note") or "").startswith("shop sell only mode")
-        takes = up and t.get("available") is not None and bool(t["available"])
+        takes = up and bool(t["available"])
         if up and not takes:
             status += f" · {t['note']}: no buy orders" if sell_only else " · not taking buy orders"
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
-        # (the account's whole history replayed once: holdings and the flips below share it; twice was half the tab's time)
+        # (the report's 14 days replayed once: holdings and the flips below share it; twice was half the tab's time)
         since = rep.get("listed_since")
         sold = lots_of([b for b in rep.get("buys") or [] if not copy_held(b)], rep.get("sales") or [],
                        rep.get("outs") or [], opens_of(rep) if since is not None else None)
@@ -1080,8 +1037,8 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             mark_in_store(hold["items"], rep, rep_at)
         for r in hold["items"] if hold else ():
             r.pop("serials", None)
-        # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
-        #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
+        # (each sale's hours in our store, not held (owner, 2026-12-06): the unit's own, lots_of; None: no store opening
+        #  logged on the account; from the first logged when bought before it)
         f = [dict({k: v for k, v in x.items() if k not in ("listed_s", "n", "fair")}, account=t["account"],
                   listed_h=None if since is None else round(x["listed_s"] / 3600, 1))
              for x in sold[0] if (utc(x["sold_at"]) or 0) >= lo]
@@ -1105,15 +1062,15 @@ def offer_key(seller, iid, each, serial):
     return f"{(seller or '').lower()}|{iid}|{serial or round(each, 2)}"
 
 
-def _meta(edge, k, default=None):
+def _meta(edge, k):
     r = edge.execute("SELECT v FROM meta WHERE k = ?", (k,)).fetchone()
-    return r[0] if r else default
+    return r[0] if r else None
 
 
 def never_bought(iid, why=None, untradable=()):
-    """A no-order row the Buyers tab leaves out, as the server's own pass did until 7ba4a27 (owner, 2026-12-09, AP Reset
-    Scroll: "why are we even buy triggering it"): an item on the not-traded list, or an NX item untradable after a trade
-    (untradable: the server's tooltip labels; why: a scraper's reason, by the shop packet's record or the tooltip)."""
+    """A no-order row the Buyers tab leaves out (owner, 2026-12-09): an item on the not-traded list, or an NX item
+    untradable after a trade (untradable: the server's tooltip labels; why: a scraper's reason, by the shop packet's record
+    or the tooltip)."""
     import trade_items
     return trade_items.not_traded(iid) or iid in untradable or (why or "").endswith("never bought")
 
@@ -1123,12 +1080,11 @@ PRICING_KIND = {"equipment": "Equipment", "NX": "NX", "stat scroll": "Scroll", "
 
 
 def rule_skips(r, central=None, table=None):
-    """True for a Trades row the buy rule as it stands would not take (owner, 2026-12-14: "Yes, filter them", after
-    OWNER_DECISIONS 208 raised equipment to 3 identical sales and 80,000 a copy while rows judged before it, and orders
-    from PCs still on older code, stayed on the tab): one unit at r["each"] brings under its kind's minimum profit at our
-    list price r["fair"] (pricing.KINDS), or an equipment copy whose identical copies have under equip_feed.BUY_MIN
-    sales by other sellers on the buyers' table (central, table: its stats by its serial; not known: kept): none since
-    OWNER_DECISIONS 302 (2026-12-19; 3 before, IDENT_MIN: 1 and 2 are bought at 1/3 and 2/3 of the bid).
+    """True for a Trades row the usual buy rule as it stands would not take, a held item's too (its own rule,
+    pricing.held_bid, isn't asked): one judged by an older rule, or by a PC on older code (owner, 2026-12-14). That is: one
+    unit at r["each"] brings under its kind's minimum profit at our list price r["fair"] (pricing.KINDS), or it is an
+    equipment copy whose identical copies have under equip_feed.BUY_MIN sales by other sellers (1 since OWNER_DECISIONS
+    302) on the buyers' table (central, table: its stats by its serial; not known: kept).
     r: kind (group_of's), item_id, fair, each, serial, seller, at (or created_at: when the shop was read; the copy's stats
     are those of then, not what a buyer has made of it since: copy_read).
     shortcut: the table and minimums as of now, not the row's time: a group that reaches BUY_MIN shows its rows again."""
@@ -1180,12 +1136,11 @@ def no_orders(edge, rows, group_of, untradable=()):
     edge.commit()
 
 
-def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
+def edge_view(edge, ops, hours, now=None, untradable=(), skips=None):
     """{unordered: every listing the buy rule would take, first seen in the window, that had no buy order of ours, sold or
     not, newest first, at its whole listing's profit, with the low line's numbers at its first sighting (lows); since}.
-    The market is everything we would buy (owner, 2026-12-05: "the market edge should be based on everything that we
-    would buy"): the page adds these to our orders, leaving out the orders and no-orders the low line refuses (owner,
-    2026-12-09: "anything that is considered market edge should be things we would trade")."""
+    The market is everything we would buy (owner, 2026-12-05): the page adds these to our orders, leaving out the orders
+    and no-orders the server refuses (REFUSED; owner, 2026-12-09 and 12-16)."""
     import pricing
     now = now or time.time()
     lo = iso(now - hours * 3600)
@@ -1207,12 +1162,12 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
             lows = None
         refused = isinstance(lows, dict) and ((lows.get("over") and lows.get("on")) or lows.get("cut"))
         if refused and why == "sold before we read it":
-            continue   # (no real offer to refuse: owner, 2026-12-21, "it should never show trades that was not a real quote")
+            continue   # (no real offer to refuse: owner, 2026-12-21)
         if not refused and skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial,
                                             "seller": seller, "at": first}):
             continue   # (one the buy rule as it stands wouldn't take: rule_skips; one refused then: the Refused table's)
         u = units or 1
-        if isinstance(lows, dict) and lows.get("list"):   # (the price our store would have listed it at: central_server._rule)
+        if isinstance(lows, dict) and lows.get("list"):   # (the cut list price it was judged on: central_server._rule)
             fair = lows["list"]
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
                           "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,
@@ -1223,13 +1178,11 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
 
 def room_last_read(central, rows, cache=None, back=6 * 3600, ident=lambda r: r["key"], at=("first_seen",),
                    first_id=None, before=5):
-    """Each row's last_read_s (owner, 2026-12-09: "how long ago the room was last scraped"; then "lets just have that
-    value for all buy orders and no trades"): seconds from the read that found it (its first of `at` there) back to the
+    """Each row's last_read_s (owner, 2026-12-09): seconds from the read that found it (its first of `at` there) back to the
     end of the room's visit before, any PC's, from central's crawls (one row a room visit). A visit counts once it ended
     `before` s or more before the read: the visit that found it ends after its read. Room visits, not shop reads: a
-    visit opens only shops it hasn't read before (room_crawler.KNOWN_HOURS), so most open none, and the shop reads put
-    7 room 1 at 2,286 s before the Chained Princess Chain (15:37) when a PC had been in it every 2-3 min, last 139 s
-    before. None: no visit in the `back` s before. cache: rows over 15 min old (their visits in), by ident(row).
+    visit opens only shops it hasn't read before (room_crawler.KNOWN_HOURS), so most open none. None: no visit in the
+    `back` s before. cache: rows over 15 min old (their visits in), by ident(row).
     first_id(julianday): an id at or before the first crawl started then (the crawls have no index by start)."""
     todo = []
     for r in rows:
@@ -1264,9 +1217,9 @@ def room_last_read(central, rows, cache=None, back=6 * 3600, ident=lambda r: r["
 def copy_now(central, table, item_id, serial, seller, at=None):
     """An equipment copy's identical-copies key and what our store would list it at to begin with now (equip_feed.price's
     blend on the buyers' table), by its stats as last read under its serial (by at, a time in the past: copy_read; a copy we
-    hold: the newest): (key, sell); None for what isn't known.
-    shortcut: our other held copies count as other sellers' offers here (store.equip_fair leaves them out); pass them
-    if the tab's worth and our store's price ever need to agree to the meso."""
+    hold: the newest): (key, blend); None for what isn't known.
+    shortcut: our other held copies' earlier sales count here and this copy's seller's don't, the other way round in
+    store.equip_fair; price it as there if the tab's worth and our store's price ever need to agree to the meso."""
     import equip_feed
     read = copy_read(central, item_id, serial, at)
     key = equip_feed.copy_key(read[0]) if read else None
@@ -1275,9 +1228,8 @@ def copy_now(central, table, item_id, serial, seller, at=None):
     return key, (p["blend"] if p else None)                                     #  sale, else the nearest stats)
 
 
-# A copy's stats on the Buyers tab's item chart (owner, 2026-12-11: "when i click an item if its an equipment it gives me
-# its exact stats. so base (+stats) slots left"): each stat as the game's base and this copy's difference from it, in
-# the tooltip's order, and its slots left of the item's own.
+# A copy's stats on the Buyers tab's item chart (owner, 2026-12-11), in the tooltip's order: (the tooltip's name, the tab's
+# short one, game_items' column).
 COPY_STATS = [("STR", "STR", "str"), ("DEX", "DEX", "dex"), ("INT", "INT", "int"), ("LUK", "LUK", "luk"),
               ("MaxHP", "HP", "max_hp"), ("MaxMP", "MP", "max_mp"), ("Weapon Attack", "WATK", "weapon_attack"),
               ("Magic Attack", "MATK", "magic_attack"), ("Weapon Def.", "WDEF", "weapon_def"),
@@ -1287,11 +1239,11 @@ COPY_STATS = [("STR", "STR", "str"), ("DEX", "DEX", "dex"), ("INT", "INT", "int"
 
 
 def copy_detail(central, item_id, serial, at=None, key=None):
-    """An equipment copy's stats as last read under its serial by a time (at, key: copy_read's): {"stats": [[short name, value, base]], "left": slots
-    left, "slots": the item's own slots, "upgrades": scrolls taken (None: not read)}, or None (no stats read). A stat
-    is stored with its "base" only when it differs from the game's (packet_shop.listing, shop_reader); without one the
-    base is the game's (0 where the game has none). A stat the game has and the copy doesn't rolled down to 0 (the game
-    doesn't show a 0 stat: shop_reader.MISSING_STAT_MAX)."""
+    """An equipment copy's stats as last read under its serial by a time (at, key: copy_read's): {"stats": [[short name,
+    value, base]], "left": slots left, "slots": the item's own slots, "upgrades": scrolls taken (None: not read)}, or None
+    (no stats read). A stat is stored with its "base" only when it differs from the game's (packet_shop.listing,
+    shop_reader); without one the base is the game's (0 where the game has none). A stat the game has and the copy doesn't
+    rolled down to 0 (the game doesn't show a 0 stat: shop_reader.MISSING_STAT_MAX)."""
     row = copy_read(central, item_id, serial, at, key)
     if row is None:
         return None
@@ -1315,7 +1267,7 @@ def copy_detail(central, item_id, serial, at=None, key=None):
 
 
 def order_copy_fair(ops, central, table, order_id):
-    """An order's equipment copy's list fair now (copy_now), None without the order or what it needs."""
+    """An order's equipment copy's blend now (copy_now), None without the order or what it needs."""
     if not order_id:
         return None
     try:
@@ -1327,10 +1279,9 @@ def order_copy_fair(ops, central, table, order_id):
 
 def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=None, serial=None, at=None):
     """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows; or ?item=
-    &serial=&at=, a Realized profit row: its item, the sold copy's serial key and when it sold): the chart a row opens, the Fair tab's 7
-    days of its item or the Variants tab's of an equipment copy's variant, drawn by those tabs themselves (owner,
-    2026-12-15: "i want it to just be the actual fair plot or variant plot for the 7 days ... you can retire the existing
-    visualization"). {name, chart: ["fair", item key] or ["variants", variant key], note}; an equipment copy also
+    &serial=&at=, a Realized profit row: its item, the sold copy's serial key and when it sold): the chart a row opens, the
+    Fair tab's 7 days of its item or the Variants tab's of an equipment copy's variant, drawn by those tabs themselves
+    (owner, 2026-12-15). {name, chart: ["fair", item key] or ["variants", variant key], note}; an equipment copy also
     "copy": its stats, base and slots left (copy_detail; None: not read). An equipment copy is shown as it was at the
     row's own time (the order's, the listing's first read, the sale's), its chart and its stats line always the same copy's
     (copy_read). None: no such order or listing."""
@@ -1356,9 +1307,8 @@ def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=N
         iid, name, serial, seller, low_key, at = r
     out = {"name": name, "chart": ["fair", str(iid)], "note": None}
     if is_equip(iid):
-        # (the order's own copy key first: the exact copy the buy was judged on (owner, 2026-12-19: "make sure the graph
-        #  showing on buyer tab is always the right one for that exact buy"; order 6437, its serial not yet in the
-        #  listings, drew every Brown Guiltian's chart for an INT 5 copy); else the stats last read under its serial)
+        # (the order's own copy key first: the exact copy the buy was judged on (owner, 2026-12-19), known even while its
+        #  serial isn't in the listings yet (order 6437); else the stats last read under its serial)
         own = low_key.split("|", 1)[1] if isinstance(low_key, str) and low_key.startswith(f"{iid}|") else None
         key = own or copy_now(central, table, iid, serial, seller, at)[0]
         out["copy"] = copy_detail(central, iid, serial, at, own)

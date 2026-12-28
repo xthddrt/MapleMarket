@@ -10,8 +10,6 @@ import struct
 
 import numpy as np
 
-AES_USER_KEY = None   # strings in these files aren't key-encrypted, only XOR-masked (see _read_enc_str)
-
 
 class _Reader:
     def __init__(self, data):
@@ -42,7 +40,7 @@ class _Reader:
         return self.unpack("<q") if b == -128 else b
 
     def enc_str(self):
-        """Encrypted string: XOR with an incrementing mask (no key in these files)."""
+        """A string XOR-masked with an incrementing mask (these files use no AES key)."""
         n = self.s8()
         if n == 0:
             return ""
@@ -137,8 +135,8 @@ class WzFile:
     # ---------- images ----------
 
     def read_image(self, name, only=None):
-        """Parse an .img into nested dicts. only: optional set of top-level keys to keep (others
-        are skipped without parsing, which is much faster for big images)."""
+        """Parse an .img into nested dicts. only: the top-level subtrees to keep (the others are
+        skipped unparsed, much faster for big images; plain top-level values are always kept)."""
         offset, _ = self.images[name]
         r = _Reader(self.data)
         r.pos = offset

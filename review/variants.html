@@ -45,14 +45,9 @@
   .tbl tbody tr { cursor: pointer; }
   .tbl tbody tr:hover td { background: var(--hover); }
   .tbl tbody tr.sel td { background: var(--sel); }
-  .tbl tfoot td { font-weight: 600; background: var(--chip); position: sticky; bottom: 0; }
   kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
   /* this page */
   .pos { color: var(--ok); } .neg { color: var(--bad); }
-  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .chips span { background: var(--chip); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
-  .kv b { color: var(--muted); font-weight: 600; }
   .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 4px 0 10px; }
   .stats div { background: var(--bg); border-radius: 6px; padding: 6px 8px; }
   .stats b { display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
@@ -82,13 +77,11 @@
 <script src="/colfilter.js"></script>
 <script>
 // Every equipment variant (an item's copies with the same stats and slots left) with its own chart: every sale, every
-// offer and its fair over time (owner, 2026-12-11: "variant tab should just have all the equipment variants split out
-// and each having their own graphing of sales, fair line ... can you also add offers points"). Served by
-// central_server.py (/api/variants, /api/variants/chart?key=...), made by variants.py. Times unix ms, prices mesos.
+// offer and its fair over time (owner, 2026-12-11). Served by central_server.py (/api/variants,
+// /api/variants/chart?key=...), made by variants.py. Times unix ms, prices mesos.
 const RANGES = [["7 days", 7], ["30 days", 30], ["All", null]];
-const PAGE = 500;   // rows a page (27k variants): Prev / Next for the rest (owner, 2026-12-15: "an option to see more pages")
-// (the order at the start: the most mesos sold in 7 days first; owner, 2026-12-23: "make variants tab default order be by 7
-//  day total meso volume highest to lowest"; none in 7 days: the newest sale first)
+const PAGE = 500;   // rows a page: Prev / Next for the rest (owner, 2026-12-15)
+// (the order at the start: the most mesos sold in 7 days first, those with none by their newest sale; owner, 2026-12-23)
 const S = {items: [], meta: {}, sort: {k: "m7", dir: -1}, q: "", sold: true, view: [], sel: null, page: 0,
            ctx: false, log: false, robust: true, adj: false, rings: false, noEdge: true, range: null, cache: {}, item: null,
            quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
@@ -98,38 +91,36 @@ const used = (n, h) => n == null ? (h == null ? "–" : `? <span class="muted">h
 const COLS = [   // [key, label, cell, class, first-click direction]
   ["name", "Item", r => esc(r.name), "wrap", 1],
   ["slot", "Equip slot", r => r.slot ? esc(r.slot) : "–", "", 1],   // (chart.js slotOf; owner, 2026-12-22)
-  ["cls", "Class", r => r.cls ? esc(r.cls) : "–", "wrap", 1],   // (who can wear it, "All": Beginner too; owner, 2026-12-15: "a column which is by class")
-  // (the level it needs to be worn, game_items' req_level; 0: none; owner, 2026-12-21: "add one more column for all items
-  //  which is the level required")
+  ["cls", "Class", r => r.cls ? esc(r.cls) : "–", "wrap", 1],   // (who can wear it, "All": Beginner too; owner, 2026-12-15)
+  // (the level it needs to be worn, game_items' req_level; 0: none; owner, 2026-12-21)
   ["lvl", "Level req.", r => r.lvl == null ? "–" : fmt(r.lvl), "num", 1],
   ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
   ["left", "Slots left", r => fmt(r.left), "num", -1],
   ["fair", "Fair", r => each(r.fair) + (r.sales ? "" : ' <span class="muted" title="Never seen sold: its fair is from its offers alone">offers</span>'), "num", -1],
   ["pay", "We'd pay", r => payCell(r.pay, r.pay_why), "num", -1],   // (the most we'd pay for a copy: buy_level.py; owner, 2026-12-15)
   ["low", "Cheapest offer", r => each(r.low), "num", 1],
-  // the fair's numbers, as the Fair tab shows them (owner, 2026-12-12: "can you on variants tab include sales N, sales
-  // median, quotes N, quotes median"): each N counts a newer point more (fair_formula's half-life), so it isn't "Sales"
-  // and the points each median read: the newest 60 sales / 300 quotes kept, each counting half as much as the one `half`
-  // newer, half an eighth of the N at the side's newest point, 2 to 10 for sales and 3 to 25 for quotes (2026-12-25; owner,
-  // 2026-12-12: "the number of data points used, so the min 3, max 20 and 50. what exactly is the number used")
+  // The fair's numbers, as the Fair tab shows them (owner, 2026-12-12). N: a newer point counts more (fair_formula's
+  // half-life), so it isn't "Sales". used: the points the median read, the newest 60 sales / 300 quotes at most, each counting
+  // half as much as the one `half` points newer; `half` is an eighth of the N at the side's newest point, 2 to 10 for sales,
+  // 3 to 25 for quotes
   ["s_n", "Sales N", r => n1(r.s_n), "num", -1],
   ["s_used", "Sales used", r => used(r.s_used, r.s_half), "num", -1],
   // (both medians without the outliers, for the fair and for what we'd pay: the sales under the median / 1.5, s_out of them, and the
-  //  offers over it x 1.5: owner, 2026-12-25, OWNER_DECISIONS 330, 331)
+  //  offers over it x 1.5; owner, 2026-12-25, OWNER_DECISIONS 330, 331)
   ["s_med", "Sales median", r => `<span title="without the sales under the median / 1.5${r.s_out ? `: ${fmt(r.s_out)} left out` : ""}">${each(r.s_med)}</span>`, "num", -1],
   ["q_n", "Quotes N", r => n1(r.q_n), "num", -1],
   ["q_used", "Quotes used", r => used(r.q_used, r.q_half), "num", -1],
   ["q_med", "Quotes median", r => `<span title="without the offers over the median x 1.5">${each(r.q_med)}</span>`, "num", -1],
   ["sales", "Sales", r => fmt(r.sales), "num", -1],
-  // (owner, 2026-12-15: "total mesos 7 days. between sales and last sales"; "≥": 60 sales or more in 7 days, only 60 kept)
+  // (owner, 2026-12-15; "≥": 60 sales or more in 7 days, only 60 kept)
   ["m7", "Mesos 7 d", r => r.m7 ? `${r.m7_more ? '<span class="muted" title="60 sales or more in 7 days: only the newest 60 are kept, so at least this">≥ </span>' : ""}${fmt(r.m7)}` : "–", "num", -1],
-  // (owner, 2026-12-15: "total lifetime mesos. not just 7days"): every sale kept, the chart's "All" window's
+  // (every sale kept, the chart's "All" window's; owner, 2026-12-15)
   ["m_all", "Mesos all", r => r.m_all ? fmt(r.m_all) : "–", "num", -1],
   ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
 ];
 
-// One column a stat (WATK, STR, ...) for the stats the rows shown have, each sorted and filtered like a number (owner,
-// 2026-12-15: "see if you can somehow split the stats up or atleast make them filterable"); variants.py ORDER's order
+// One column a stat (WATK, STR, ...) for the stats the rows found have, each sorted and filtered like a number (owner,
+// 2026-12-15); variants.py ORDER's order
 const STAT_ORDER = ["STR", "DEX", "INT", "LUK", "HP", "MP", "WATK", "MATK", "WDEF", "MDEF", "ACC", "EVA", "SPD", "JMP"];
 const statCol = n => ["st_" + n, n, r => r["st_" + n] == null ? "" : fmt(r["st_" + n]), "num", -1];
 function addStats(r) {   // (its key: item id | [[[stat, value], ...], slots left])
@@ -140,15 +131,15 @@ function addStats(r) {   // (its key: item id | [[[stat, value], ...], slots lef
 const addSlot = r => { r.slot = slotOf(r.item); };
 const addText = r => { r.text = `${r.name} ${r.variant} ${r.item} ${r.cls || ""}`.toLowerCase(); };   // (what the search reads)
 // The list's rows: the variants with a sale, then those offered but never seen sold, the one offered last first (d.offered:
-// never_sold.py; owner, 2026-12-23: "I want to add all items with at least 1 offer and variant to be included on the tabs")
+// never_sold.py; owner, 2026-12-23)
 function rowsOf(d) {
   const from = (cols, rows, all) => rows.map(r => { const o = {...all}; cols.forEach((c, i) => o[c] = r[i]); return o; });
   const o = d.offered, items = [...from(d.cols, d.rows, {}), ...(o ? from(o.cols, o.rows, o.all) : [])];
   items.forEach(r => { addStats(r); addSlot(r); addText(r); });
   return items;
 }
-// The fair now, in words: a variant never seen sold goes by its offers alone (owner, 2026-12-23: "Make sure you have fair for
-// these items. Which would just be based on offer median"); our store would list one at its nearest sold variant's
+// The fair now, in words: a variant never seen sold goes by its offers alone (owner, 2026-12-23);
+// our store would list one at its nearest sold variant's
 const fairNow = d => each(d.fair_now) + (d.offers_only ? ` <span class="muted" style="font-size:12px;font-weight:400">from offers alone${d.near ? `; our store would list one at ${each(d.near)}, its nearest sold variant's` : ""}</span>` : "");
 const LEGEND = d => `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
@@ -157,8 +148,18 @@ const LEGEND = d => `<div class="legend">
       ${PAY_LEGEND}
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (“All points” shows the ones below)</span>
     </div>`;
-// ?embed#key=: one variant's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner,
-// 2026-12-15: "i want it to just be the actual fair plot or variant plot for the 7 days")
+// The chart's time range: the last `days` (null: all) up to d.now
+function setWindow(d, days) {
+  const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
+  S.meta.window_ms = [days == null ? first : Math.max(first, d.now - days * 864e5), d.now];
+  S.meta.context_ms = S.meta.window_ms[0];
+}
+// Draws the chart, and again at each live answer of what we'd pay, the time range stretched to that answer's time
+function drawWithPay(d, key, pay) {
+  drawChart(d);
+  loadPay(d, key, pay, () => { S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
+}
+// ?embed#key=: one variant's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner, 2026-12-15)
 async function embed() {
   document.body.classList.add("embed");
   S.h = 260;
@@ -168,13 +169,10 @@ async function embed() {
   try { d = S.item = await getJSON(`/api/variants/chart?key=${encodeURIComponent(key)}`); }
   catch (e) { $("#main").innerHTML = `<p class="flag">Couldn't load the chart: ${esc(e.message)}.</p>`; return; }
   takePay(d, await payFirst(pay));
-  const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
-  S.meta.window_ms = [Math.max(first, d.now - 7 * 864e5), d.now];
-  S.meta.context_ms = S.meta.window_ms[0];
+  setWindow(d, 7);
   $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · fair now</span> <b>${fairNow(d)}</b> <span class="muted">· 7 days</span>${PAY_LINE}
     <a href="/variants#key=${encodeURIComponent(key)}" target="_blank">open in Variants ↗</a></div><div class="chartwrap" id="chart"></div>${LEGEND(d)}`;
-  drawChart(d);
-  loadPay(d, key, pay, () => { S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
+  drawWithPay(d, key, pay);
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
@@ -204,11 +202,10 @@ async function start() {
   const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
   if (want && S.items.some(r => r.key === want)) select(want);
 }
-// (the never sold are hidden until the box is unticked; owner, 2026-12-23: "by default just have them hidden in item and
-//  variant tab and only bring them if I unclick a radiobox"; S.pool: the rows the box leaves, the ▾ lists' too)
+// (the never sold are hidden until the box is unticked; owner, 2026-12-23; S.pool: the rows the box leaves, the ▾ lists' too)
 S.pool = () => S.sold ? S.items.filter(r => r.sales > 0) : S.items;
 function drawTable() {
-  const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name + stats)
+  const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name, stats, item id or class)
   const {k, dir} = S.sort;
   const found = S.items.filter(r => colFilter.pass(r) && words.every(w => r.text.includes(w)));
   const all = (S.sold ? found.filter(r => r.sales > 0) : found)
@@ -218,8 +215,7 @@ function drawTable() {
   const have = new Set();
   for (const r of all) for (const s of r.stats) have.add(s[0]);
   const names = [...STAT_ORDER.filter(n => have.has(n)), ...[...have].filter(n => !STAT_ORDER.includes(n)).sort()];
-  // (the Stats summary where it was, the stat columns at the right end: owner, 2026-12-15, "move all those columns to the
-  //  very right end side. and still have that 1 column that is the summary of all stats together where it used to be")
+  // (the stat columns at the right end, the Stats summary kept in its place; owner, 2026-12-15)
   const cols = [...COLS, ...names.map(statCol)];
   const n = all.length, pages = Math.max(1, Math.ceil(n / PAGE));
   S.page = Math.max(0, Math.min(S.page, pages - 1));
@@ -269,9 +265,7 @@ async function showItem(key) {
   takePay(d, got);
   const r = S.items.find(x => x.key === key) || {};
   S.item = d;
-  const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
-  S.meta.window_ms = [S.range == null ? first : Math.max(first, d.now - S.range * 864e5), d.now];
-  S.meta.context_ms = S.meta.window_ms[0];
+  setWindow(d, S.range);
   const st = (label, v) => `<div><b>${label}</b><span>${v}</span></div>`;
   const tog = (id, on, label) => `<button class="btn ${on ? "on" : ""}" id="${id}">${label}</button>`;
   const ours = d.sales.filter(x => x.ours).length;
@@ -293,9 +287,7 @@ async function showItem(key) {
   RANGES.forEach(([, v], i) => $("#rg" + i).onclick = () => { S.range = v; showItem(key); });
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
-  drawChart(d);
-  loadPay(d, key, pay, () => {
-    S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
+  drawWithPay(d, key, pay);
 }
 start();
 </script>

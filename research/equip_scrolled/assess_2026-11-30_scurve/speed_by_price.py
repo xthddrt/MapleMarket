@@ -1,6 +1,5 @@
 """How fast a single unit sells by its price against fair, on the current data, in fine steps around fair (owner,
-2026-12-01: "lets assess what is the optimal discount percentage first ... 2% discount is HUGE in terms of speed of sale.
-almost 2x faster is that correct?").
+2026-12-01: which discount is best; does 2% off really sell almost 2x faster?).
 
     <repo>/.venv-research/bin/python speed_by_price.py <repo> <fair_web folder> [<the buyer's logs folder>]
 

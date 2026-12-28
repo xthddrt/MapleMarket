@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+from conclude import conclude
 
 TMP = tempfile.mkdtemp()
 os.environ["MARKET_ROOT"] = TMP
@@ -33,9 +34,4 @@ with cs.write_lock:   # (an upload in progress)
 checks.append(("cleanup_images finishes while an upload holds write_lock and a reader is open", done.is_set(), True))
 reader.close()
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

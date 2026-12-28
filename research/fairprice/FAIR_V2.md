@@ -83,7 +83,7 @@ cruder versions of the same idea.
 
 It takes the 25th percentile of the asks. Asks sit above sales, so that number is compared with
 fair + the item's own *ask premium*. The premium is learnt jointly with fair, starting from a segment
-prior (for example about +31% for Use items). A book observation therefore says "the cheap end of the
+prior (for example about +35% for Use items). A book observation therefore says "the cheap end of the
 book is consistent or inconsistent with fair". It nudges fair at most 1.4% per look, and a shop
 appearing or vanishing barely moves it.
 
@@ -183,8 +183,7 @@ Here G is the key's segment (Cash/NX, Etc, Use, Equip, Setup), lam = 0.5 and smu
   - s2_k = (20 s0_G + W V)/(20 + W)
 
 **Cash/NX index I_G.** This is one causal pass over the Cash/NX non-fat-finger sales, with ticks every
-30 minutes. The sales are first collapsed to sale clusters (all sales of a key with the same t_known; the
-median of their kind-adjusted y~, or the mean if n <= 2), exactly as in the item filter.
+30 minutes. The sales are first collapsed to sale clusters exactly as in the item filter.
 - Per-key deflated level L_k:
   - It starts as the median of the key's first 5 kind-adjusted, deflated clusters.
   - Then, per cluster: psi = clip(y~ - I(t) - L_k, +-1.5 sqrt(s0_NX)), W_k = max(W_k 2^(-dt/8 h), 4) + 1,
@@ -297,9 +296,9 @@ Notes on the table:
 - **Sources.** The harness rows come from harness/outputs/*/summary.csv and work/final_table.txt. The
   noise rows come from work/noise_test.py. The probe rows use the smoothness judge's own probe script,
   unmodified, at test start + 2 h on 12 non-NX keys (work/probe_v2.py, work/probe_table.csv; for the
-  audited version audit/probe_audit.py, audit/probe_table_audit.csv); fair_v2's t50 is 2.7 h and its
-  t90 8.3 h. The fair_v2 column is the audited version (section 10); its harness output is
-  harness/outputs/fair_v2, and the pre-audit one is kept in harness/outputs/fair_v2_preaudit.
+  audited version audit/probe_audit.py, audit/probe_table_audit.csv). The fair_v2 column is the audited
+  version (section 10); its harness output is harness/outputs/fair_v2, and the pre-audit one is kept in
+  harness/outputs/fair_v2_preaudit.
 - **Per segment**, medAE % for fair_v2 (B2 / HIER in brackets):
   - Etc 24.0 (24.5 / 23.6)
   - Use 24.4 (20.6 / 23.4)
@@ -360,8 +359,8 @@ What the ablations show:
 
 ## 7. Weaknesses and caveats
 
-- **Not more accurate than B2.** Every candidate, and fair_v2, ties B2 on meanAE. The gains are smoothness
-  and calibration. After the audit fixes fair_v2 is 0.0006 [0.0001, 0.0011] behind HIER on meanAE.
+- **Not more accurate than B2.** Every candidate, and fair_v2, ties B2 on meanAE (and fair_v2 is slightly
+  behind HIER). The gains are smoothness and calibration.
 - **Seen and Use sales are weaker.** Seen-sale medAE is 19.7% (B2 16.6%, KS2 16.3%), because B2's raw book
   quantile tracks the very shop that sells. Use is the weakest segment (24.4% vs B2 20.6%). The scroll
   plot shows why: a genuine rise in the test window is absorbed over hours, not minutes. That is the price of
@@ -462,7 +461,6 @@ was scored once per fix, for reporting.
 - **Coverage.** Every key with at least one known sale is priced; keys without sales are priced when
   their item has book readings or priced sibling buckets (65% of their test sales). Equipment buckets at
   the snapshot end: '-' 96%, '+' 96%, '0' 84% priced. Thin keys: section 5.
-- **Runtime.** All 1,187 keys on the whole-snapshot grid take 1.7-2.7 s; fit + prepare 0.9-3.8 s.
 - **Extreme prints the fat-finger rule catches** (1 meso, 100x, on keys with at least 3 earlier sales):
   fair and sigma do not move (median and p90 change 0 over 60 injections each). The only exceptions are
   keys with fewer than 3 earlier sales, where the rule cannot fire yet (section 7).
@@ -516,10 +514,8 @@ was scored once per fix, for reporting.
 | causality: harness / adversarial | 0/100 / 0/440 | 0/100 / 0/560 |
 
 **Changelog**
-- 2026-10-10 (audit): `ad_pmax` (guard boost ceiling, default 0.01) and `ad_zc` (guard z clip, default
-  3.0, unchanged behaviour) added; `idx_vote` (default 'cluster') added; band() interpolates and checks
-  p. Fitted constants changed slightly (smult 0.888 -> 0.887, Use premium prior 0.118 -> 0.129; table in
-  section 3 updated). Section 1, 2, 3, 5, 7 and 9 numbers updated. harness/outputs/fair_v2 re-scored
-  (the pre-audit run is kept in harness/outputs/fair_v2_preaudit). Plots re-made. The pre-audit module
-  is kept as audit/fair_v2_before_audit.py. The section 4 graft table and the test ablations were run on
-  the pre-audit code and were not re-run.
+- 2026-10-10 (audit): the fixes above (`ad_pmax`, `ad_zc`, `idx_vote`, band()). Fitted constants changed
+  slightly (smult 0.888 -> 0.887, Use premium prior 0.118 -> 0.129). Section 1, 2, 3, 5, 7 and 9 numbers
+  updated, harness/outputs/fair_v2 re-scored, plots re-made. The pre-audit module is kept as
+  audit/fair_v2_before_audit.py. The section 4 graft table and the test ablations were run on the
+  pre-audit code and were not re-run.

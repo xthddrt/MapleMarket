@@ -1,14 +1,14 @@
-"""A buy order's trip (shop_reader.RUSH) at the fastest people's pace, never faster (owner, 2026-11-30: "slowed down to
-what is concievably the fastest human consistently can do ... the top 90 percentile fast human"; order 523's inputs on
-:8 measured by xinput): glides by RUSH_GLIDE, a look (RUSH_LOOK_S) before an unplaced click and before the channel's
-keys, a rest of RUSH_HOVER_S on a placed point, keys held RUSH_KEY_S, Down then Shift RUSH_DROP_GAP_S apart. The
-scraper's own pace (no RUSH) unchanged. Offline: the inputs and the clock faked.
+"""A buy order's trip (shop_reader.RUSH) at the fastest people's pace (the top 10%; owner, 2026-11-30, after
+order 523): glides by RUSH_GLIDE, a look (RUSH_LOOK_S) before an unplaced click and before the channel's keys, a rest of
+RUSH_HOVER_S on a placed point, keys held RUSH_KEY_S, Down then Shift RUSH_DROP_GAP_S apart; at top speed (TOP, unless
+all its orders are expected to lose) the glides x TOP_PACE. The scraper (no RUSH): the same glide curve x SCRAPER_GLIDE,
+no look. Offline: the inputs and the clock faked.
 
     python tests/test_rush_pace.py      ends with FAILURES: n
 """
-import math
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shop_reader as sr  # noqa: E402
@@ -54,7 +54,7 @@ def at(kind):
 
 
 sr.RUSH, sr.HUMAN = True, True
-for dist, want in ((100, 0.22), (300, 0.35), (580, 0.46)):   # (the distance term since 2026-12-05)
+for dist, want in ((100, 0.22), (300, 0.35), (580, 0.46)):
     base = sr.rush_glide_s(dist)
     got = [glide_s(dist) for _ in range(40)]
     checks.append((f"a trip's glide of {dist} px: ~{want} s (0.85-1.15 of it), never the scraper's",
@@ -65,9 +65,8 @@ pos[0] = [100, 100]
 events.clear()
 t = clock[0]
 sr.click(None, 600, 300)
-first_move = next(t_ for t_, e in events if e[0] == "move")
 checks.append(("a trip's click: a look of 0.15-0.22 s before the hand moves",
-               sr.RUSH_LOOK_S[0] <= first_move - t <= sr.RUSH_LOOK_S[1] + 0.01, True))
+               sr.RUSH_LOOK_S[0] <= at("move") - t <= sr.RUSH_LOOK_S[1] + 0.01, True))
 last_move = max(t_ for t_, e in events if e[0] == "move")
 checks.append(("... and it rests on the point 0.10 s or more before the press", at("press") - last_move >= 0.1, True))
 
@@ -118,8 +117,8 @@ t = clock[0]
 channel._key("esc")
 checks.append(("the scraper's channel key: no look added", abs(at("down") - t) < 0.001, True))
 
-# Top speed (owner, 2026-12-01): a trip with an order worth 200k+ at TOP_PACE (0.7) of every person-bound time; the press
-# held as before (the game's limit); back to the runner's pace once the buying is done
+# Top speed (owner, 2026-12-01; every trip since 2026-12-04, unless all its orders are expected to lose): the glides at
+# TOP_PACE (0.7), looks and presses not shortened; back to the runner's pace once the buying is done
 import buyer  # noqa: E402
 sr.RUSH, sr.BUYER_PACE[0] = True, 1.075
 checks.append(("no trip (its buying done): the runner's own pace", (buyer.top_speed(()), sr.TOP, sr.BUYER_PACE[0]),
@@ -143,9 +142,8 @@ pos[0] = [100, 100]
 events.clear()
 t = clock[0]
 sr.click(None, 600, 300)
-first_move = next(t_ for t_, e in events if e[0] == "move")
 checks.append(("top speed: the look before the hand moves a quick person's, not shortened (owner, 2026-12-05)",
-               sr.RUSH_LOOK_S[0] - 0.001 <= first_move - t <= sr.RUSH_LOOK_S[1] + 0.01, True))
+               sr.RUSH_LOOK_S[0] - 0.001 <= at("move") - t <= sr.RUSH_LOOK_S[1] + 0.01, True))
 holds = []
 for _ in range(30):
     events.clear()
@@ -155,11 +153,5 @@ checks.append(("top speed: a press held 40 ms or more as before (the game misses
 checks.append(("top speed: no calm pauses alone in a shop", buyer._alone(), False))
 buyer.after_buy_pause()
 checks.append(("the buying done: the runner's own pace back", (sr.TOP, sr.BUYER_PACE[0], sr.RUSH), (False, 1.075, False)))
-sr.BUYER_PACE[0] = 1.0
 
-bad = 0
-for name, got_, want_ in checks:
-    ok = got_ == want_
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got_!r}, want {want_!r})")
-print("FAILURES:", bad)
+conclude(checks)

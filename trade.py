@@ -1,4 +1,4 @@
-"""In-game trade between our two money accounts (owner, 2026-10-12: the shop swap, money_swap.py drives it), built from
+"""In-game trade between two of our money accounts for the shop swap (money_swap.py; owner, 2026-10-12), built from
 the owner's recordings (captures/store_setup_20261012_202833: desk1 receiving from AMWF; _203419: desk1 giving to AMWF).
 
 The receiver double-clicks the giver -> CHARACTER INFO (the giver's name checked) -> REQUEST TRADE. The giver gets a
@@ -8,13 +8,12 @@ an empty slot of its own side (a stack asks "How many will you trade?", the whol
 to 9 items; then TRADE -> "Are you sure you want to trade?" OK. The receiver presses TRADE -> OK too, and both get
 "Trade successful. Please check the results." OK. Another round: REQUEST TRADE again (CHARACTER INFO stays open).
 
-WHO WE TRADE WITH (owner: "ABSOLUTELY YOU MUST make sure you are trading to the correct recipient account"): before
-any item goes in, before TRADE and before its OK, both names on the trade window are checked pixel for pixel against
-the recorded labels (trade_name_<name>.png: the left must be the partner, the right us); the CHARACTER INFO name and the
-notice's name are checked the same way (or read when no picture of that name is known yet, and the picture learned
-once the trade window proved it). A wrong name: the trade is cancelled. money_swap.py also has the partner's PC
-confirm through the server that it sees the same trade window before the giver puts anything in. The mesos boxes must
-both show 0 (we never trade mesos: OWNER_DECISIONS 4).
+WHO WE TRADE WITH must be certain (owner): before any item goes in, before TRADE and before its OK, both names on the
+trade window are checked pixel for pixel against the recorded labels (trade_name_<name>.png: the left must be the
+partner, the right us), and a wrong one cancels the trade. The CHARACTER INFO name and the notice's name are checked by
+picture too, and read when the picture doesn't match or there is none yet (it is learned once the trade window proved
+the name). money_swap.py also has the partner's PC confirm through the server that it sees the same trade window before
+the giver puts anything in. The mesos boxes must both show 0 (we never trade mesos: OWNER_DECISIONS 4).
 """
 import os
 import re
@@ -31,10 +30,9 @@ T = os.path.join(sr.ROOT, "templates")
 LEARNED = os.path.join(sr.ROOT, "logs", "trade_names")   # name pictures learned live (CHARACTER INFO / notice)
 
 
-# This PC's own pictures first (<name>_mac.png on the Mac, and on Linux unless its "look" is "win": game_io.LOOK): the
-# game's names and boxes are drawn differently by Wine (2026-10-16, Brahma's trade tests: Thrifty's trade-window name
-# 31x10 on Windows, 30x10 on the Mac; "Are you sure you want to trade?" scored 0.567 with the Windows picture).
-# MM_PICTURES=windows (set before importing: the tests of Windows recordings) uses Windows' everywhere.
+# This PC's own pictures first (<name>_mac.png on the Mac, and on Linux unless its "look" is "win": game_io.LOOK): Wine
+# draws the game's names and boxes differently (Thrifty's trade-window name is 31x10 on Windows, 30x10 on the Mac).
+# MM_PICTURES=windows (set before importing; nothing sets it now) uses Windows' everywhere.
 PICTURE_SUFFIX = "" if os.environ.get("MM_PICTURES") == "windows" else ("_mac" if sr.gio.LOOK == "mac" else "")
 
 
@@ -76,17 +74,13 @@ DIALOG_CANCEL = {"sure": (182, 48)}
 CI_REQUEST_TRADE = (254, 136)
 CI_NAME = (9, 126, 105, 139)             # the name under the portrait (inside its grey bar)
 TAG_TO_BODY = (-1, -43)                  # a name tag's centre -> a point on the character above it (owner: 1199, 514)
-BODY_TRIES = (0, 16, -16)   # x offsets tried on the partner's body: another player standing over them takes the click
-                            # (swap 13, 2026-10-13: a player standing behind AMWF took all 3 double-clicks)
+BODY_TRIES = (0, 16, -16)   # x offsets tried on the partner's body: another player standing there can take the click
+                            # (2026-10-13)
 
 # The notice, from the top-left of its O/X buttons
 NOTICE_ACCEPT, NOTICE_DECLINE = (6, 6), (6, 20)
 NOTICE_NAME = (-123, 14, -56, 28)        # its second line: "<name>."
 NOTICE_TEXT = (-128, -2, -6, 29)         # both lines, for reading
-
-INVENTORY_TABS = ("use", "deco", "cash") # where our stock is: stat scrolls (Use), NX items (Deco), Cash items; the permit is in
-                                         # Cash and never touched
-
 
 REQUEST_TRIES = 3      # REQUEST TRADE sent at most this often in one request_trade
 REQUEST_OPEN_S = 4.0   # the requester's own window shows this soon after the click (at once in every test), else again
@@ -148,9 +142,8 @@ def text_mask(frame, rect, thr=170):
 
 
 def _known(kind, name):
-    """The recorded picture of name in kind ("trade", "charinfo", "notice"), or one learned live; None if neither. On the
-    Mac its own picture first (<kind>_name_<name>_mac.png): the trade window draws names differently there (Thrifty
-    31x10 on Windows, 30x10 on the Mac; 2026-10-16), and the check is pixel for pixel."""
+    """The recorded picture of name in kind ("trade", "charinfo", "notice"), this PC's own first (PICTURE_SUFFIX), or
+    one learned live; None if neither."""
     names = ([f"{kind}_name_{name}{PICTURE_SUFFIX}.png"] if PICTURE_SUFFIX else []) + [f"{kind}_name_{name}.png"]
     for fname in names:
         for d in (T, LEARNED):
@@ -178,14 +171,14 @@ def _norm(s):
 
 
 def _close(text, want):
-    """OCR'd text close enough to want (one misread letter): only where an exact check follows (the trade window's
+    """OCR'd text close enough to want (85% alike): only where an exact check follows (the trade window's
     names), to open the window at all."""
     import difflib
     return text == want or difflib.SequenceMatcher(None, text, want).ratio() >= 0.85
 
 
 def read_name(frame, rect):
-    """OCR of a name (when no picture of it is known): letters and digits only, W for VV."""
+    """OCR of a name (when no picture of it is known, or it doesn't match): letters and digits only, W for VV."""
     x0, y0, x1, y1 = rect
     return _norm(sr.ocr_text(frame[y0:y1 + 1, x0:x1 + 1]))
 
@@ -214,8 +207,7 @@ INVENTORY_SIZE = (206, 281)          # the ITEM INVENTORY window from its title 
 
 
 def overlaps_window(a, inv):
-    """True if the inventory window (title bar's top-left inv) covers any part of the trade window (CANCEL at a).
-    (Was: the inventory had to be left of x ~400; the owner moved it, 2026-10-13.)"""
+    """True if the inventory window (title bar's top-left inv) covers any part of the trade window (CANCEL at a)."""
     x0, y0, x1, y1 = _box(a, WINDOW_BOX)
     ix0, iy0 = inv
     ix1, iy1 = ix0 + INVENTORY_SIZE[0], iy0 + INVENTORY_SIZE[1]
@@ -234,8 +226,7 @@ FILLED_STD = 12   # an item's icon varies (pixel spread 79-98 measured on desk2)
 
 def slot_filled(frame, a, side, k):
     """True if the slot holds an item: its pixels vary (an icon), not one flat colour. Not by the empty slot's colour:
-    once a side has pressed TRADE the game shades it, and every empty slot of the partner's side looked filled (desk2's
-    live test, swap 5, 2026-10-12 22:18: "9 items on Thrifty's side, 1 expected")."""
+    the game shades a side once it has pressed TRADE, and all its empty slots looked filled (2026-10-12)."""
     x, y = slot_rect(a, side, k)
     cell = frame[y + 2:y + SLOT_SIZE - 2, x + 2:x + SLOT_SIZE - 2].astype(float)
     return float(cell.std(axis=(0, 1)).max()) > FILLED_STD
@@ -262,8 +253,8 @@ def notice_name(frame, at, partner):
     ref = _known("notice", partner)
     if ref is not None and same_text(mask, ref):
         return True, "picture matches"
-    # (a picture that differs isn't enough to decline: read the text too; swap 38, 2026-10-15: Thrifty's own request was
-    # declined as "picture differs" with AMWF's cursor over the notice, and the swap failed)
+    # (a picture that differs isn't enough to decline: a cursor over the notice changed it, and the partner's own
+    # request was declined, 2026-10-15)
     text = read_name(frame, _box(at, NOTICE_TEXT))
     ok = _close(text, _norm(f"Trade request from {partner}"))
     return ok, (("picture differs, " if ref is not None else "") + f"text {text!r}")
@@ -275,9 +266,8 @@ def charinfo_name(frame, ci, partner):
     ref = _known("charinfo", partner)
     if ref is not None and same_text(mask, ref):
         return True, "picture matches"
-    # (a picture that differs: its text read too, as notice_name; the trade window's exact name check follows. Swap 66,
-    # 2026-10-18: the Mac draws AMWF's name 35 px wide, the Windows picture is 33, and AMWF's own CHARACTER INFO was
-    # refused 9 times)
+    # (a picture that differs: its text read too, as notice_name; the trade window's exact name check follows. The
+    # partner's own CHARACTER INFO was refused because the Mac draws the name 2 px wider than Windows, 2026-10-18)
     text = read_name(frame, _box(ci, CI_NAME))
     return _close(text, _norm(partner)), ("picture differs, " if ref is not None else "") + f"text {text!r}"
 
@@ -293,8 +283,7 @@ def name_tag_at(frame, name):
 
 
 def _known_tag(name):
-    """name's name-tag picture: on the Mac its own first (name_tag_<name>_mac.png: Brahma's tag is drawn 41x9 there,
-    42x9 on Windows, 2026-10-16), else the shared one; None if neither."""
+    """name's name-tag picture: this PC's own first (PICTURE_SUFFIX), else the shared one; None if neither."""
     for fname in ([f"name_tag_{name}{PICTURE_SUFFIX}.png"] if PICTURE_SUFFIX else []) + [f"name_tag_{name}.png"]:
         p = os.path.join(T, fname)
         if os.path.exists(p):
@@ -338,11 +327,10 @@ BUTTON_LIT = 6         # its colour change (a channel's mean, 0-255) that says i
 
 
 def _click_rel(hwnd, a, off, jitter_x=2, jitter_y=1):
-    """Press the button at a + off: the cursor rests on it until the game lights it up (the game has the cursor there:
-    the owner's recording 2026-10-12, TRADE turns brighter orange), then the click. With the usual short hover, in a
-    crowded, laggy Free Market the press could come before the game had the cursor on the button and did nothing:
-    TRADE twice in a row with 9 items in, REQUEST TRADE once (live tests 2026-10-12, swaps 3-8). Measured just left of
-    the cursor's point, which its hand doesn't cover; a button too small for that just gets the full rest."""
+    """Press the button at a + off: the cursor rests on it until the game lights it up, then the click. In a crowded,
+    laggy Free Market a press after the usual short hover could come before the game had the cursor on the button, and
+    did nothing (TRADE and REQUEST TRADE, 2026-10-12). The light is measured just left of the cursor's point, which its
+    hand doesn't cover; a button too small for that just gets the full BUTTON_HOVER_S."""
     import random
     x = a[0] + off[0] + random.randint(-jitter_x, jitter_x)
     y = a[1] + off[1] + random.randint(-jitter_y, jitter_y)
@@ -355,8 +343,7 @@ def _click_rel(hwnd, a, off, jitter_x=2, jitter_y=1):
         time.sleep(0.1)
         if float(np.abs(patch(sr.grab(hwnd)) - before).max()) >= BUTTON_LIT:
             break
-    # (pressed and let go deliberately, the cursor still on it: the owner, 2026-10-13, "you have to click and let go at
-    # the trade button for it to register better")
+    # (pressed and let go deliberately, the cursor still on it: it registers better; owner, 2026-10-13)
     sr.require_game_in_front()
     sr.gio.mouse_down()
     time.sleep(BUTTON_HOLD_S * random.uniform(0.9, 1.3))   # (not the same hold every press)
@@ -373,13 +360,9 @@ def cancel(hwnd, log=print):
             _click_rel(hwnd, at, DIALOG_CANCEL[kind], jitter_x=2, jitter_y=1)
             time.sleep(0.4)
             continue
-        if kind is not None:
-            sr.press_key("esc")
-            time.sleep(0.4)
-            continue
-        if rc.popup_ok_button(f) is not None:
-            # (a game message over everything, e.g. the trade cancelled, or an item that can't be traded: it first,
-            # a click on CANCEL under it doesn't take; review T6)
+        if kind is not None or rc.popup_ok_button(f) is not None:
+            # (or a game message over everything, e.g. the trade cancelled, or an item that can't be traded: it first,
+            # a click on CANCEL under it doesn't take)
             sr.press_key("esc")
             time.sleep(0.4)
             continue
@@ -403,7 +386,7 @@ def verify_window(hwnd, partner, me, my_side_empty=False, partner_side_empty=Fal
     a = trade_window(f)
     if a is None:
         raise TradeError("no trade window")
-    if dialog(f)[0] is not None:   # (a box over the window hides the slots: under it they all read filled; review T2)
+    if dialog(f)[0] is not None:   # (a box over the window hides the slots: under it they all read filled)
         raise TradeError(f"a {dialog(f)[0]!r} box is over the trade window")
     ok, why = check_parties(f, a, partner, me)
     if not ok:
@@ -429,13 +412,12 @@ def press_trade(hwnd, partner, me, log=print):
     for attempt in range(2):
         a, _ = verify_window(hwnd, partner, me)
         _click_rel(hwnd, a, TRADE_BTN, jitter_x=4, jitter_y=1)
-        park(hwnd)   # (the cursor left on TRADE covers CANCEL, the window's anchor, and the box covers the mesos row
-                     # under it: no window found, "names changed before OK" (desk1's live test 2026-10-12 21:59))
+        park(hwnd)   # (the cursor left on TRADE covers CANCEL, the window's anchor, and the box covers the mesos row,
+                     # its other one: no window would be found for the check before OK)
         got, f = wait(hwnd, lambda fr: dialog(fr)[0] == "sure" and dialog(fr), 3.0)
         if got:
             break
-        # (desk1's live test, swap 6, 2026-10-12 22:24: a TRADE click that didn't take, the button enabled 4 s later:
-        # pressed once more, the names checked again first)
+        # (a TRADE click can fail to take: pressed once more, the names checked again first)
         _shot(hwnd, "no_sure_box")
         log("    TRADE didn't ask \"Are you sure you want to trade?\"" + (": pressed once more" if not attempt else ""))
     else:
@@ -462,7 +444,7 @@ def wait_success(hwnd, timeout, log=print, abort=None):
         if kind == "success":
             break
         if kind == "sure":
-            # ("Are you sure" still up: its OK didn't take; once more, the names checked again first; review T11)
+            # ("Are you sure" still up: its OK didn't take; once more, the names checked again first)
             sure_since = sure_since or time.time()
             a2 = trade_window(f)
             if time.time() - sure_since > 4 and a2 is not None and check_parties(f, a2, *_PARTIES)[0]:
@@ -525,12 +507,11 @@ def open_partner_info(hwnd, partner, spot_hint, log=print):
 
 
 def request_trade(hwnd, partner, me, spot_hint, timeout=30.0, log=print):
-    """Request a trade with partner (CHARACTER INFO -> REQUEST TRADE) and wait for the trade window, checked (the
-    partner's side and ours empty). Returns its anchor. Raises TradeError."""
-    # The requester's own window opens at once (before the partner accepts: the partner's half blank), so no window a
-    # few seconds after the click means the request never went out (desk2's live test, swap 3, 2026-10-12 21:59: the
-    # second REQUEST TRADE, after the partner cancelled round 1, opened nothing on AMWF's side and Thrifty never got a
-    # request): CHARACTER INFO opened again and the request sent again, up to REQUEST_TRIES times.
+    """Request a trade with partner (CHARACTER INFO -> REQUEST TRADE) and wait for the trade window, checked (our side
+    empty). Returns its anchor. Raises TradeError."""
+    # The requester's own window opens at once, the partner's half (portrait, name) blank until they accept. So no
+    # window a few seconds after the click means the request never went out (seen 2026-10-12, after the partner had
+    # cancelled a round): CHARACTER INFO opened again and the request sent again, up to REQUEST_TRIES times.
     end = time.time() + timeout
     for attempt in range(REQUEST_TRIES):
         ci = open_partner_info(hwnd, partner, spot_hint, log)
@@ -550,14 +531,10 @@ def request_trade(hwnd, partner, me, spot_hint, timeout=30.0, log=print):
         time.sleep(0.6)
         if time.time() >= end:
             break
-    else:
-        got = None
     if not got:
         _shot(hwnd, "no_window")
         raise TradeError(f"no trade window with {partner} after {REQUEST_TRIES} requests")
-    # The window opens on our side at once; the partner's half (portrait, name) stays blank until they accept (desk2's
-    # live test, 2026-10-12 21:54: checked at once, "the trade partner isn't Thrifty" twice, its name bar empty). Their
-    # name first, then the full check as before.
+    # The partner's name first (blank until they accept), then the full check.
     def partner_named(fr):
         aa = trade_window(fr)
         return aa is not None and text_mask(fr, _box(aa, LABEL_L)) is not None
@@ -583,11 +560,11 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
         got, f = wait(hwnd, lambda fr: notice(fr) or (abort is not None and abort() and "abort"),
                       max(0.5, end - time.time()), step=0.4)
         if got == "abort":
-            _shot(hwnd, "no_request")   # (what was on the screen: a notice not seen? desk1's live test 21:59)
+            _shot(hwnd, "no_request")   # (what was on the screen: a notice not seen?)
             raise TradeError("the swap isn't open any more")
         if not got:
             break
-        park(hwnd)   # (the cursor off the notice before it's read: hovering it changes how it looks; owner, swap 38)
+        park(hwnd)   # (the cursor off the notice before it's read: hovering it changes how it looks; owner, 2026-10-15)
         time.sleep(1.0)   # (it fades in for ~1 s: read and click it fully drawn)
         f = sr.grab(hwnd)
         at = notice(f)
@@ -605,8 +582,8 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
         log(f"    {partner}'s trade request accepted")
         got, f = wait(hwnd, trade_window, 5.0, step=0.3)
         if not got:
-            # (a stale notice: an earlier request the partner already gave up on stays on screen, and accepting it opens
-            # nothing; 2026-10-16 Brahma test: accepted at once, the fresh request came later): cleared, wait on
+            # (a stale notice: a request the partner already gave up on stays on screen, and accepting it opens
+            # nothing): cleared, wait on
             _shot(hwnd, "no_window_after_accept")
             f = sr.grab(hwnd)
             at = notice(f)
@@ -628,10 +605,7 @@ def put_item(hwnd, inv, tab, slot, a, k, log=print):
     stack: the "How many" box comes with it typed in: Enter). True when the inventory slot is empty and the trade slot
     filled. One retry; False if it didn't go (the item put back). The trade window must still be there before the item
     is picked up, before it's dropped and in the check after: with the window gone, the drop click would land on the
-    map with the item held, and the empty map read as a filled slot (review T1, 2026-10-12)."""
-    def window_there():
-        return trade_window(sr.grab(hwnd)) == a
-
+    map with the item held, and the map read as a filled slot."""
     for attempt in range(2):
         store.click_tab(hwnd, inv, tab)
         x, y = store.slot_xy(inv, slot)
@@ -644,21 +618,22 @@ def put_item(hwnd, inv, tab, slot, a, k, log=print):
             return False
         sr.click(hwnd, x + store.SLOT_SIZE // 2, y + store.SLOT_SIZE // 2, jitter_x=3, jitter_y=3)
         time.sleep(0.25)
-        if not window_there():
+        if trade_window(sr.grab(hwnd)) != a:
             sr.click(hwnd, x + store.SLOT_SIZE // 2, y + store.SLOT_SIZE // 2, jitter_x=2, jitter_y=2)   # (back)
             log("    the trade window closed with the item picked up: put back")
             return False
         tx, ty = slot_rect(a, "R", k)
         sr.click(hwnd, tx + SLOT_SIZE // 2, ty + SLOT_SIZE // 2, jitter_x=3, jitter_y=3)
-        park(hwnd)   # (the cursor and the item it drags, left on the trade slot, made it look filled before the "How
-                     # many" box came: no Enter (desk1's live test 2026-10-12 21:58, try 1). Off them, then read)
+        park(hwnd)   # (left on the trade slot, the cursor and the item it drags make it look filled before the "How
+                     # many" box comes, and no Enter would follow)
         got, f = wait(hwnd, lambda fr: dialog(fr)[0] == "qty" or slot_filled(fr, a, "R", k), 1.5, step=0.15)
         if got and dialog(f)[0] == "qty":
             sr.press_key("enter")   # (the whole stack: typed in already)
             time.sleep(0.5)
         time.sleep(0.2)
         f = sr.grab(hwnd)
-        if trade_window(f) == a and dialog(f)[0] is None and slot_filled(f, a, "R", k) and                 not store.occupied(f, inv, slot):
+        if (trade_window(f) == a and dialog(f)[0] is None and slot_filled(f, a, "R", k)
+                and not store.occupied(f, inv, slot)):
             return True
         log(f"    {tab} slot {slot} didn't go into trade slot {k + 1} (try {attempt + 1})")
         _shot(hwnd, f"put_{tab}_{slot}")

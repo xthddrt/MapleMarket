@@ -1,5 +1,5 @@
-"""slots_sim.py's store with the buying tied to the stock held (owner, 2026-12-01: "you want atleast 18 on the selling
-account of the two accounts at any one point in time ... as long as you don't have over 50 ... for peak slots").
+"""slots_sim.py's store with the buying tied to the stock held (owner, 2026-12-01: at least 18 slots on the selling
+account at any time, no more than 50 at the peak).
 
     MM_SELL=0.99 <repo>/.venv-research/bin/python slots_dyn.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
@@ -12,10 +12,9 @@ A and C per kind as before; more units of a scroll or Etc item the account alrea
 and no item is stocked past DMAX days of what the store sells of it (PHI x its daily volume). The accounts change over
 when the buyer's best 18 items would bring 25% more a day than the seller's (30 minutes apart at least).
 """
-import sys
 from collections import deque
 import numpy as np
-import flat_cost_all_kinds as FC, fit_ab as FA
+import flat_cost_all_kinds as FC
 import slots_sim as SS
 
 SLOTS, PEAK, DT, DMAX, SWAP_MIN = 18, 50, 10.0, 2.0, 5.0

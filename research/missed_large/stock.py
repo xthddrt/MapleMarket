@@ -1,5 +1,5 @@
 # What each seller had listed before (from the local central copy, to 12-09 09:50 CST): per shop read, the dearest price
-# and the count of dear items. -> stock.json {seller id: [[t, top price, items 1M+, items 300k+, items]]} (last 6 reads kept)
+# and the count of dear items. -> stock.json {seller id: [[t, top price, items 1M+, items 300k+, items]]} (the last 21-40 reads kept)
 import sqlite3, json, sys, collections, time
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 db = sqlite3.connect("file:/home/bob/MapleMarket/central/central.db?mode=ro", uri=True)

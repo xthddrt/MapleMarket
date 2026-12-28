@@ -37,7 +37,7 @@ CF.chart(sys.argv[3], [{"kind": "equipment, new buy base", "curves": {"live": li
                         "sample": (x[i], r[i]), "buy_from": 10 ** float(np.quantile(x, 0.01))}])
 json.dump({"new": new, "held_out": held, "live": live, "dots": [[float(a), float(b)] for a, b in zip(P[0], P[1])]}, open(sys.argv[4], "w"), indent=1)
 # the replay on every listing and price cut (replay2.pkl): the live rule against the new one
-R = pickle.load(open(sys.argv[2], "rb")); rows, days = [x_ for x_ in R["rows"]], R["days"]
+R = pickle.load(open(sys.argv[2], "rb")); rows, days = R["rows"], R["days"]
 NET = 0.97 * 0.98
 def live_bid(x_):
     b = x_["raw"] or x_["F"]
@@ -67,7 +67,7 @@ def report(name, f):
     return B
 print(f"\nreplay: every listing and price cut, {days:.1f} days, each copy bought at most once")
 a = report("live rule", live_bid)
-b = report("new base, today's curve", new_bid(live))
+report("new base, today's curve", new_bid(live))
 c = report("new base, NEW 2% curve", new_bid(new))
 ia, ic = {z["copy"] for z in a}, {z["copy"] for z in c}
 print(f"  same copies: {len(ia & ic)}; live only {len(ia - ic)}; new only {len(ic - ia)}")

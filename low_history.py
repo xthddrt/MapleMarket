@@ -1,31 +1,25 @@
-"""The lowest other offers over time: a snapshot of the server's low_offers.Store every 10 minutes, in a small SQLite
-file beside ops.db (owner, 2026-12-09: "i am expecting some sort of build out for each point in time there are 3 more
-additional metrics which is lowest ask right now, lowest ask in the last 30min and lowest ask in the last 60min. and we
-can build off that"; later that day: "lets remove the 10min, lets just keep 30min and 60min").
+"""The lowest offers over time: a snapshot of the server's low_offers.Store every 10 minutes, in a small SQLite
+file beside ops.db (owner, 2026-12-09: the lowest ask of the last 30 and 60 minutes at each point in time, to build on).
 
     h = low_history.open(path)                 once, in the thread that writes (central_server.lows_loop)
     low_history.write(h, at_s, lows)           lows: low_offers.Store.snapshot's {key: ((p30, n30), (p60, n60))} of
                                                every key with an offer in the 60 minutes; returns the rows written
   from any thread or process (each call its own read-only connection):
-    low_history.at(path, key, t_s)             (the snapshot's time, p30, n30, p60, n60) as of t_s; None: no snapshot
-                                               in the 20 minutes before it (the server was down, or not yet built)
+    low_history.at(path, key, t_s)             (the snapshot's time, p30, n30, p60, n60) as of t_s, or None: not known
     low_history.read(path, key, since_s=0)     [(t s, p30, n30, p60, n60)]: the key's rows, oldest first
     low_history.ticks(path, since_s=0)         [(t s, keys with an offer, rows written)]: every snapshot taken
 
-p30 / p60: the lowest other offer's price each among the shop reads of the last 30 and 60 minutes;
-n30 / n60: how many offers were read in them, our own stores' too since 2026-12-15 (an offer read by two passes in the window counts
-twice: offers read, not distinct offers); no offer: (None, 0).
+p30 / p60: the lowest offer's price each among the shop reads of the last 30 and 60 minutes;
+n30 / n60: how many offers were read in them, our own stores' too since 2026-12-15 (an offer read by two passes in the
+window counts twice); no offer: (None, 0).
 
 What is kept: a row only when a key's numbers changed since its last row, one closing row (no price, 0 offers) when its
 last offer leaves the 60 minutes, and a row again after REWRITE_S unchanged, so a key's numbers at any time are its
 latest row at or before it and no row older than a day has to be read. Every snapshot's time is a row in `tick`: a
 stretch without ticks is the server down, never "nothing changed". A start reads each key's last row back, so the
 first snapshot after it writes only what changed while the server was away (and closes what left).
-Kept: an item's rows 30 days, an equipment copy's (key "item id|copy key") 7 days, the ticks 30 days. Measured on two
-days of the server's scans (2026-12-07/08, every read, with the 10-minute number still in): items about 100,000 rows
-and 2.7 MB a day, equipment copies about 400,000 rows and 11 MB a day: about 160 MB once full; without the 10-minute
-number, the one that changed most often, it is less. The keys (an equipment copy's is ~50 characters) are in
-their own table, a row holds the key's number.
+Kept: an item's rows 30 days, an equipment copy's (key "item id|copy key") 7 days, the ticks 30 days: under 160 MB once
+full. The keys (an equipment copy's is ~50 characters) are in their own table, a row holds the key's number.
 
 Standard library only.
 
@@ -56,7 +50,6 @@ class History:
     """The writer's handle: its connection, the keys' numbers, and each live key's numbers as last written."""
 
     def __init__(self, path):
-        self.path = path
         self.db = sqlite3.connect(path, timeout=30)
         self.db.execute("PRAGMA journal_mode=WAL")      # (a reader never waits for the writer, nor the writer for one)
         self.db.execute("PRAGMA synchronous=NORMAL")
@@ -95,15 +88,15 @@ def _flat(v):
 def write(h, at_s, lows):
     """This moment's snapshot: a row for every key whose numbers changed since its last row (or stood REWRITE_S), a
     closing row for every key that had numbers and has none now, and the snapshot's tick. Returns how many rows were
-    written. All or nothing: an error leaves the file and h as they were before the call."""
+    written. All or nothing: an error leaves the file and h as they were before the call, unless it is _prune's."""
     t = int(at_s)
-    rows, new_keys, upd, new_ids, live = [], [], {}, {}, 0
+    rows, new_keys, upd, new_ids, live = [], [], {}, {}, set()
     next_id = h.next_id
     for key, v in lows.items():
         f = _flat(v)
         if f == GONE:
             continue
-        live += 1
+        live.add(key)
         was = h.last.get(key)
         if was is not None and was[0] == f and t - was[1] < REWRITE_S:
             continue
@@ -114,12 +107,12 @@ def write(h, at_s, lows):
             new_keys.append((i, key, 1 if "|" in key else 0))
         rows.append((i, t) + f)
         upd[key] = (f, t)
-    left = [key for key in h.last if key not in lows or _flat(lows[key]) == GONE]
+    left = [key for key in h.last if key not in live]
     rows += [(h.ids[key], t) + GONE for key in left]
     with h.db:
         h.db.executemany("INSERT INTO k VALUES (?, ?, ?)", new_keys)
         h.db.executemany("INSERT OR REPLACE INTO low VALUES (?, ?, ?, ?, ?, ?)", rows)
-        h.db.execute("INSERT OR REPLACE INTO tick VALUES (?, ?, ?)", (t, live, len(rows)))
+        h.db.execute("INSERT OR REPLACE INTO tick VALUES (?, ?, ?)", (t, len(live), len(rows)))
     h.ids.update(new_ids)
     h.next_id = next_id
     h.last.update(upd)
@@ -131,8 +124,8 @@ def write(h, at_s, lows):
 
 
 def _prune(h, t):
-    """Rows past their keep time dropped (an item's 30 days, an equipment copy's 7; the ticks 30), then the keys left
-    without a row (never one with an offer now: its latest row is under REWRITE_S old)."""
+    """Rows past their keep time dropped, then the keys left without a row (never one with an offer now: its latest row
+    is under REWRITE_S old)."""
     with h.db:
         h.db.execute("DELETE FROM low WHERE t < ?", (t - KEEP_ITEM_S,))
         h.db.execute("DELETE FROM low WHERE t < ? AND k IN (SELECT id FROM k WHERE equip = 1)", (t - KEEP_EQUIP_S,))
@@ -186,7 +179,7 @@ def at(path, key, t_s, max_age_s=2 * STEP_S):
             return None
         row = db.execute(f"SELECT {COLS} FROM low l JOIN k ON k.id = l.k WHERE k.key = ? AND l.t <= ? "
                          "ORDER BY l.t DESC LIMIT 1", (key, tick)).fetchone()
-        return (tick,) + (tuple(row) if row else GONE)
+        return (tick,) + (row or GONE)
     finally:
         db.close()
 

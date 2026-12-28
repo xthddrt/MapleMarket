@@ -40,13 +40,12 @@ def pfit(X, y, h, iters=80):
 
 
 def surv_table(beta, regimes, label, n):
-    """beta layout: [const, logrl, regime dummies (mon, tue, early), age dummies 1..5]"""
+    """beta layout: [const, logrl, regime dummies (mon, tue), age dummies 1..5]"""
     out = []
     for reg in regimes:
         a = beta[0] + beta[1] * math.log(RL_OUR) + {"wkend": 0, "mon": beta[2], "tue": beta[3]}[reg]
         haz = [math.exp(a + (beta[4 + k - 1] if k > 0 else 0)) for k in range(6)]
-        # cumulative hazard at T
-        def cum(T):
+        def cum(T):   # cumulative hazard at T
             c = 0
             for k in range(6):
                 lo, hi = AGE[k], min(AGE[k + 1], T)
@@ -102,7 +101,7 @@ for kind in ["scroll", "NX"]:
         ids = set(f.lineage_id)
         dd = d[d.lineage_id.isin(ids)].sort_values(["lineage_id", "t"])
         t0 = dd.groupby("lineage_id").t.transform("min")
-        dd = dd.assign(end_h=(dd.t - t0) * 24 + np.where(dd.purchase, dd.hours, dd.hours))
+        dd = dd.assign(end_h=(dd.t - t0) * 24 + dd.hours.values)
         last = dd.groupby("lineage_id").agg(end=("end_h", "max"), sold=("purchase", "max"))
         # time of event: sold -> (start of last gap + half gap) = end_h (hours already gap/2); censored -> end
         T, E = last.end.values, last.sold.values.astype(bool)

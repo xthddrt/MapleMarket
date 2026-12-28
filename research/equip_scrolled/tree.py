@@ -116,7 +116,7 @@ class Tree(ov.Pairs):
     def _dp(self, sel, U, d):
         """ov.Pairs._dp's recursion on given end values U [n, J]: (V [n, N + 1] at the copy's own points, the scroll
         kind that goes on there per slots left, -1: none, the copy is worth what it is)."""
-        N = U.shape[1] and int(self.N[sel][0])
+        N = int(self.N[sel][0])
         G, P, C, S, ok = self.G[sel], self.P[sel], self.C[sel], self.S[sel], self.ok[sel]
         J = U.shape[1]
         idx = np.minimum(np.arange(J)[None, None, :] + G[:, :, None], J - 1)
@@ -145,10 +145,10 @@ class Tree(ov.Pairs):
         return np.where(E >= 0, self.u0[sel][:, None] + scale[:, None] * g, self.u0[sel][:, None] * ov.Q ** np.minimum(E, 0))
 
     def value(self, curves, top="exp", d=1.0, root_cap=False, r=None, low="line"):
-        """log10 fair of every row (nan: no base price, no scroll family, or no curve for its family); self.stop:
-        per pair, whether the tree ends at the copy's node, and self.kind the scroll kind that goes on (-1 none)."""
+        """log10 fair of every row (nan: no base price, no scroll family, or no curve for its family); self.kind:
+        per pair, the scroll kind that goes on at the copy's node (-1: none, the tree ends there)."""
         n, r = len(self.ri), r or {}
-        v, self.kind, self.scale = np.full(n, np.nan), np.full(n, -1), np.ones(n)
+        v, self.kind = np.full(n, np.nan), np.full(n, -1)
         self.root = np.full(n, np.nan)
         for N in np.unique(self.N):
             sel = np.where(self.N == N)[0]
@@ -166,7 +166,7 @@ class Tree(ov.Pairs):
                 scale = np.where(over, lo, 1.0)
             V, kind = self._dp(sel, self._ends(sel, curves, top, r, self.E[sel], scale, low), d)
             at = (np.arange(len(sel)), self.L[sel])
-            v[sel], self.kind[sel], self.scale[sel] = V[at], kind[at], scale
+            v[sel], self.kind[sel] = V[at], kind[at]
         best = np.full(len(self.rows), -np.inf)
         ok = np.isfinite(v)
         np.maximum.at(best, self.ri[ok], v[ok])

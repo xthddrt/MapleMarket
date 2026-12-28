@@ -1,6 +1,6 @@
-"""Compare fair_simple variants on predicting the next sale of stat scrolls and NX (owner, 2026-10-16: "i think fair
-pricing runs high across all nx and scroll items ... S^0.75 x A^0.25 OR A as 15th percentile of quotes with
-S^0.65 x A^0.35 ... check leads to more accurate predictions of the next 1 sale price"). For each variant, fair at
+"""Compare fair_simple variants on predicting the next sale of stat scrolls and NX (owner, 2026-10-16: fair seems
+to run high on all of them; does S^0.75 x A^0.25, or S^0.65 x A^0.35 with A the 15th percentile of the quotes, predict
+the next sale's price better?). For each variant, fair at
 every sale (causal, t - 1 s, trend smoothing as live) against the sale, log10 error e = log10(sale) - log10(fair)
 (negative = fair ABOVE the sale): bias (median, mean), mean and median absolute error, by group and by time half; the
 paired difference in absolute error vs the live variant with a 90% interval from an item-level bootstrap. Fat-finger

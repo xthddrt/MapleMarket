@@ -7,7 +7,7 @@ scrapes, buys, holds what it bought unlisted). Swap when buyer cash <= swap_cash
 hours after the last swap; swap downtime `down` hours (no buying, store closed). At a swap all items go to the
 buyer, which opens its store with the SLOTS lots bringing the most mesos back; the old shop becomes the buyer with the
 store's cash. Profit set aside: a sale returns its cost (M constant)."""
-import heapq, math, os, sys, json
+import heapq, os, sys
 import numpy as np, pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
@@ -81,7 +81,6 @@ def simulate(pool, phys, rule, M=1e6, lam_b=(11.86, 7.69), lam_o=(0.0, 0.0), slo
     acct = [{'cash': float(M), 'hold': {}}, {'cash': 0.0, 'hold': {}}]
     B, Sh = 0, 1                      # buyer index, shop index
     listed = {}                        # slot id -> {'key','kind','units':[(cost,value)], }
-    store_open = [True]
     heap = []; sid = [0]; session = [0]
     st = dict(over_cost=0.0, profit=0.0, prof_nx=0.0, prof_sc=0.0, spend=0.0, units=0, buys=0, swaps=0, broke_h=0.0, lost_cash=0,
               lost_order_gone=0, lost_down=0, slot_h=0.0, sold_value=0.0, buys_nx=0, buys_sc=0, tied=0.0, cash_b=0.0)
@@ -132,14 +131,13 @@ def simulate(pool, phys, rule, M=1e6, lam_b=(11.86, 7.69), lam_o=(0.0, 0.0), slo
             for x in u: hold[key]['units'].remove(x)
         for key in [k for k, h in hold.items() if not h['units']]: del hold[key]
         for s in list(listed): schedule(s, t)
-        store_open[0] = True
     def close_store(t):
         session[0] += 1
         hold = acct[Sh]['hold']
         for s, L in listed.items():
             h = hold.setdefault(L['key'], {'kind': L['kind'], 'units': []})
             h['units'] += [x for _, x in L['units']]
-        listed.clear(); store_open[0] = False
+        listed.clear()
     def refill_one(t):
         hold = acct[Sh]['hold']
         if not hold: return
@@ -174,7 +172,6 @@ def simulate(pool, phys, rule, M=1e6, lam_b=(11.86, 7.69), lam_o=(0.0, 0.0), slo
                 del listed[s]
                 if refill: refill_one(te)
     def try_swap(t):
-        nonlocal B, Sh
         if pending[0] is None or in_down[0] is not None: return
         ts_ = max(pending[0], last_swap[0] + cooldown)
         if ts_ <= t:

@@ -31,7 +31,7 @@ def pct(x):
 
 
 def s_and_a(st, times):
-    """S, A (NaN when < MIN_ASKS live) and the number of live asks at times, exactly as FS.FairModel._fair."""
+    """S, A (NaN when < MIN_ASKS live) and the number of live asks at times, as FS.FairModel._fair did until 2026-11-19."""
     ts, lp, u = st['ts'], st['lp'], st['u']
     qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
     S, A, N = np.full(len(times), np.nan), np.full(len(times), np.nan), np.zeros(len(times), int)

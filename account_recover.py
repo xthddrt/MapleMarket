@@ -1,14 +1,13 @@
-"""account_recover.py: the game said "This account has not been verified. Please follow the instructions in your email ..." at its channel
-screen (AMWF, 2026-10-14 15:11, after a disconnect): the owner's fix, done the same way (owner, 2026-10-14, shown on
-desk2, captures/desktop_20261014_175739/):
+"""The client restart on Windows (the Mac and Linux: account_recover_mac.py), by the owner's own steps (owner, 2026-10-14,
+shown on desk2, captures/desktop_20261014_175739/): for the game's "This account has not been verified. Please follow the
+instructions in your email ..." box, and whenever a runner is stuck and nothing else fixes it:
 
     1. close the MapleStory client (its X, then OK on "Are you ready to exit?")
     2. close the Nexon launcher
     3. open the Nexon launcher (the runner's own rights: the game then starts without Windows' "allow this app" prompt,
        which only the owner may answer)
     4. "Continue with Google"
-    5. in the browser's "Choose an account", the PC's Google account (config.local.json "google_account"; desk2:
-       richardzhangg@gmail.com; desk1 and the Mac have their own)
+    5. in the browser's "Choose an account", the PC's Google account (config.local.json "google_account")
     6. back in the launcher: close the "What's New" popup, PLAY
     7. wait for the game; login.ensure_in_game goes on from its login screen
 
@@ -42,8 +41,7 @@ _state = {"last": 0.0}
 
 class Stuck(Exception):
     """A step that didn't happen (the launcher not loading, a button not showing): the launcher closed and opened again,
-    up to LAUNCH_TRIES (owner, 2026-10-14: "it looks like you got stuck at nexon launcher not launching properly. in
-    this case close the nexon launcher and start again from launching it step"); then alerted."""
+    up to LAUNCH_TRIES (owner, 2026-10-14); then alerted."""
 
 
 class OwnersTurn(Stuck):
@@ -52,9 +50,8 @@ class OwnersTurn(Stuck):
 
 LAUNCH_TRIES = 3
 LAUNCHER_WAIT_S = 10   # the launcher's window and page (its Google button, or PLAY once signed in) within this, or it's
-                       # taken as stuck and opened again (owner, 2026-10-14: "in this stage you should only wait up to
-                       # 10 seconds. if its not there restart launcher"; was 45)
-POLL_S = 0.3           # between looks (owner: "you don't need to wait that long")
+                       # taken as stuck and opened again (owner, 2026-10-14)
+POLL_S = 0.3           # between looks
 
 
 def _cfg():
@@ -75,17 +72,12 @@ def is_google_button(w):
 
 
 def is_account(w, account):
-    """The account's line in Google's "Choose an account" (recorded: 'richardzhangggmal.com' for richardzhangg@gmail.com):
-    its name before the @ in it, or 80% alike."""
+    """The account's line in Google's "Choose an account" (recorded with its "@" and a letter lost: '<name>gmal.com'): its
+    name before the @ in it, or 80% alike."""
     import difflib
     t, a = _letters(w), _letters(account)
     local = _letters(account.split("@")[0])
     return bool(t) and (local in t or difflib.SequenceMatcher(None, t, a).ratio() >= 0.8)
-
-
-def says_unverified(words_text):
-    import login
-    return login.says_unverified(words_text)
 
 
 def _alert(msg, log):
@@ -116,8 +108,8 @@ def _windows(test):
 def _rect(h):
     try:
         l, t, r, b = win32gui.GetWindowRect(h)
-    except Exception as e:   # noqa: BLE001  (the window closed under us, 2026-10-15 20:50 at "Continue with Google": the
-        raise Stuck(f"a window went away ({e})")   # restart broke off with the game closed; now the launcher is tried again)
+    except Exception as e:   # noqa: BLE001  (the window closed under us, as at "Continue with Google", 2026-10-15:
+        raise Stuck(f"a window went away ({e})")   # Stuck, so the launcher is tried again)
     return max(0, l), max(0, t), r, b
 
 
@@ -181,14 +173,14 @@ def _find_and_click(h, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), r
     raise Stuck(f"{what}: not seen in {timeout} s")
 
 
-CLOSE_TRIES = 3     # owner, 2026-10-14: interrupted while closing the client, "try to close the client 2 more times"
+CLOSE_TRIES = 3     # (owner, 2026-10-14: 2 more tries when the first is interrupted)
 CLOSE_WAIT_S = 30
 
 
 def _close_once(h, log):
     """One try: the game in front, its X (WM_CLOSE), OK on its box ("Are you sure you want to quit?" in the game, "Are
-    you ready to exit?" on its login screens), read and clicked with the game's own capture and clicks (shop_reader: a
-    window over the game hid the box's OK from a screen grab, the first live test, 18:11). True once the window is gone."""
+    you ready to exit?" on its login screens), read and clicked with shop_reader's capture and clicks (a window over the
+    game hides the box's OK from a screen grab). True once the window is gone."""
     sr.GAME_HWND = h
     try:
         sr.bring_to_front(h)
@@ -239,8 +231,7 @@ def _launcher_running():
 
 
 def close_launcher(log):
-    """Its window closed (as the owner did: the taskbar's Close window); if it keeps running in the background, its
-    own processes ended, so it opens fresh (signed out, as the owner's did)."""
+    """Its window closed; if it keeps running in the background, its own processes ended, so it opens fresh."""
     for h in _windows(lambda t: t in LAUNCHER_TITLES):
         log("  account fix: closing the Nexon launcher")
         win32gui.PostMessage(h, win32con.WM_CLOSE, 0, 0)
@@ -290,9 +281,8 @@ def sign_in_with_google(launcher, account, log):
         time.sleep(POLL_S)
     if chooser is None:
         raise Stuck("the Google sign-in window didn't open")
-    # (only on the loaded "Choose an account" page, never in the browser's toolbar: desk1's Chrome has a bookmark
-    # "Inbox - reception@..." that matched the account while the new tab was still loading, 2026-10-14 18:36; the
-    # owner's recording, captures/desktop_20261014_183832: the account's row on the loaded chooser)
+    # (only on the loaded "Choose an account" page, never in the browser's toolbar: a bookmark "Inbox - reception@..."
+    # matched the account while the tab was still loading, desk1 2026-10-14)
     _find_and_click(chooser, lambda w: is_account(w, account), f"the account {account}", log, stop_words=STOP_WORDS,
                     ready="choose an account", min_y=BROWSER_TOP)
     time.sleep(1)
@@ -305,15 +295,13 @@ def sign_in_with_google(launcher, account, log):
             raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
 
 
-WHATS_NEW_X = (13, 13)   # its X: this far in from the popup window's upper-right corner (desk1, 2026-10-14: the popup at
-                         # (537, 231)-(1339, 757), its X at (1326, 244))
+WHATS_NEW_X = (13, 13)   # its X: this far in from the popup window's upper-right corner (pixels, desk1 2026-10-14)
 
 
 def close_whats_new(launcher, log):
-    """The launcher's "What's New" popup is a window of its own with the launcher's title (desk1, 2026-10-14: a second
-    "Nexon Global Launcher" window, 802 x 526; inside the launcher's own picture it never shows, so PLAY was clicked
-    with it open and nothing happened): any such window other than the launcher that shows "What's New" is closed by
-    its upper-right X (the owner: "you have to click close on it. the upper right box"). True if one was closed."""
+    """The launcher's "What's New" popup is a window of its own with the launcher's title; the launcher's own picture
+    doesn't show it, and PLAY does nothing while it's open (desk1, 2026-10-14). Any such window other than the launcher
+    that shows "What's New" is closed by its upper-right X (owner). True if one was closed."""
     closed = False
     for h in _windows(lambda t: t in LAUNCHER_TITLES):
         if h == launcher:
@@ -343,7 +331,7 @@ def close_whats_new(launcher, log):
 
 def play(launcher, log):
     """Close the "What's New" popup if it's up, then PLAY; wait for the game's window. PLAY not shown within
-    LAUNCHER_WAIT_S (the launcher's page blank after the sign-in: live test 4, 18:20): Stuck."""
+    LAUNCHER_WAIT_S (the launcher's page can stay blank after the sign-in): Stuck."""
     end = time.time() + LAUNCHER_WAIT_S
     while time.time() < end:
         if close_whats_new(launcher, log):
@@ -371,10 +359,10 @@ def play(launcher, log):
         except Exception:   # noqa: BLE001
             pass
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
-    # After PLAY (owner, 2026-10-15, shown after the maintenance: PLAY downloaded the patch first, the launcher showing
-    # its progress, 0% .. 61% of 212 MB; then PLAY came back and a second PLAY started the game): the launcher read
-    # every UPDATE_LOOK_S while we wait: "under maintenance" -> Stuck at once (PLAY is greyed then; the login loop tries
-    # again next round); a download or install in progress -> waited for, up to UPDATE_MAX_S; PLAY back -> PLAY again.
+    # PLAY may download a patch first, its progress in the launcher; then PLAY comes back and only a second PLAY starts
+    # the game (owner, 2026-10-15). So the launcher is read every UPDATE_LOOK_S while we wait: "under maintenance" ->
+    # Stuck at once (PLAY is greyed then); a download or install in progress -> waited for, up to UPDATE_MAX_S; PLAY
+    # back -> PLAY again.
     end = time.time() + GAME_START_S
     hard_end = time.time() + UPDATE_MAX_S
     plays, said_pct, looked = 1, None, 0.0
@@ -437,9 +425,8 @@ def _last_restart():
 
 
 def run(log=print, why="the account isn't verified", pause_s=0):
-    """The whole fix: the owner's client restart (owner, 2026-10-14: for the unverified box, and "run this protocol
-    anytime you just get stuck and nothing is fixing it"). Returns the new game window, or None (alerted; the owner's
-    to finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
+    """The whole restart (see the module doc). Returns the new game window, or None (alerted; the owner's to finish).
+    An open game is restarted at most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
     account = _cfg().get("google_account")
     if not account:
         _alert(f"{why}, and there's no google_account in config.local.json: can't restart the game by myself", log)
@@ -448,8 +435,8 @@ def run(log=print, why="the account isn't verified", pause_s=0):
         game_open = sr.find_game_window() is not None
     except Exception:   # noqa: BLE001  (no game window)
         game_open = False
-    # (no game open: always started again through the launcher, no guard; owner, 2026-10-15: "if you don't see game
-    # then you go to the step where you relaunch nexon launcher". The guard only stops a restart loop on an open game)
+    # (no game open: always started again through the launcher; owner, 2026-10-15. The guard only stops a restart loop
+    # on an open game)
     if game_open and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
         _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
         return None
@@ -463,7 +450,7 @@ def run(log=print, why="the account isn't verified", pause_s=0):
     try:
         close_game(log)
         close_launcher(log)
-        if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
+        if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15)
             log(f"  waiting {pause_s:g} s before starting the game again")
             time.sleep(pause_s)
         for attempt in range(1, LAUNCH_TRIES + 1):

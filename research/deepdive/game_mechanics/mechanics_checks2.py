@@ -3,7 +3,6 @@ visits, placeholder/fat-finger prices, NX:meso anchor, room capacity, resale (fl
 
     /Users/sallyliu/MapleMarket/.venv/bin/python research/deepdive/game_mechanics/mechanics_checks2.py
 """
-import json
 import os
 import sqlite3
 

@@ -2,7 +2,7 @@
 (by another shop) in the same room's crawl at the start of the sale's window, in the same channel, or anywhere,
 in readings from [t_lo - 3h, t_hi]? (Equipment: same item name, stats ignored.)"""
 import numpy as np, pandas as pd
-from q import q, T_END
+from q import q
 ev = pd.read_csv('sales_evidence.csv')
 ev = ev[(ev.test == 1) & ev.kind.isin(['sold', 'partial'])]
 o = q("""select l.item_id, case when l.item_id/10000 in (207,233) then 1.0*l.price else 1.0*l.price/l.bundle_size end pe,

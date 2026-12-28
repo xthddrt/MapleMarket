@@ -1,7 +1,6 @@
-"""The Gear tab (owner, 2026-12-25: "What is the most expensive item per slot per class? ... make a progression chart based on
-per level"; "Just add that as a new tab in the website"): gear.py's sets, served over HTTP from the buyers' table and
-game_items. Off since 2026-12-27 (owner: "hide the gear tab now and defunct that. we can keep the code if I want it later"): no page
-shows it, nothing is worked out; the rest is tried with it switched on. Temp folder, no network. Run: python tests/test_gear.py      ends with FAILURES: n"""
+"""The Gear tab (owner, 2026-12-25): gear.py's sets, served over HTTP from the buyers' table and game_items. Off since
+2026-12-27, its code kept (owner): no page shows it, nothing is worked out; the rest is tried with it switched on. Temp
+folder, no network. Run: python tests/test_gear.py      ends with FAILURES: n"""
 import http.server
 import json
 import os

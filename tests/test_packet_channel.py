@@ -1,9 +1,8 @@
-"""The channel from the game server's "set field" (its byte 10: channel - 1; owner, 2026-11-15: "from the packet we
-should also know what channel we are on ... to speed up maplemarket"): packet_shop.channel_of / channel_now, and
-channel.current_channel taking it instead of opening the Change Channel window (the window when it isn't known). And the
-game server's data wins over the screen's reading, always (owner, 2026-11-17: "we should trust packet information vs ocr.
-always"): where we are (room_mover.server_location / where_am_i), the channel when the Change Channel window is opened
-(channel.change_channel); a shop's reading: tests/test_packet_shop. Offline: the recording and the window are faked.
+"""The channel from the game server's "set field" (its byte 10: channel - 1; owner, 2026-11-15): packet_shop.channel_of /
+channel_now, and channel.current_channel taking it instead of opening the Change Channel window (the window when it
+isn't known). And the game server's data wins over the screen's reading, always (owner, 2026-11-17): where we are
+(room_mover.server_location / where_am_i), the channel when the Change Channel window is opened (channel.change_channel);
+a shop's reading: tests/test_packet_shop. Offline: the recording and the window are faked.
 
     python tests/test_packet_channel.py      ends with FAILURES: n
 """
@@ -11,6 +10,7 @@ import os
 import struct
 import sys
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import channel  # noqa: E402
@@ -61,8 +61,7 @@ try:
 finally:
     ps.FEED, channel.read_window, channel._record_read = saved
 
-# The server's refusal of a channel change (S 0x1b4) ends the wait at once (owner, 2026-11-15: "you get immediate packet of
-# channel fail right. you can just try as soon as possible")
+# The server's refusal of a channel change (S 0x1b4) ends the wait at once (owner, 2026-11-15)
 feed = ps.Feed("/nonexistent")
 feed.numbers = ps.packet_numbers.for_build(0x6B04BC71)   # (0x1b4: 11-24's number, written at today's time)
 asked = time.time()
@@ -133,9 +132,4 @@ finally:
     (ps.back_at_login, ps.map_now, ps.channel_now, rm.map_name_now, rm.set_minimap, rm.where_am_i,
      channel.open_window, channel.cursor_off_window, channel.on_channel, channel._record_read, channel.sr.grab) = saved
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

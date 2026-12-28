@@ -1,5 +1,4 @@
 """Distribution of sale time windows (seen_at - sold_after) per kind, overall and in the test window."""
-import numpy as np, pandas as pd
 from q import q, T_END
 s = q("""select id, kind, quantity, quantity_assumed, unit_price, bundle_size, mesos, item_name, item_id, category, is_cash,
                seller, channel, room, julianday(sold_after) sa, julianday(seen_at) se, session_id, scan_id, prev_scan_id,

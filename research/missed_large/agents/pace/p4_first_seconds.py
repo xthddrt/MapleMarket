@@ -1,7 +1,7 @@
 # (4) Are deals gone at once? (a) share read unsold by the time since we last saw the spot closed, per period;
 # (b) a two-part life (share p gone at once, the rest lives L) with ranges; (c) what the buyer loses in its ~10 s;
 # (d) sold while the buyer was inside, and who else was inside (counts only).
-import sys, json, math, collections, statistics as st
+import sys, json, math, collections
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large/agents/pace"); from pc import *
 X = [d for d in load() if d["t"] >= ts("2026-12-06T06:00:00Z")]
 def period(d):

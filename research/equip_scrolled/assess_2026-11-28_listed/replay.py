@@ -3,8 +3,6 @@ buy rule and by the simple one from what was known when it was listed, and judge
 sales by others (as eq_scurve_replay.py). Saves each candidate's numbers for the tables (replay_tables.py).
     python replay.py <state.db> <out.pkl>"""
 import bisect, collections, math, pickle, sqlite3, sys
-sys.path.insert(0, "/home/bob/MapleMarket")
-import equip_feed as EF
 st = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 H_, D_ = 3600e3, 86400e3

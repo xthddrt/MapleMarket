@@ -1,6 +1,5 @@
 """Judge (accuracy + calibration): extra breakdowns on the re-scored sale_errors of each candidate."""
 import os
-import sys
 import numpy as np
 import pandas as pd
 from scipy.stats import norm

@@ -6,19 +6,18 @@
               room_absent        sold_on_first_sight: start of the latest earlier complete crawl of this room that did not
                                  find the seller and found no unopened shop at its sign spot (shop opened after it;
                                  complete crawls find a present shop 99.8% of the time, see miss_rate.py)
-              prev_scan_same_room sold_on_first_sight relisted in place: the seller's previous visit, same room
+              prev_scan_same_room sold_on_first_sight relisted in place: the seller's previous visit, same room (or the
+                                 room_absent bound when later)
               prev_scan_other_room sold_on_first_sight whose seller was last seen in another room (valid only if the
                                  seller had one shop at a time; flagged)
    qty_exact = 0 for quantities assumed (one bundle on first sight)
    price_each: mesos per item; for rechargeable stars/bullets (item_id//10000 in 207, 233) mesos per set (row price)
-   flags: dup_misread_seller (same physical sale recorded under a misread seller name), seller_two_shops,
+   flags: dup_misread_seller (same physical sale recorded under a misread seller name),
           extreme_price (price_each < 0.1x or > 10x the item's median of other sales; tag only, decide in f)
 
-Code review 1.7 / 1.10 (2026-10-10): reads the snapshot mm_paths resolves (MM_DB / MM_WORK; was a hardcoded
-research.db and a stale T_END), flags the double-counted sales by content (mm_paths.duplicate_sales; the ids were
-hardcoded and are renumbered between snapshots), computes r_sale / n_item here (was a merge by sale id onto
-sales_rel.pkl, built on another snapshot), and writes no seller names. The engine joins this file on
-(listing_id, scan_id), which are stable across snapshots.
+Reads the snapshot mm_paths resolves (MM_DB / MM_WORK) and writes no seller names. Sale ids are renumbered between
+snapshots: the double-counted sales are found by content (mm_paths.duplicate_sales), and the engine joins this file
+on (listing_id, scan_id), which are stable (code review 1.7 / 1.10, 2026-10-10).
 
     python build_evidence.py [--out PATH]      (default: mm_paths.work_dir(this folder)/sales_evidence.csv)"""
 import os, sqlite3, sys
@@ -99,8 +98,8 @@ s['t_lo'] = np.nan; s['t_lo_src'] = 'none'
 k = ~s.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))
 s.loc[k, 't_lo'] = s.sa[k]; s.loc[k, 't_lo_src'] = 'prev_scan'
 f = ~k
-for cond, src, val in ((f & same & s.sa.notna(), 'prev_scan_same_room', None),):
-    s.loc[cond, 't_lo'] = np.fmax(s.sa[cond], s.room_lb[cond]); s.loc[cond, 't_lo_src'] = src
+cond = f & same & s.sa.notna()
+s.loc[cond, 't_lo'] = np.fmax(s.sa[cond], s.room_lb[cond]); s.loc[cond, 't_lo_src'] = 'prev_scan_same_room'
 cond = f & ~same & s.room_lb.notna()
 s.loc[cond, 't_lo'] = s.room_lb[cond]; s.loc[cond, 't_lo_src'] = 'room_absent'
 cond = f & ~same & s.room_lb.isna() & s.sa.notna()

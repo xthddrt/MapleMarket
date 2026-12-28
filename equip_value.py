@@ -1,38 +1,27 @@
-"""An equipment copy's fair price from its stats (owner, 2026-10-11): the item's fair price (fair_v3, one price for all
-its copies) is the price of its typical copy; a copy with better or worse stats is worth more or less, by a fixed
-factor per point:
+"""An equipment copy's fair price from its stats (owner, 2026-10-11): how copies were priced before equip_feed.py went by
+the sales of identical ones. No live code uses it now: only the research and tests/test_buyer_rules.py (load_slots).
+
+The item's fair price (one for all its copies) is the price of its typical copy; a copy with better or worse stats is
+worth more or less, by a fixed factor per point:
 
     weapons:                 x 1.148 per attack point (Magic Attack for wands and staves, else Weapon Attack)
     armor and accessories:   x 1.389 per point of STR + DEX + INT + LUK, x 1.038 per point of Weapon Def.
-    (fitted on sales and asks, 2026-10-11; see the constants below)
 
     copy fair = item fair x 10^(score(copy) - typical score of the item)
 
 score = the sum of log10(factor) x the stat's value; the typical score = the median score of the item's sold copies
-(verified stats, not scrolled), which is what the item's fair price is the price of.
+(verified stats, not scrolled), which is what the item's fair price is the price of. Other stats (HP, MP, Magic Def.,
+accuracy, avoidability, speed, jump) add little and are left out.
 
-Fitted on every UNSCROLLED equipment sale with verified stats on the central server, 2026-10-11 (19,374 sales in
-items with 8+; scrolled copies left out everywhere, the item's own median price too; each stat as its deviation from
-the item's mean copy): weapons x1.169 per attack point, armor x1.410 per main stat point and x1.047 per Weapon Def.
-point; the same without the mac's data (x1.166, x1.407, x1.046) and on desk1's or desk2's alone (x1.164-1.170,
-x1.412, x1.045-1.049). (A first fit with scrolled copies in the items' median prices: x1.147, x1.438, x1.045.)
-Sellers' asks on 79,151 listed copies value them alike (+13.6%, +41.6%, +3.3%). Other stats (HP, MP, Magic Def., accuracy, avoidability, speed, jump) add little and were left out to keep it
-simple. On the latest 30% of sales, fitted on the earlier 70%: the price error of weapons 14% smaller (median |log10|
-0.079 -> 0.068), armor a little (0.097 -> 0.093). Of 5,806 listed copies at <= 75% of their item's fair, 1,602 (28%)
-were cheap only because they're worse copies: at or above 75% of the fair for their own stats.
-
-Only unscrolled copies are priced (owner, 2026-10-11: every enhancement slot left; 168 of 20,020 sales were scrolled):
-a scrolled copy, one whose enhancements or the item's slots aren't known, and one without verified stats get None (not
-bought). Only real equipment (game category Equip): a chair isn't priced by stats.
+Only unscrolled copies are priced (every enhancement slot left; 168 of 20,020 sales were scrolled): a scrolled copy, one
+whose enhancements or the item's slots aren't known, and one without verified stats get None. Only real equipment (game
+category Equip): a chair isn't priced by stats.
 """
 import json
 import math
 import statistics
 
-# Fitted on SALES AND ASKS together (owner, 2026-10-11: "fit on both"; research/fairprice/equip_factor_fit.py: 20,083
-# unscrolled verified sales + 63,168 asks, one per physical listing, each against its own item's mean sale or ask):
-# sales only x1.169 / x1.410 / x1.047, asks only x1.143 / x1.384 / x1.036; out of sample the same accuracy (median
-# |error| of later sales 20.7% either way, 22.4% without stats). Was x1.17 / x1.41 / x1.045 (sales only).
+# Fitted on sales and asks together (owner, 2026-10-11; research/fairprice/equip_factor_fit.py)
 ATTACK_FACTOR = 1.148     # weapons: per attack point
 MAIN_FACTOR = 1.389       # armor and accessories: per point of STR + DEX + INT + LUK
 WDEF_FACTOR = 1.038       # armor and accessories: per point of Weapon Def.
@@ -65,21 +54,18 @@ def load_slots(db):
     return dict(db.execute("SELECT item_id, upgrade_slots FROM game_items WHERE category = 'Equip' AND is_cash = 0"))
 
 
-def score(stats, factors=None):
+def score(stats):
     """The copy's score in log10 price units (see the module's doc), or None if it can't be priced (no type, or a
-    weapon without its attack line). factors: {"attack", "main", "wdef"} (default: this module's): a score is only
-    comparable with a typical score made with the same factors (it's absolute: attack x log10(factor))."""
-    atk_f, main_f, wdef_f = ((factors["attack"], factors["main"], factors["wdef"]) if factors
-                             else (ATTACK_FACTOR, MAIN_FACTOR, WDEF_FACTOR))
+    weapon without its attack line)."""
     if isinstance(stats, str):
         stats = json.loads(stats)
     if not stats or not stats.get("Type"):
         return None
     if stats["Type"] in WEAPONS:
         atk = _value(stats, "Magic Attack" if stats["Type"] in MAGIC_WEAPONS else "Weapon Attack")
-        return None if atk is None else atk * math.log10(atk_f)
+        return None if atk is None else atk * math.log10(ATTACK_FACTOR)
     main = sum(_value(stats, k) or 0 for k in MAIN_STATS)
-    return main * math.log10(main_f) + (_value(stats, "Weapon Def.") or 0) * math.log10(wdef_f)
+    return main * math.log10(MAIN_FACTOR) + (_value(stats, "Weapon Def.") or 0) * math.log10(WDEF_FACTOR)
 
 
 def typical_scores(db):
@@ -98,19 +84,6 @@ def typical_scores(db):
     return {i: statistics.median(v) for i, v in by.items() if len(v) >= MIN_TYPICAL_SALES}
 
 
-def copy_factor(stats, typical, upgrade_slots, factors=None):
-    """copy fair / item fair for this copy, or None if it can't be priced (unread stats, scrolled, no typical score).
-    factors: the ones the typical score was made with (the live buyer: the feed's meta equip_factors; 2026-10-11 a
-    scraper on x1.17 against a feed on x1.148 priced a typical 62-attack Wizard Wand at x3.24)."""
-    if typical is None or not stats:
-        return None
-    s = json.loads(stats) if isinstance(stats, str) else stats
-    if scrolled(s, upgrade_slots) is not False:
-        return None
-    sc = score(s, factors)
-    return None if sc is None else 10 ** (sc - typical)
-
-
 def describe(stats):
     """A copy's pricing stats in a few words ("33 Weapon Attack"; "STR+DEX+INT+LUK 4, W.Def 32"), or None."""
     if isinstance(stats, str):
@@ -125,11 +98,10 @@ def describe(stats):
 
 
 def copy_labels(db):
-    """For the website's equipment details (owner, 2026-10-11): ({sale_id: (factor, label)}, {listing_id: (factor,
-    label)}, {item_id: typical label}) of regular equipment copies with stats, factor against the item's typical copy
-    (the median score of its sold unscrolled copies, all of them: a display, not a decision) or None (scrolled, too
-    few sold copies to know the typical one), label = describe() (+ " (scrolled)", or " (scrolled n×)" with the game
-    server's count of scrolls that took, 2026-11-15)."""
+    """For the equipment details of research/backtest/export_web.py: ({sale_id: (factor, label)}, {listing_id: (factor,
+    label)}, {item_id: typical label}) of regular equipment copies with stats. factor: against the item's typical copy
+    (typical_scores), or None (scrolled, unverified, or too few sold copies to know the typical one). label: describe()
+    + " (scrolled)", or " (scrolled n×)" with the game server's count of scrolls that took, + " (unverified)"."""
     slots = load_slots(db)
     typ = typical_scores(db)
     rows = {}

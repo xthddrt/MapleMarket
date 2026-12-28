@@ -1,18 +1,18 @@
 """linux/sandbox.sh --stop notes the account out of the login limit's record (logs/online.json, online.py; owner,
-2026-11-25: "a logout counts as out"): a display closed by hand left the record "in", so the next start counted the
-whole time off as in the game (Illusionists, three lockouts on 2026-12-05/06). Run on a copy of the script in a temp
-tree, on display :19 with its own temp HOME and runtime folder, so no live sandbox is ever named. Not when this
-checkout's runner holds logs/runner.lock (it notes itself), nor for another account than the sandbox ran, nor when no
-sandbox was running. Ends with "FAILURES: n"."""
+2026-11-25): a display closed by hand left the record "in", so the next start counted the whole time off as in the game
+(Illusionists, three lockouts on 2026-12-05/06). Run on a copy of the script in a temp tree, on display :19 with its own
+temp HOME and runtime folder, so no live sandbox is ever named. Not when this checkout's runner holds logs/runner.lock
+(it notes itself), nor for another account than the sandbox ran, nor when no sandbox was running. Ends with
+"FAILURES: n"."""
 import fcntl
 import importlib.util
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 checks = []
@@ -59,26 +59,20 @@ def case(account_ran="a@example.com", hold_lock=False, fifo=True):
     if lock:
         lock.close()
     shutil.rmtree(tmp, ignore_errors=True)
-    return out.stdout, killed, rec, now, os.path.exists(os.path.join(run, "pid"))
+    return out.stdout, killed, rec, os.path.exists(os.path.join(run, "pid"))
 
 
-out, killed, rec, now, pid_left = case()
+out, killed, rec, pid_left = case()
 checks.append(("stopped: the sandbox's first process killed, said so", (killed, "stopped" in out), (True, True)))
 checks.append(("... the account noted out, its span closed at the stop", (rec["in"], abs(rec["spans"][-1][1] - time.time()) < 10),
                (False, True)))
 checks.append(("... the pid file removed", pid_left, False))
-out, killed, rec, _, _ = case(hold_lock=True)
+out, killed, rec, _ = case(hold_lock=True)
 checks.append(("this checkout's runner running (holds runner.lock): the sandbox stopped, the record left to it", (killed, rec["in"]),
                (True, True)))
-out, killed, rec, _, _ = case(account_ran="b@example.com")
+out, killed, rec, _ = case(account_ran="b@example.com")
 checks.append(("the sandbox ran another account than the config's: the record unchanged", rec["in"], True))
-out, killed, rec, _, _ = case(fifo=False)
+out, killed, rec, _ = case(fifo=False)
 checks.append(("no sandbox running: said so, the record unchanged", ("no sandbox was running" in out, rec["in"]), (True, True)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

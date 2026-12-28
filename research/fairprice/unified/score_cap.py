@@ -1,9 +1,8 @@
-"""Fair capped by the cheapest ask (owner, 2026-12-02, after Brahma bought a Brown Skullcap at 15k on a 250k fair: its
-sales were mesos transfers at 100-300k, its asks 150-450: "should we cap fairs at 10% or 20% of lowest ask for all items.
-would that both fix this issue and be a good fair price fit for all items still?"). On today's fair (fair.VERSION 5: the
-10th-percentile ask in full within S / 5 .. S x 5): fair at most 1.1 x or 1.2 x the cheapest live ask (c1), or the next
-cheapest (c2: what a buyer judging the cheapest offer sees with that offer left out); and the +-50% hold with the cap.
-Scored as score_far.py, plus how many sales the cap changes and the Brown Skullcap's fair at its last sale.
+"""Fair capped by the asks (owner, 2026-12-02, after Brahma bought a Brown Skullcap at 15k on a 250k fair: its sales were
+mesos transfers at 100-300k, its asks 150-450: would a cap fix this and still fit all items?). Today's fair (fair.VERSION
+5: the 10th-percentile ask in full within S / 5 .. S x 5) against the same at most the 10th-percentile ask, and the +-50%
+hold with that cap. Scored as score_far.py, plus how many sales the cap changes and the Brown Skullcap's fair at its last
+sale.
 
     <repo>/.venv-research/bin/python score_cap.py <outdir with parts.pkl and eq/parts_equip.pkl> <repo>
 """

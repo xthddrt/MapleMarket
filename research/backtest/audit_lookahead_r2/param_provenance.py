@@ -7,7 +7,7 @@ import engine
 data = engine.load_data()
 rows = []
 for key, kd in data["keys"].items():
-    for i, (ts, lp) in enumerate(zip(kd.ts, kd.lp)):
+    for ts, lp in zip(kd.ts, kd.lp):
         n = bisect.bisect_left(kd.ts, ts)
         if n < 5:
             continue

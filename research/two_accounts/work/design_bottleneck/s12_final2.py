@@ -1,4 +1,3 @@
-import sys
 B='/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck'
 src=open(B+'/s8b_robust.py').read().split('L=3\n')[0]; exec(src)
 import buy_rule; mf=feed_params()

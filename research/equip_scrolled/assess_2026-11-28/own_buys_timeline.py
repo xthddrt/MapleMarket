@@ -8,8 +8,7 @@ sales = [json.loads(l) for l in open(f"{L}/store_sales.jsonl")]
 # every listing: (time, kind, name, units, price, fair) from the run logs' PLAN blocks; a block's time = the log's clock
 lists = []
 for path in sorted(glob.glob(f"{L}/crawl_2026-11-2[5-8]_*.log")):
-    day = datetime.strptime(re.search(r"crawl_(\d{4}-\d\d-\d\d)_(\d{6})", path).group(1) + re.search(r"_(\d{6})\.log", path).group(1), "%Y-%m-%d%H%M%S")
-    t = day
+    t = datetime.strptime(re.search(r"crawl_(\d{4}-\d\d-\d\d)_(\d{6})", path).group(1) + re.search(r"_(\d{6})\.log", path).group(1), "%Y-%m-%d%H%M%S")
     for line in open(path, errors="replace"):
         m = re.match(r"=== buy order trip, (\d\d):(\d\d):(\d\d)", line)
         if m:

@@ -1,8 +1,8 @@
 """Double-count checks: (1) quantity sold per (session, slot) vs quantity listed; (2) first-visit sold_on_first_sight
 whose seller name is a near-duplicate of another seller seen in the same channel/room (misread names), with the same
 sold item and price; (3) sellers with shops in two rooms at once."""
-import difflib, numpy as np, pandas as pd
-from q import q, T_END
+import difflib, pandas as pd
+from q import q
 # (1)
 x = q("""with f as (select s.session_id, l.position, sum(s.quantity) sold_q, count(*) n, group_concat(s.kind) kinds
                     from sales s join listings l on l.id = s.listing_id group by 1,2),
@@ -49,12 +49,11 @@ if len(dup):
     print(dup[['id_a', 'kind_a', 'who_a', 'id_b', 'kind_b', 'who_b', 'item_name', 'unit_price', 'quantity_a', 'quantity_b', 'scan_id_a', 'scan_id_b']].to_string())
     dup.to_csv('near_duplicate_seller_sales.csv', index=False)
 
-# (3) sellers with two shops at once: usable scans of one seller in two different channel/rooms within 30 min
+# (3) sellers with two shops at once: successive usable scans of one seller in different channel/rooms, by hours between
 sc = sc.sort_values('t')
 two = []
 for who, g in sc.groupby('who'):
     if g[['channel', 'room']].drop_duplicates().shape[0] < 2: continue
-    gv = g.values
     loc = list(zip(g.channel, g.room)); t = g.t.values
     for i in range(1, len(g)):
         if loc[i] != loc[i - 1]:

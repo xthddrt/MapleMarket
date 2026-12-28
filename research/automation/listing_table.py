@@ -1,7 +1,6 @@
-"""The owner's listing table (owner, 2026-10-14: "a list of all items i bought and price i paid for and is being list for
-sale price on both desk1 and desk2 ... also add a roi column. and save the format that that is the table format when i
-ask for that in future"): per store, every listing of its last opening (its PLAN lines: desk1's from its runner log on
-the server, pc_share; desk2's from this PC's newest crawl log that has one), as a markdown table:
+"""The owner's listing table (owner, 2026-10-14: what was bought, paid and listed for on desk1 and desk2, with ROI; this is
+the format whenever they ask for it): per store, every listing of its last opening (its PLAN lines: desk1's from its
+runner log on the server, pc_share; desk2's from this PC's newest crawl log that has one), as a markdown table:
 
     Item | Units | Paid each | Listed at | Fair | Back after fee | Profit if all sell | ROI
 

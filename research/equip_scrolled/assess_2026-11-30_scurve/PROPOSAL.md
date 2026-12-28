@@ -245,10 +245,12 @@ Two-account setups compared (A held at 8, 2, 0, 2; C by the 95% rule; every lot 
 
 ## 5. What to know
 
-- Sale time only costs through the 18 slots and the 3-day cutoff: a slow lot that still sells and crowds nothing out costs nothing. Mesos tied up are not charged. What is still unsold 3 days after the window counts as lost at cost; counted as nothing instead, the fit hoards (21.5M unsold, 300 bag slots at the peak, equipment's A 0).
+- Sale time only costs through the 18 slots and the 3-day cutoff: a slow lot that still sells and crowds nothing out
+  costs nothing. Mesos tied up are not charged. Unsold stock counts as lost at cost; counted as nothing instead, the fit
+  hoards (21.5M unsold, 300 bag slots at the peak, equipment's A 0).
 - With one buying and one selling in turns, a second account adds almost nothing (38.8M against 38.3M for one account): what the buyer buys waits in its bag until the two change over. With both stores open it adds about 7M, and C is lower than one account's in every kind.
 - Listing the slowest items first gains about 0.5M more than the most profit per hour first, but holds twice the bag slots.
-- Equipment's A is 1; A 2 costs 1.9M over the two scenarios. What protects equipment in the fit is C (the margin a copy must show), not a larger A.
+- What protects equipment in the fit is C (the margin a copy must show), not a larger A.
 - A lot's wait is one draw from the spread: the picks move a little with the draw.
 - Under the 50/50 estimate our own lots replay at about twice the hours they really took this week (scrolls 2.85 h against 1.42, NX 4.69 against 2.21, equipment 11.6 against 4.6). That is the point of leaning on the market, and it is why this version gains less than the ones fitted to our week.
 - Neither source is firm. Ours: one week, at night, the items live's rule chose. The market's curve moves from one week to the next (scrolls 2.7 h then 1.0 h at N 300; equipment 31 h then 7 h at N 10): crawls went from about 6,000 to 40,000 a day on 11-27, and a shop's age is harder to bound when a room is read that often.

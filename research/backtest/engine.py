@@ -1,7 +1,8 @@
 """Market-maker backtest engine (research only; read-only on central/research.db).
 
 Implements research/backtest/SPEC.md as changed by SPEC_v2.md and the owner's decisions of 2026-10-10 (v2):
-  - selling is market-wide: default fill rule C2_any, ask capped at market_min - 1 (lots are not tied to a channel);
+  - selling is market-wide: default fill rule C2_any, the ask capped by every channel's offers (lots are not tied to
+    a channel);
   - one universe, key = item_id for everything (equipment with different stats is the same item); rechargeables
     and Pet excluded; results by group Etc / Use / Setup / Cash/NX / Equip plus 'all';
   - pluggable fair price: an object with predict(key, times) -> (fair_log10, sigma_log10), causal
@@ -25,26 +26,11 @@ variant). It is PROCESSED at min(max(assign, sold_after + 2 min), seen_at): sold
 started_at, which can be ~35 s before that look's scanned_at (the instant we may have lifted the quote); the
 2 minutes make sure a lift at that look is processed (and its displaced sales removed) before the sale is.
 
-Book timing (fix round 1): a reading leaves the book at valid_until_hard, the first moment a live trader knows it is
-stale (_hard_valid_until). Queue ahead is consumed only by the part of a tape sale our lots did not take.
-
-Code review fixes (2026-10-10, research/CODE_REVIEW.md):
-  - fill="A_rank" (review 1.1): every qualifying sale gives a lot p(k) x the sale's units (expected units, capped by
-    what the lot holds), k = other sellers' live offers below our ask at the epoch start (market-wide as-of book,
-    our lifted lineages out: the same book as market_min); p(k) is a per-sale capture table fitted by
-    research/optimize/fill_check.py on real listing intervals that END before its cutoff (cfg fill_table; a table
-    whose cutoff is after buy_start is refused).
-  - a tape sale fills our cheapest ask first (fill_priority="ask"; "fifo" = the old buy order) (1.5);
-  - the double-counted sales are found by content (mm_paths.duplicate_sales), not by stale ids (1.7);
-  - sales_evidence.csv is joined on (listing_id, scan_id), with item and price checked (1.10);
-  - a listing starts at least list_min_s (1 s) after its buy, so a delay-0 epoch sees the scan just read (1.12
-    ENG-7); a buy decision drops from the as-of book the lineages read in the current scan (ENG-10);
-  - every cache is stamped with mm_paths.fingerprint() and rebuilt (prepared.pkl) or refused (quote_events.pkl)
-    when it does not match the snapshot (2.3); quote_events.pkl follows MM_TAG (2.4);
-  - fair_t_fit: the fair object's fit cutoff, which must be <= buy_start (1.6); key_start <= buy_start (2.10);
-    horizon_end: fills, tape and the end mark stop there (scores a window on data up to its own end);
-    sofs_max_h is read from the config (ENG-8); 'literal' honours ask_cap (ENG-9).
-LEGACY holds the switches that reproduce the engine before these fixes exactly (regression check).
+The fixes of research/CODE_REVIEW.md (2026-10-10) are marked where they are made (review 1.5, ENG-7, ...).
+fill="A_rank" (review 1.1): every qualifying sale gives a lot p(k) x the sale's units (expected units, capped by what
+the lot holds), k = other sellers' live offers below our ask at the epoch start (market-wide as-of book, our lifted
+lineages out: the same book as market_min); p(k) is a per-sale capture table fitted by research/optimize/fill_check.py
+on real listing intervals that END before its cutoff (cfg fill_table; a table whose cutoff is after buy_start is refused).
 """
 import bisect
 import heapq
@@ -74,12 +60,12 @@ DB_URI = mm_paths.ro_uri()          # MM_DB: another snapshot file (default cent
 SALES_EVIDENCE = os.path.join(mm_paths.work_dir(os.path.join(DD, "sales_evidence"), "sales_evidence"),
                               "sales_evidence.csv")   # optional: only the sofs_tape variant uses it
 
-T_END = mm_paths.last_scan_jd()     # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
+T_END = mm_paths.last_scan_jd()     # last scan of the snapshot
 T_START = T_END - 0.5               # test window start (last 12 h)
-DUP_EXPECT = 0                      # double-counted sales known (a change fails loudly): none since sales.py finds a later visit
-                                    # under a misread seller name (2026-10-11; were 26087, 26088, 78253: "Shma" read "Shmat")
-# double count from a misread seller name, found by content (sale ids are renumbered between snapshots: in
-# research_s1.db these are 46676/46677, in the 2026-10-10 research.db 26087/26088). Kept as a name for the audit scripts.
+DUP_EXPECT = 0                      # double-counted sales known (any other number: dropped and flagged, alerts.py): none since
+                                    # sales.py finds a later visit under a misread seller name (2026-10-11)
+# the sales counted twice after a misread seller name, found by content (sale ids are renumbered between snapshots); a name
+# for the audit scripts
 DROP_SALES = tuple(mm_paths.duplicate_sales(mm_paths.DB))
 PLACEHOLDER = 10_000_000            # price per bundle >= this: placeholder, never in any statistic, never lifted
 GROUPS = ("Etc", "Use", "Setup", "Cash/NX", "Equip")    # report groups; 'all' = the headline total
@@ -87,7 +73,8 @@ FUNGIBLE_CATS = ("Etc", "Use", "Setup", "Cash")          # SPEC v1 "fungible" un
 FAIRPRICE = os.path.join(RESEARCH, "fairprice")
 FAIR_BUILTIN = ("blend", "literal")  # SPEC v1 blend, owner's literal mean/std (computed inside the engine)
 FAIR_LOADERS = {"v2": ("fair_v2", "FairModel"), "v3": ("fair_v3", "FairModel"),
-                "simple": ("fair_simple", "FairModel")}   # (simple: stat scrolls / NX, the rest as v3; owner 2026-10-11)   # research/fairprice modules
+                "simple": ("fair_simple", "FairModel")}   # research/fairprice modules (simple: stat scrolls / NX, the rest
+                                                         # as v3; owner, 2026-10-11)
 FILL_SRC = {"prev_scan", "prev_scan_same_room", "room_absent", "prev_scan_other_room"}   # sales_evidence t_lo sources
 TRIM = math.log10(3)
 PROC_LAG = 2 / 1440                 # see module docstring
@@ -283,17 +270,16 @@ def _check_quote_events_stamp(path):
                            f"MM_TAG / MM_LEAN: python research/deepdive/quotes/quote_book.py --pkl-only")
 
 
-def _db_quotes(db=None):
+def _db_quotes():
     """The quote rows of the snapshot (unsold listing rows on usable scans, as item_key.keyed reads them):
     listing_id and the bundle price."""
     sys.path.insert(0, os.path.join(DD, "item_identity"))
     import load            # noqa: E402
-    con = db or connect()
+    con = connect()
     try:
         q = load.quotes_df(con, quality=False, lean=True)
     finally:
-        if db is None:
-            con.close()
+        con.close()
     return q[["listing_id", "price"]].rename(columns={"price": "price_raw"})
 
 
@@ -368,7 +354,7 @@ def _prepare():
             pass
     gone = s[s.id.isin(drop)]
     s = s[~s.id.isin(drop)].drop(columns=["fat_finger"])
-    s = eligibility.running_median_flags(s)          # recomputed without the two double-counted sales
+    s = eligibility.running_median_flags(s)          # recomputed without the double-counted sales
     log.append(f"sales: {n0} in db, {len(s)} after dropping the double-counted {drop} ("
                + ", ".join(f"{r.item_name} x{r.quantity:g} @{r.price_raw:g}" for r in gone.itertuples())
                + f"); fat-finger flags {int(s.fat_finger.sum())}")
@@ -442,8 +428,8 @@ def _hard_valid_until(ev):
     ss = ev[["scan_id", "t", "who", "channel", "room"]].drop_duplicates("scan_id")
     st = {s: sup(t, w, c, r) for s, t, w, c, r in zip(ss.scan_id, ss.t, ss.who, ss.channel, ss.room)}
     nt = np.where(ev.next_t.isna(), np.inf, ev.next_t.values.astype(float))
-    # (a next look at the same moment says nothing: scan 134374, fiya ch2 r1, was saved twice with one scanned_at and
-    # its 12 readings' next_t equalled t, which failed the assert below and the hourly item stats with it, 2026-10-14)
+    # (a next look at the same moment says nothing: a scan saved twice with one scanned_at failed the assert below and
+    # the hourly item stats with it, 2026-10-14)
     nt = np.where(nt > ev.t.values, nt, np.inf)
     vu = np.minimum(nt, ev.scan_id.map(st).values.astype(float))
     assert (vu > ev.t.values).all()
@@ -601,7 +587,6 @@ def warm_fair_model(name, data, t_fit=None):
 
 class KeyData:
     """Everything one item key needs, as sorted numpy arrays."""
-    pass
 
 
 class _Cand(tuple):
@@ -817,8 +802,8 @@ def fair_at(kd, t, bidx, cfg):
 
 def model_fair_at(kd, t, bidx, cfg):
     """f(key, t) from a fair-price object (cfg['fair'] names it): (fair_log10, sigma_log10) = predict(key, [t]),
-    which uses only data known strictly before t. n (the K rule) is the engine's own count of clean sales known
-    before t. A key the object cannot price (NaN, or sigma <= 0) gets the SPEC v1 blend when fair_fallback =
+    which uses only data known strictly before t. n is the engine's own count of clean sales known before t (none:
+    no price). A key the object cannot price (NaN, or sigma <= 0) gets the SPEC v1 blend when fair_fallback =
     'blend', else None (no buy; leftovers marked at 0). The object sees the whole observed book, including the
     quotes we lifted (it cannot know our trades); bidx (our book without them) is only used for the fallback."""
     n = bisect.bisect_left(kd.ts, t)
@@ -889,8 +874,8 @@ def depth_quote(pes, items, V):
 
 def target_ask(f, cfg, scope_min):
     """The market-based ask before the floor (not rounded): min(fair*10^(b*sigma), scope_min - 1), scope_min =
-    market_min (v2 default) or channel_min (v1); literal: min(fair + b*std, market-wide lowest offer). With sell_loc:
-    the live store's price (buy_rule.store_price), whatever the market."""
+    the lowest other offer in scope (volume_depth: the depth quote Q*); literal: min(fair + b*std, scope_min). With
+    sell_loc: the live store's price (buy_rule.store_price), whatever the market."""
     if cfg["sell_loc"] is not None:
         if REPO not in sys.path:
             sys.path.append(REPO)
@@ -898,7 +883,7 @@ def target_ask(f, cfg, scope_min):
         return float(buy_rule.store_price(f["fair"], cfg["sell_loc"]))
     if cfg["fair"] == "literal":
         tgt = f["fair"] + cfg["b"] * f["std"]
-        if scope_min is not None and cfg["ask_cap"]:      # (review ENG-9: ask_cap=False was ignored here)
+        if scope_min is not None and cfg["ask_cap"]:      # (review ENG-9)
             tgt = min(tgt, scope_min)
         return tgt
     tgt = f["fair"] * 10 ** (cfg["b"] * f["sigma"])
@@ -1075,8 +1060,8 @@ def sim_key(kd, cfg, lin_sales, table=None):
         if cfg["record"] and f is not None:
             fair_rec.append(dict(key=kd.key, t=t, purpose=purpose, eligible=eligible, n_sales=f["n"],
                                  n_book=f["nb"], S_log10=f["S"], Q_log10=f["Q"], fair=f["fair"],
-                                 sigma_log10=f["sigma"], std_mesos=f["std"], fair_src=f["src"] if "src" in f else
-                                 cfg["fair"], lifted_lineages=int(lifted.sum())))
+                                 sigma_log10=f["sigma"], std_mesos=f["std"], fair_src=f.get("src", cfg["fair"]),
+                                 lifted_lineages=int(lifted.sum())))
 
     def inv_units_at(t):
         u = sum(l.units for l in lots)
@@ -1295,7 +1280,6 @@ def sim_key(kd, cfg, lin_sales, table=None):
                     rows = keep
                 if not take:
                     continue
-                nb_sweep = next_best_after([o for o, _, _ in take])
             # (2) the next_best rule: after sweeping every row that passes (1), the next best offer must be > fair
             if not depth_rule:
                 nb_sweep = next_best_after(sweep)
@@ -1528,7 +1512,7 @@ def run(data, config=None, keys=None):
         cfg.update(config)
     table, fair_cut = check_config(data, cfg)
     t0 = time.time()
-    rows, buys, fills, fair_rec, epochs, lot_rows = [], [], [], [], [], []
+    rows, buys, fills, fair_rec, epochs = [], [], [], [], []
     tl_all = []
     displaced, used = {}, {}
     strict_bins = table is not None and cfg["fill"] == "A_rank" and cfg["fill_table_strict"]
@@ -1553,7 +1537,6 @@ def run(data, config=None, keys=None):
                 epochs.extend(lot.epochs)
         for lot in out["lots"]:
             tl_all.append((lot.t_buy, 1, kd.universe, lot.units * lot.cost))
-            lot_rows.append(dict(lot_id=lot.lot_id, remaining=lot.remaining, units=lot.units))
         for x in out["fills"]:
             tl_all.append((x["t_credit"], 0, kd.universe, -x["units"] * x["cost"]))
     if thin:                                     # (raise, not assert: also under python -O)

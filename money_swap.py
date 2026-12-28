@@ -1,30 +1,27 @@
-"""The two money accounts' shop swap (owner, 2026-10-12): Thrifty (desk1) and AMWF (desk2) hold the money. At most one
-shop at any time: the SHOP account holds all our stock and keeps its store open; the other (the BUYER) scrapes, buys
-what it finds and serves the buy orders the other scraping PCs send (the Mac only sends orders). When the buyer's
-mesos are at or under SWAP_AT_MESOS, or a buy order comes that it can't afford, the two swap: the shop closes its
-store, buys that order's item if the order is still fresh (orders.max_age_s, 3 min), and trades ALL its stock to the
-buyer, which becomes the shop and opens its store (tests/store_open_live.py); the old shop, holding the sale mesos,
-scrapes and buys. Mesos are never traded. With no shop (both scraping) both go for every order: a race. This replaces
-store_policy.py's store-or-buy timing on these two PCs.
+"""The money accounts' shop and swaps (owner, 2026-10-12). Not used any more: today's buyer/seller accounts are run by
+traders.py; config "account" turns this on again. One account is the shop: it holds the stock and keeps our store open.
+The others scrape, buy, and go for the buy orders of the scraping PCs. A swap moves stock between two accounts, hands
+the shop over, or both. Mesos are never traded. Who is the shop, and how many, by the number of ACCOUNTS:
+- two: by their mesos together (target_shops, _policy_buyer, _hour_decision; OWNER_DECISIONS 10);
+- three: one shop, two only on the owner's word (_policy_three; OWNER_DECISIONS 28, 31, 43-45).
 
-Where they meet: the Free Market Entrance of channel MEET_CHANNEL (13): Thrifty at the far right end of the map, AMWF at
-the right end of the raised ledge (the owner's screenshot, 2026-10-12). The receiver double-clicks the giver,
-checks the name in its CHARACTER INFO, presses REQUEST TRADE; the giver accepts only that name; both check both names
-on the trade window, pixel for pixel, before anything goes in and before TRADE and its OK (trade.py), and the giver
-waits for the receiver's PC to confirm through the server that it sees the same window. Up to 9 items a round.
+A swap: both sides post their stock and the server plans what moves (central_server._add_plan). Nothing to move: the new
+shop takes the old one's spot (_give_nothing, _take_over). Else they meet at the Free Market Entrance of channel
+MEET_CHANNEL, each on its SPOT. The receiver double-clicks the giver, checks the name in its CHARACTER INFO, presses
+REQUEST TRADE; the giver accepts only that name; both check both names on the trade window, pixel for pixel, before
+anything goes in and before TRADE and its OK (trade.py), and the giver waits for the receiver's PC to confirm through the
+server that it sees the same window. Up to 9 items a side in a round.
 
-The server keeps the state (central_server.py, /api/money*): who holds the stock (the shop), each account's heartbeat
-(role, mesos; a background thread keeps it fresh while a swap or a store opening takes minutes), and the open swap with
-each side's latest step. Both sides go step by step, each waiting for the other's. A round that fails is tried again,
-up to ROUND_ATTEMPTS times in all (owner, OWNER_DECISIONS 8: "look to complete the swap if possible. if failed and two
-retry still doesn't work then ... start the hour then"); then the swap is marked failed, an alert shows (alerts.py),
-and both go on in their roles (the giver keeps the shop unless it gave everything, the server's money_shop follows the
-stock); the server holds the next swap for an hour (SWAP_COOLDOWN_S), done or failed. Received items go into the
-receiver's buy log round by round, so a swap that fails half way leaves every moved item on record. What can't be
-mended by trying again (the store won't open, the server names another shop while our store is open) stops the
-runner (Stop). A server that doesn't answer is tried again for SERVER_RETRY_S before anything gives up.
+The server keeps the state (central_server.py, /api/money*): the shops, each account's heartbeat (role, mesos; a
+background thread keeps it fresh through long steps), and the open swap with each side's latest step. Both sides go step
+by step, each waiting for the other's. A round is tried ROUND_ATTEMPTS times in all; then the swap is marked failed, an
+alert shows (alerts.py), and both go on in their roles (the giver stays the shop unless it gave everything). The server
+holds the next swap for an hour (SWAP_COOLDOWN_S; OWNER_DECISIONS 8), done or failed, but not a three-account chain
+(money_chain, money_start). Received items go into the receiver's buy log round by round, so a swap that fails half way
+leaves every moved item on record. What can't be mended by trying again (the store won't open, the server names another
+shop while our store is open) stops the runner (Stop). A server that doesn't answer is tried again for SERVER_RETRY_S.
 
-Config (config.local.json, per PC): "account": "Thrifty" / "AMWF" turns this on; "money_account": true, "buy_live": true.
+Config (config.local.json, per PC): "account": one of ACCOUNTS; "money_account": true, "buy_live": true.
 """
 import json
 import os
@@ -34,19 +31,15 @@ from datetime import datetime
 import shop_reader as sr
 
 ACCOUNTS_THREE = ("AMWF", "Thrifty", "Brahma")
-ACCOUNTS = ACCOUNTS_THREE   # three money accounts (owner, 2026-10-16, OWNER_DECISIONS 19: "Yes, switch on now", "let
-#   the rules run"); everything three-account keys off len(ACCOUNTS) (three()); two accounts: ("AMWF", "Thrifty")
+ACCOUNTS = ACCOUNTS_THREE   # (owner, 2026-10-16, OWNER_DECISIONS 19; the three-account rules run off its length: three();
+#   for two accounts: ("AMWF", "Thrifty"))
 NO_SWAPS = False   # (task_runner --orders-only: buy orders served, no swap asked for)
-SWAP_AT_MESOS = 100_000           # owner: the buyer at or under this asks for a swap (becomes the shop; both at or under:
-                                  #   the one with fewer); 2026-10-14: "set 100k or less is also a trigger for an account
-                                  #   to be designated as shop" (was 25,000; replaces buyer.STORE_AT_MESOS 50,000)
+SWAP_AT_MESOS = 100_000   # both accounts at or under this: BOTH_LOW goes into the new shop's why. Used only by the rule
+                          #   turned off in room_mover.pass_on
 MEET_CHANNEL = 13
-SPOT = {"Thrifty": 130.5, "AMWF": 120.5, "Brahma": 125.5}   # Entrance minimap x: Thrifty at the map's right end (the owner's 130.5),
-                                           # AMWF on the ledge a step left of where the owner stood (~121.6, near its
-                                           # edge). The dot reads in half pixels and a tap moves about one: 121.0 was
-                                           # never read (desk2's live test, 2026-10-12 21:29, 120.5 <-> 121.5), so a
-                                           # spot counts as reached within SPOT_TOL; Brahma between
-                                           # them on the ground (the Mac's trade tests, 2026-10-16)
+SPOT = {"Thrifty": 130.5, "AMWF": 120.5, "Brahma": 125.5}   # Entrance minimap x: Thrifty at the map's right end, AMWF on
+#   the raised ledge a step left of its edge, Brahma between them on the ground. The dot reads in half pixels and a tap
+#   moves about one (121.0 was never read), so a spot counts as reached within SPOT_TOL
 SPOT_TOL = 1.0
 BELOW_LEDGE = 124.5                        # on the ground right of the ledge, near its wall (to climb back from)
 ON_SCREEN = {"Thrifty": (1344, 545), "AMWF": (1181, 514)}   # a point on each when both stand there (the camera held at
@@ -54,13 +47,13 @@ ON_SCREEN = {"Thrifty": (1344, 545), "AMWF": (1181, 514)}   # a point on each wh
 LEDGE_TAG_Y = 575                 # on the ledge a name tag's centre is above this (y ~557; the ground below: ~587)
 PARTNER_FRESH_S = 300             # a partner whose heartbeat is older isn't running: no swap with it
 BEAT_EVERY_S = 30
-WAIT_AT_SPOT_S = 15 * 60          # the receiver waits this long for the giver to arrive (closing its store, maybe a buy)
+WAIT_AT_SPOT_S = 15 * 60          # each side waits this long for the other at the spot (closing its store, maybe a buy)
 WAIT_REQUEST_S = 5 * 60           # the giver waits this long for the receiver's trade request
 WAIT_PLACED_S = 6 * 60            # the receiver waits this long for the giver's items (9 items, tabs: ~1-2 min)
 WAIT_SUCCESS_S = 90
 WAIT_CONFIRM_S = 30               # the giver waits this long for the receiver's PC to confirm the trade window
 SLOTS_PER_ROUND = 9
-ROUND_ATTEMPTS = 3                # a round is tried this often in all (owner: two retries)
+ROUND_ATTEMPTS = 3                # a round is tried this often in all (owner: two retries; OWNER_DECISIONS 8)
 SERVER_RETRY_S = 90               # a server call that fails (timeout, connection, 5xx) is tried again for this long
 SETTLE_S = 1.5                    # after the last item goes in (or the partner's goes in), before TRADE
 LEDGER = os.path.join(sr.ROOT, "logs", "buys.jsonl")   # received items go here as "bought" lines (via "swap"): the store
@@ -95,11 +88,10 @@ def _cfg():
 
 
 def account():
-    """This PC's money account name ("Thrifty" / "AMWF"), or None: not in the two-account setup (nor "scrape_only")."""
-    if _cfg().get("scrape_only"):
-        return None
-    a = _cfg().get("account")
-    return a if a in ACCOUNTS else None
+    """This PC's money account name (one of ACCOUNTS), or None: not in this setup, or "scrape_only"."""
+    cfg = _cfg()
+    a = cfg.get("account")
+    return a if a in ACCOUNTS and not cfg.get("scrape_only") else None
 
 
 def dual():
@@ -107,12 +99,13 @@ def dual():
 
 
 def partner(me=None):
+    """The other of two money accounts (of three: the first other)."""
     me = me or account()
     return next(a for a in ACCOUNTS if a != me)
 
 
 def three():
-    """True with three money accounts (OWNER_DECISIONS 19): the rules below for three, not the two-account ones."""
+    """True with three money accounts: the rules below for three, not the two-account ones."""
     return len(ACCOUNTS) >= 3
 
 
@@ -142,18 +135,18 @@ def passed_by(order):
 
 
 def order_to(st, cost=None, passed=()):
-    """Who a buy order we can't pay goes to (owner, 2026-10-15: "always a path for all accounts who can go get it"):
-    two accounts: the partner; three: of the other running accounts whose machine hasn't passed it and whose mesos
-    (their heartbeat's) cover cost when known, the one with the most mesos; None: nobody."""
+    """Who a buy order we can't pay goes to (owner, 2026-10-15: every order has a path). Two accounts: the partner. Three:
+    the other running account with the most mesos, of those whose machine hasn't passed it and whose mesos (their
+    heartbeat's) cover cost when known: never a shop (OWNER_DECISIONS 28), unless two stand and no runner can (44: it
+    closes its store, buys, opens again). None: nobody."""
     if not three():
         return partner()
     mesos = lambda a: ((st.get("accounts") or {}).get(a) or {}).get("mesos")
-    ok = [a for a in others() if a not in shops(st) and running(st, a) and machine_of(st, a) not in passed   # (never
-          #   a shop: OWNER_DECISIONS 28, the runners send orders only to each other)
-          and (cost is None or mesos(a) is None or mesos(a) >= cost)]
-    if not ok and len(shops(st)) >= 2:   # (two shops, no other runner: the richer shop that can pay goes for it,
-        ok = [a for a in shops(st) if a != account() and running(st, a) and machine_of(st, a) not in passed   # its store
-              and (cost is None or mesos(a) is None or mesos(a) >= cost)]   # closed and opened again; OWNER_DECISIONS 44)
+    can = lambda a: (running(st, a) and machine_of(st, a) not in passed
+                     and (cost is None or mesos(a) is None or mesos(a) >= cost))
+    ok = [a for a in others() if a not in shops(st) and can(a)]
+    if not ok and len(shops(st)) >= 2:
+        ok = [a for a in shops(st) if a != account() and can(a)]
     return max(ok, key=lambda a: (mesos(a) or 0, -ACCOUNTS.index(a))) if ok else None
 
 
@@ -165,8 +158,8 @@ _hb = {"role": None, "mesos": None, "note": None}   # what the background heartb
 
 def _retrying(call, what):
     """call() again while the server doesn't answer (timeout, connection refused, 5xx), for SERVER_RETRY_S; then
-    ServerDown. (Swap 8, 2026-10-12: one 15 s timeout ended a swap half way, the trade window left open.) Every money
-    endpoint can be called twice safely: a swap request returns the open one, steps and beats overwrite."""
+    ServerDown (one 15 s timeout ended a swap half way, its trade window left open, 2026-10-12). Every money endpoint can
+    be called twice safely: a swap request returns the open one, steps and beats overwrite."""
     import http.client
     import urllib.error
     end, wait = time.time() + SERVER_RETRY_S, 2.0
@@ -207,8 +200,8 @@ def state(max_age_s=1.0):
 def beat(role, mesos=None, note=None, force=False, retry=True):
     """The heartbeat (role "shop" / "buyer" / "swap"); returns the state. At most every BEAT_EVERY_S unless forced. The
     background heartbeat (start_heartbeat) repeats the latest one while nothing else beats."""
-    if mesos is None:   # (never a None over a value we know: one None made every 3-account decision wait; review,
-        mesos = known_mesos()   # 2026-10-16: the swap and store-search beats, the shop's first)
+    if mesos is None:   # (never a None over a value we know: one None makes every account's shop decision wait)
+        mesos = known_mesos()
     _hb.update(role=role, mesos=mesos, note=note)
     if not force and time.time() - _last["beat"] < BEAT_EVERY_S and _last["state"] is not None:
         return state()
@@ -220,8 +213,8 @@ def beat(role, mesos=None, note=None, force=False, retry=True):
 
 
 def known_mesos():
-    """Our mesos as last confirmed (buyer.mesos_confirmed: two readings alike, or our store window's cash, which the
-    shop keeps there), or None."""
+    """Our mesos as last confirmed (buyer.mesos_confirmed: the game's own messages, two readings alike, or our store
+    window's cash, which the shop keeps there), or None."""
     try:
         import buyer
         return buyer.LAST_MESOS[0] if buyer.mesos_confirmed() else None
@@ -230,9 +223,8 @@ def known_mesos():
 
 
 def start_heartbeat():
-    """A background thread: the latest heartbeat again whenever none was sent for BEAT_EVERY_S, so a partner never
-    looks gone while we're on a long step (a swap's rounds, the store opening, an order trip; the review, 2026-10-12:
-    the partner then stopped with "isn't running")."""
+    """A background thread: the latest heartbeat again whenever none was sent for BEAT_EVERY_S, so we never look gone to
+    a partner while we're on a long step (a swap's rounds, the store opening, an order trip)."""
     import threading
 
     def run():
@@ -240,8 +232,8 @@ def start_heartbeat():
         while True:
             time.sleep(5)
             hb, fresh = dict(_hb), False
-            if hb["role"] == "buyer":   # (a buyer's mesos sent as soon as confirmed, not at the next room: the 3-account
-                try:                    #   decisions need every account's; 2026-10-16, AMWF's None held Thrifty's store)
+            if hb["role"] == "buyer":   # (a buyer's mesos sent as soon as confirmed, not at the next room: the other
+                try:                    #   accounts' decisions wait for them)
                     import buyer
                     if buyer.mesos_confirmed() and buyer.LAST_MESOS[0] != hb["mesos"]:
                         hb["mesos"] = _hb["mesos"] = buyer.LAST_MESOS[0]
@@ -258,72 +250,61 @@ def start_heartbeat():
     threading.Thread(target=run, daemon=True).start()
 
 
-# How many shops, by the two accounts' mesos together (owner, 2026-10-15; replaces the 2026-10-13/14 rules: the 100k
-# swap trigger, both-low, the 300k / net-worth shares): "1. we have 1 shop at all times if total mesos is less than 600k
-# 2. swap lowest meso account to be shop. shop only open for 1 hour. after that 1 hour, another account is chosen for
-# shop. 3. shop account gets traded top 18 items. 4. if we have less than 200k mesos, we do 2 shops. with top 18 and next
-# top 18. unless there is less than 36 in total. in which case you only do two shops if total mesos between two account
-# less than 50k. 5. if we have more than 600k between both accounts, then we do 3 scrapers and no shop." With the
-# owner's answers: the next shop at the hour mark is whoever has fewer mesos (the shop stays if it still has); two
-# shops: the one with more mesos takes the top 18; a line crossed opens a shop at once, a shop closes at its hour mark.
-NO_SHOP_AT = 800_000         # total mesos at or over this: no shop (both desks scrape; owner, 2026-10-16: 800k, was 600k)
-TWO_SHOPS_UNDER = 400_000    # under this: two shops ... (owner, 2026-10-16: 400k; was 300k, 200k before 2026-10-15 evening)
+# Two accounts: how many shops, by their mesos together (owner, 2026-10-15 and 16; OWNER_DECISIONS 10, 16). One
+# shop: the account with fewer mesos, for SHOP_HOLD_S, then chosen again (it stays if it still has fewer). Two: AMWF
+# takes the top 18 (central_server.TOP_ACCOUNT), the other the next. A line crossed opens a shop at once; a shop closes
+# only at its hour mark.
+NO_SHOP_AT = 800_000         # total mesos at or over this: no shop (both scrape)
+TWO_SHOPS_UNDER = 400_000    # under this: two shops ...
 TWO_SHOPS_LISTINGS = 36      #   ... if both stocks make this many listings together (the server's worth "listings")
-TWO_SHOPS_FEW_UNDER = 100_000  #   ... else only under this (owner, 2026-10-15: 100k, was 50k)
-MAC_OFF_TWO_UNDER = 200_000  # the Mac not scraping: two shops only under this (owner, 2026-10-16; was: one shop at most)
-MAC = "mac"                  # the scrape-only machine: two shops only while it scrapes (owner, 2026-10-15: "yes add the
-                             # mac off cap"; else nobody would scrape); the server's "scraping" (a crawl in the last 10 min)
-# Three money accounts (owner, 2026-10-16, OWNER_DECISIONS 19): the shop count by all three's mesos together; a buyer
-# under ROTATE_UNDER swaps in for the shop with the most mesos (if that one has more than it), a top-18 trade from the
-# other buyer first; more shops wanted: the poorest buyer opens one (a top-18 trade first); fewer: the richest shop closes
-THREE_NO_SHOP_AT = 1_350_000   # all three at or over this together: no shop
+TWO_SHOPS_FEW_UNDER = 100_000  #   ... else only under this
+MAC_OFF_TWO_UNDER = 200_000  # the Mac not scraping: two shops only under this (nobody scrapes then: accepted by the
+                             #   owner, OWNER_DECISIONS 16); from it up one shop, so the other account still scrapes
+MAC = "mac"                  # the scrape-only machine: on while in the server's "scraping" (a crawl in the last 10 min)
+# Three accounts: target_shops' lines, by all three's mesos. _policy_three replaced them (OWNER_DECISIONS 28); only
+# designate_lower, switched off, would still ask.
+THREE_NO_SHOP_AT = 1_350_000   # at or over this together: no shop
 THREE_ONE_SHOP_AT = 450_000    # ... at or over this: one shop + two buyers
 THREE_TWO_SHOPS_AT = 150_000   # ... at or over this: two shops + one buyer; under it: three shops
-ROTATE_UNDER = 100_000         # a buyer under this swaps in for the richest shop ("lets keep it at 100k for trigger")
-TOP18_FRESH_S = 30 * 60        # a top-18 trade this recent still counts (the handover / the new store follows it)
-SHOP_HOLD_S = 60 * 60  # a store stays open this long (owner, 2026-10-15: "shop only open for 1 hour"), then the choice
-                       # is made again (_hour_decision); buy orders don't wait for it (_serve_as_shop)
+SHOP_HOLD_S = 60 * 60  # a store stays open this long (owner, 2026-10-15), then the choice is made again (_hour_decision);
+                       # buy orders don't wait for it (_serve_as_shop)
 
 
-def _mesos_of(st):
-    """{account: mesos} from the server's worth, or None unless both accounts' mesos are known."""
+def _mesos_of(st, who=None):
+    """{account: mesos} of who (default: ACCOUNTS) from the server's worth, or None unless all of theirs are known."""
     accts = (st.get("worth") or {}).get("accounts") or {}
-    if not all((accts.get(a) or {}).get("mesos_known") for a in ACCOUNTS):
+    who = ACCOUNTS if who is None else who
+    if not all((accts.get(a) or {}).get("mesos_known") for a in who):
         return None
-    return {a: int(accts[a].get("mesos") or 0) for a in ACCOUNTS}
+    return {a: int(accts[a].get("mesos") or 0) for a in who}
 
 
 def active(st):
-    """Three accounts: the money accounts that count now, us, the running ones (fresh heartbeat) and the shops (desk2's
-    review, 2026-10-17: AMWF scrape-only, no heartbeat, must not stall the other two)."""
+    """Three accounts: those that count now: us, the running ones (fresh heartbeat) and the shops. A stopped or
+    scrape-only account must not stall the others."""
     return [a for a in ACCOUNTS if a == account() or running(st, a) or a in shops(st)]
 
 
 def _mesos_active(st):
     """{account: mesos} of the active accounts (active), or None unless all of theirs are known."""
-    accts = (st.get("worth") or {}).get("accounts") or {}
-    act = active(st)
-    if not all((accts.get(a) or {}).get("mesos_known") for a in act):
-        return None
-    return {a: int(accts[a].get("mesos") or 0) for a in act}
+    return _mesos_of(st, active(st))
 
 
 def target_shops(st):
-    """How many shops there should be now (0, 1 or 2), and why; (None, why) when it can't be decided (an account's
+    """How many shops there should be now (0 to 3), and why; (None, why) when it can't be decided (an account's
     mesos not known)."""
     m = _mesos_of(st)
     if m is None:
         return None, "an account's mesos not known"
     total = sum(m.values())
-    if three():   # (owner, 2026-10-16: all three accounts' mesos, their stores' included)
+    if three():
         if total >= THREE_NO_SHOP_AT:
             return 0, f"total mesos {total:,} (at or over {THREE_NO_SHOP_AT:,}): no shop"
         if total >= THREE_ONE_SHOP_AT:
             return 1, f"total mesos {total:,} (at or over {THREE_ONE_SHOP_AT:,}): one shop"
-        if total < THREE_TWO_SHOPS_AT:   # (owner: "3rd store no guard"; nobody scraping then is accepted)
+        if total < THREE_TWO_SHOPS_AT:   # (no stock needed for the 3rd; nobody scraping then is accepted: owner)
             return 3, f"total mesos {total:,} (under {THREE_TWO_SHOPS_AT:,}): three shops"
-        # (a 2nd store only with the stock for it, owner 2026-10-16: "2nd store yes": the stocks make ~18 x 2 listings
-        # together; not known (the server's worth): one shop, the safe side)
+        # (a 2nd store only with the stock for it; the listings not known: one shop, the safe side)
         n = (st.get("worth") or {}).get("listings")
         if n is not None and n >= TWO_SHOPS_LISTINGS:
             return 2, f"total mesos {total:,} (under {THREE_ONE_SHOP_AT:,}), {n} listings: two shops"
@@ -335,8 +316,8 @@ def target_shops(st):
     n = (st.get("worth") or {}).get("listings")   # (from each account's last stock record: a buyer's buys since then
     #   aren't in it, so it can be low; then one shop, the safe side)
     if MAC not in (st.get("scraping") or ()):   # (not known: as off)
-        if total < MAC_OFF_TWO_UNDER:   # (owner, 2026-10-16: "Allow two stores while the Mac is off, if the total is under
-            return 2, (f"total mesos {total:,} (under {MAC_OFF_TWO_UNDER:,}), the Mac not scraping: two shops")  # 200k")
+        if total < MAC_OFF_TWO_UNDER:
+            return 2, f"total mesos {total:,} (under {MAC_OFF_TWO_UNDER:,}), the Mac not scraping: two shops"
         return 1, f"total mesos {total:,} (under {TWO_SHOPS_UNDER:,}), but the Mac isn't scraping: one shop (at most)"
     if n is not None and n >= TWO_SHOPS_LISTINGS:
         return 2, f"total mesos {total:,} (under {TWO_SHOPS_UNDER:,}), {n} listings: two shops"
@@ -348,7 +329,7 @@ def target_shops(st):
 
 def _fewer(m):
     """The account with fewer mesos (a tie: the first in ACCOUNTS)."""
-    return min(ACCOUNTS, key=lambda a: (m[a], ACCOUNTS.index(a)))
+    return min(ACCOUNTS, key=lambda a: m[a])
 
 
 def shops(st):
@@ -359,20 +340,8 @@ def shops(st):
     return list(sh)
 
 
-def worth(st):
-    """The server's net worth {"accounts", "mesos", "stock_value", "net_worth"}, or None when it can't be decided on:
-    an account's mesos not known (desk1: "treat mesos_known false as don't decide"), or no stock value or net worth."""
-    w = st.get("worth") or {}
-    accts = w.get("accounts") or {}
-    if not w.get("net_worth") or not w.get("stock_value") or not all((accts.get(a) or {}).get("mesos_known")
-                                                                       for a in ACCOUNTS):
-        return None   # (no stock value known yet either: not decided on)
-    return w
-
-
 def shop_since_s(st, who):
     """Seconds since `who` became a shop (the server's shops_at), or None."""
-    from datetime import datetime
     try:
         at = datetime.fromisoformat(str((st.get("shops_at") or {})[who]).replace("Z", "+00:00"))
         now = datetime.fromisoformat(str(st["now"]).replace("Z", "+00:00"))
@@ -396,20 +365,19 @@ def role(st=None):
 
 
 def serves_orders():
-    """True if this PC takes the buy orders now: the buyer while the other is the shop, and with no shop both (a race:
-    races_orders). (No server answer: False.)"""
+    """True if this PC takes the buy orders now: always outside this setup (not dual()); a money account while it isn't a
+    shop (with no shop, all of them: races_orders), and only with a server answer from the last 120 s."""
     if not dual():
         return True
     st = _last["state"]
-    if st is None or time.time() - _last["at"] > 120:   # (kept fresh by the heartbeat thread and before every room)
+    if st is None or time.time() - _last["at"] > 120:   # (kept fresh before every room)
         return False
     return role(st) == "buyer"
 
 
 def races_orders():
-    """True if both money accounts go for every order, the first there gets it: neither is the shop (owner,
-    2026-10-13: "lets actually have the logic to be both go for it. so its a race to see who gets it first. this is
-    assuming neither are in shop mode"; was: AMWF only, PRIORITY)."""
+    """True if every money account goes for every order, the first there gets it: none is a shop (owner, 2026-10-13), or
+    RACE is on (the backup shop's trip)."""
     st = _last["state"]
     return RACE[0] or (dual() and st is not None and not shops(st))
 
@@ -422,14 +390,13 @@ def my_swap(st=None):
 
 
 def partner_running(st):
-    a = (st.get("accounts") or {}).get(partner())
-    return a is not None and a.get("age_s") is not None and a["age_s"] <= PARTNER_FRESH_S
+    return running(st, partner())
 
 
 def request(reason, order=None, log=print, owner=False):
     """Ask for a swap with us as the receiver (we take the stock and open the store). The open swap (ours, maybe one
     already open), or None: not now (within the hour after the last switch: OWNER_DECISIONS 8; or the partner isn't
-    running: alerted, asked again at the next room)."""
+    running: alerted)."""
     st = state(max_age_s=0)
     sw = my_swap(st)
     if sw:
@@ -452,8 +419,8 @@ def request(reason, order=None, log=print, owner=False):
 
 
 def step(sw, name, info=None, status=None, result=None):
-    """Post our step. A swap the server has closed meanwhile (the partner failed it, or it expired): SwapFailed, so
-    nothing more is done for it (the review, 2026-10-12: a side kept walking and trading for a closed swap)."""
+    """Post our step. A swap the server has closed meanwhile (the partner failed it, or it expired): SwapFailed, so we
+    don't go on walking and trading for it."""
     body = {"swap_id": sw["id"], "account": account(), "step": name}
     if info is not None:
         body["info"] = info
@@ -479,8 +446,8 @@ def fail(sw, why, log=print):
 
 
 def _alert(msg, kind="swap_failed"):
-    # (a kind is shown at most every 30 min (alerts.REPEAT_MIN): the warnings have their own, and each swap's failure
-    # its own, or one would hide the next: swaps 3-6's failures were never shown, 2026-10-12)
+    # (a kind is shown at most every alerts.REPEAT_MIN: each warning and each swap's failure has its own, or one would
+    # hide the next)
     try:
         import alerts
         alerts.record(kind, msg)
@@ -586,12 +553,13 @@ def _partner_retries(sw, k, a):
 
 def gave_all(sw):
     """True if we're the swap's giver and have given everything (the receiver closes it once it has checked)."""
-    return sw["giver"] == account() and (sw.get("giver_step") or "").startswith("given") and         (sw.get("giver_step") or "").endswith("all")
+    given = sw.get("giver_step") or ""
+    return sw["giver"] == account() and given.startswith("given") and given.endswith("all")
 
 
 def between_rooms(mesos, log=print):
     """Before each room while scraping and buying: the heartbeat; an open swap with us in it, or a new one when the
-    shop policy wants more shops than there are (_policy_buyer). Returns the swap to do now, or None."""
+    shop policy asks for one (_policy_buyer). Returns the swap to do now, or None; ShopTime: to our store."""
     st = beat("buyer", mesos, TOO_FEW_NOTE if _too_few_lately() else None)
     sw = my_swap(st)
     if sw and not gave_all(sw):
@@ -622,11 +590,12 @@ def _too_few(st, a):
 
 
 def _policy_buyer(st, log):
-    """Scraping: target_shops wants more shops than there are -> at once (owner, 2026-10-15: "act at once"). No shop,
-    one wanted: a swap, the account with fewer mesos the receiver (it takes the top 18, the other everything else). No
-    shop, two wanted: the both_shops swap, the one with more mesos taking the top 18, the other opening its store with
-    the next. The partner a shop already, two wanted: we open our store with what we hold (ShopTime). Returns our side of
-    a swap made, or None (nothing to do, or not now: a swap open, the partner not running, the hour after a switch)."""
+    """Scraping. Three accounts: _policy_three. Two: more shops wanted (target_shops) than there are -> at once (owner,
+    2026-10-15). No shop, one wanted: a swap, the account with fewer mesos the receiver (it gets what it lacks for 18
+    listings: central_server.fill_plan). No shop, two wanted: the both_shops swap, the one with more mesos the receiver;
+    AMWF gets the top 18, the other the next (central_server.swap_plan), and both open. The partner a shop already, two
+    wanted: we open our store with what we hold (ShopTime). Returns our side of a swap made, or None (nothing to do, or
+    not now: a swap open, the partner not running, the hour after a switch)."""
     if three():
         return _policy_three(st, log)
     n, why = target_shops(st)
@@ -637,8 +606,8 @@ def _policy_buyer(st, log):
         if cur != [partner()]:
             return None
         since = time.time() - _last.get("too_few_at", 0)
-        if since < TOO_FEW_WAIT_S:   # (our stock made too few listings lately: not asked again every room; owner,
-            if time.time() - _last.get("said_too_few", 0) > 600:   # 2026-10-16, the review's add/remove loop)
+        if since < TOO_FEW_WAIT_S:   # (else the shop would be added and given up again at every room)
+            if time.time() - _last.get("said_too_few", 0) > 600:
                 _last["said_too_few"] = time.time()
                 log(f"  {why}, but our stock made too few listings {since / 60:.0f} min ago: our store not opened for "
                     f"{(TOO_FEW_WAIT_S - since) / 60:.0f} min more")
@@ -655,12 +624,12 @@ def _policy_buyer(st, log):
         return None
     m = _mesos_of(st)
     low = _fewer(m)
+    high = partner(low)
     if n == 1:
-        recv, giver, both = low, (ACCOUNTS[1] if low == ACCOUNTS[0] else ACCOUNTS[0]), False
+        recv, giver, both = low, high, False
         reason = f"{why}: {recv} (fewer mesos) is the shop, taking the 18 most valuable"
     else:
-        giver = low
-        recv, both = (ACCOUNTS[1] if low == ACCOUNTS[0] else ACCOUNTS[0]), True
+        recv, giver, both = high, low, True
         reason = f"{why}: {recv} (more mesos) takes the 18 most valuable, {giver} opens with the next"
     got = _post("/api/money/swap", {"account": recv, "giver": giver, "both_shops": both, "reason": reason})
     _last["state"] = None
@@ -671,58 +640,19 @@ def _policy_buyer(st, log):
     return sw if sw and account() in (sw["receiver"], sw["giver"]) else None
 
 
-def _top18_done(st):
-    """True if this account's own top-18 trade is done and recent (TOP18_FRESH_S): the handover or its store next."""
-    from datetime import datetime
-    last = st.get("last_swap") or {}
-    if last.get("receiver") != account() or last.get("status") != "done" or \
-            (last.get("info") or {}).get("mode") != "top18":
-        return False
-    try:
-        done = datetime.fromisoformat(str(last["done_at"]).replace("Z", "+00:00"))
-        now = datetime.fromisoformat(str(st["now"]).replace("Z", "+00:00"))
-    except (KeyError, TypeError, ValueError):
-        return False
-    return (now - done).total_seconds() < TOP18_FRESH_S
-
-
-def _swap_with(giver, mode, reason, log, then=None):
-    """Ask for a swap, this account the receiver, in `mode` ("top18" / "handover"; then: a top-18 trade's next step,
-    "store" / "handover:<shop>", kept on the swap so it's done right after even if a mesos reading is missing then):
-    ours, or None (not now)."""
-    got = _post("/api/money/swap", {"account": account(), "giver": giver, "mode": mode, "reason": reason,
-                                    **({"then": then} if then else {})})
-    _last["state"] = None
-    sw = got.get("swap")
-    if sw is None:
-        if time.time() - _last.get("said_cooldown", 0) > 600:
-            _last["said_cooldown"] = time.time()
-            log(f"  {reason}, but " + (f"refused: {got['refused']}" if got.get("refused") else
-                                       f"no swap for {(got.get('cooldown_s') or 0) / 60:.0f} min more (an hour between swaps)"))
-        return None
-    log(f"  {reason}: swap {sw['id']} ({mode})")
-    _alert(f"{reason}: swap {sw['id']} ({mode})", kind="shop_policy")
-    return sw if account() in (sw["receiver"], sw["giver"]) else None
-
-
 OPEN_AT_MESOS = 50_000    # three accounts, no shop (owner, 2026-10-17, OWNER_DECISIONS 31): all scrape until a running
                           #   account is at or under this, or had to send a buy order for a deal it couldn't pay for
-                          #   (AFFORD_S); it opens the shop (after the top 18 from the others). No item count to open
-                          #   (owner: "not when you have 18 to list to sell"; was OPEN_MIN_ITEMS 18, decision 30)
+                          #   (AFFORD_S); it opens the shop (after the top 18 from the others), whatever its item count
 AFFORD_S = 15 * 60        # a buy order sent for a deal we couldn't pay for counts as the trigger this long
-PRESHOP_AT_MESOS = 100_000   # three runners, no shop (owner, 2026-10-18, OWNER_DECISIONS 43): the poorest running account at
-                             #   or under this is the pre-shop: it takes the top 18 from the others at once (giving back
-                             #   the rest), scrapes and buys on, and opens its store at the first free spot it sees on
-                             #   entering a room (space_check); at OPEN_AT_MESOS or an unpayable deal (after the buy
-                             #   orders) it searches for a spot as before, with no second swap
-CLOSE_AT_ITEMS = 12       # a shop closes (back to scraping) when the items for sale across the accounts are this few
+PRESHOP_AT_MESOS = 100_000   # three runners, no shop: the poorest at or under this is the pre-shop (OWNER_DECISIONS 43,
+                             #   _policy_preshop)
+CLOSE_AT_ITEMS = 12       # one of two shops closes (back to scraping) at this few items for sale across the accounts
 
 
 def _orders_waiting(accounts):
     """The fresh buy orders (orders.max_age_s) not done yet that the accounts could go for: open, or claimed and on the
-    way. Before a no-shop account starts its top-18 chain or opens (owner, 2026-10-18: "if there is a buy order, the
-    scraping accounts always go for buy order first"; swap 66 started a minute after Brahma's order 528 for Thrifty).
-    None if the server can't be asked (then not decided: waited)."""
+    way. They go first, before a no-shop account starts its top-18 chain or opens (owner, OWNER_DECISIONS 42). None if the
+    server can't be asked (the caller waits then too)."""
     import orders
     import sync_client
     from urllib.parse import quote
@@ -738,11 +668,12 @@ def _orders_waiting(accounts):
 
 
 def _short_lately():
-    """True if this account sent a buy order for a deal it couldn't pay for in the last AFFORD_S (buyer.for_shop)."""
+    """True if this account sent a buy order for a deal it couldn't pay for in the last AFFORD_S. (Nothing sets
+    _last["couldnt_afford_at"] any more: buyer.for_shop, which did, is gone.)"""
     return time.time() - _last.get("couldnt_afford_at", 0) <= AFFORD_S
 
 
-def _open_trigger(st, m):
+def _open_trigger(m):
     """(True, why) if this account should be the shop when there's none (OWNER_DECISIONS 31): its mesos at or under
     OPEN_AT_MESOS, or a buy order sent lately for a deal it couldn't pay for."""
     me = account()
@@ -756,7 +687,7 @@ def _open_trigger(st, m):
 def items_for_sale(st, own=None):
     """The items for sale across the active accounts (OWNER_DECISIONS 30): each one's latest stock record on the server
     (own: our rows instead), counted as the store lists them: a scroll kind once (its stacks merged), an NX item once
-    (one of each per store); held NX (trade_items.HOLD_IDS) and items the feed doesn't price don't count. None if it
+    (one of each per store); held items (trade_items.HOLD_IDS) and items the feed doesn't price don't count. None if it
     can't be read."""
     import sync_client
     import trade_items
@@ -781,7 +712,7 @@ def items_for_sale(st, own=None):
     return len(ids)
 
 
-def _shop_rows(hwnd, st):
+def _shop_rows(hwnd):
     """Our rows as the shop holds them now: the store's unsold rows (read now, by store_all_rows) and the inventory part
     of our latest stock record (what isn't in the store). None if the store's list can't be read."""
     import store
@@ -791,12 +722,13 @@ def _shop_rows(hwnd, st):
         if a is None:
             return None
         store.record_store_rows(rows, "store look", lambda *_: None)   # (the sales tracker: read anyway, recorded)
-        feed = {int(r["item_id"]): r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]
+        cfg = sync_client.load_config()
+        feed = {int(r["item_id"]): r for r in sync_client.get(cfg, "/api/feed", timeout=60)["items"]
                 if r.get("item_id") is not None}
-        recs = sync_client.get(sync_client.load_config(), "/api/inventory", timeout=20).get("inventories") or []
+        recs = sync_client.get(cfg, "/api/inventory", timeout=20).get("inventories") or []
     except Exception:   # noqa: BLE001
         return None
-    mine = next((r.get("items") or [] for r in recs if r.get("machine") == sync_client.load_config().get("machine")), [])
+    mine = next((r.get("items") or [] for r in recs if r.get("machine") == cfg.get("machine")), [])
     listed = [{"where": "store", "item_id": store.item_id_of_row(r["item_name"], r["price"], feed),
                "units": r.get("quantity") or 1} for r in rows if not r.get("sold")]
     _last["store_rows"] = listed   # (the last unsold rows seen: a store gone without our close counts them)
@@ -821,12 +753,12 @@ def preshop_me():
 
 
 def _policy_preshop(st, m, live, log):
-    """Three runners, no shop, nobody at OPEN_AT_MESOS nor short (OWNER_DECISIONS 43, owner 2026-10-18: "if you have 100k
-    or less in 3 runner situation, you pre-emptively swap the top 18 for rest with the 2 other runners and then any shop
-    space you see while you enter a new room, you go for the shop spot instead of scraping"): the poorest running account
-    at or under PRESHOP_AT_MESOS becomes the pre-shop, after the buy orders: the top-18 start chain from the others,
-    nothing opened by it ("pre"); nobody else running: the pre-shop with what it holds. Its chain failed: tried again
-    once the hour between swaps is up. Returns our side of a swap made, or None."""
+    """Three runners, no shop, nobody at OPEN_AT_MESOS nor short (owner, 2026-10-18, OWNER_DECISIONS 43): the poorest
+    running account at or under PRESHOP_AT_MESOS becomes the pre-shop, after the buy orders: the top-18 start chain from
+    the others, nothing opened by it ("pre"); nobody else running: the pre-shop with what it holds. It scrapes and buys on,
+    and opens its store at the first free spot it sees on entering a room (space_check); once it's at OPEN_AT_MESOS or
+    short, _policy_three has it search for a spot, with no second swap. Its chain failed: tried again once the hour between
+    swaps is up. Returns our side of a swap made, or None."""
     me, pre = account(), preshop(st)
     last = st.get("last_swap") or {}
     retry = (pre == me and (last.get("info") or {}).get("pre") and last.get("receiver") == me
@@ -839,7 +771,7 @@ def _policy_preshop(st, m, live, log):
             return None
     givers = [a for a in live if a != me]
     waiting = _orders_waiting(givers or [me])
-    if waiting != 0:   # (buy orders first, as every swap: OWNER_DECISIONS 42)
+    if waiting != 0:   # (buy orders first: OWNER_DECISIONS 42)
         if time.time() - _last.get("said_orders", 0) > 300:
             _last["said_orders"] = time.time()
             log(f"  pre-shop: {me} would take the top 18, but " + ("the buy orders can't be checked" if waiting is None
@@ -876,13 +808,13 @@ def space_check(hwnd, db, room, look, log=print):
     import room_mover
     import runpy
     import store
-    free, _, _ = store.look_for_space(hwnd, room, db, log, look=look)
+    free, _, _ = store.look_for_space(hwnd, room, log, look=look)
     if not free:
         return None
     me = account()
     log(f"  pre-shop: a free store spot in room {room}: going for it instead of scraping")
     store.ROOM_ONLY = (room, look)
-    store.MIN_LISTINGS = None   # (any number of listings: the three-account shop, as open_store)
+    store.MIN_LISTINGS = None   # (any number of listings)
     opened = False
     try:
         opened = bool(runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__")
@@ -919,12 +851,28 @@ def _richer(st, cur, m):
     return max(cur, key=lambda a: (m.get(a) if m.get(a) is not None else -1, ACCOUNTS.index(a)))
 
 
+def _ask_chain(body, log):
+    """Ask the server for the three-runner chain (central_server.money_chain) with us as its "r1". Returns our side of the
+    swap made, or None."""
+    reason = body["reason"]
+    got = _post("/api/money/chain", body)
+    _last["state"] = None
+    sw = got.get("swap")
+    if not sw:
+        if time.time() - _last.get("said_chain", 0) > 600:
+            _last["said_chain"] = time.time()
+            log(f"  {reason}, but no chain now: {got.get('refused') or got}")
+        return None
+    log(f"  {reason}: chain from swap {sw['id']}")
+    _alert(f"{reason}: chain from swap {sw['id']}", kind="shop_policy")
+    return sw if body["r1"] in (sw["receiver"], sw["giver"]) else None
+
+
 def _policy_two_shops(st, cur, runners, m, log):
-    """Two shops and a runner (OWNER_DECISIONS 44, owner 2026-10-18: "richer shop closes, swaps top 18 with only runner,
-    and only runner takes the shop location of poorer shop"): the runner at most SWAP_MESOS_MAX and at most
-    SWAP_SHOP_SHARE of the richer shop's mesos asks for the chain (money_chain with r2_shop: give18 richer shop ->
-    runner, its store closed first; then take, the poorer shop's spot to the runner): one shop after, max shops back
-    at 1. Both shops must be running (each does its step). Returns our side of a swap made, or None."""
+    """Two shops and a runner (OWNER_DECISIONS 44): the runner at most SWAP_MESOS_MAX and at most SWAP_SHOP_SHARE of the
+    richer shop's mesos asks for the chain (money_chain with r2_shop: give18 richer shop -> runner, its store closed
+    first; then take, the poorer shop's spot to the runner): one shop after, max shops back at 1. Both shops must be
+    running (each does its step). Returns our side of a swap made, or None."""
     me = account()
     if not all(running(st, a) for a in cur):
         return None
@@ -936,35 +884,20 @@ def _policy_two_shops(st, cur, runners, m, log):
         return None
     reason = (f"two shops: {me} has {m[me]:,} mesos (at most {SWAP_MESOS_MAX:,} and half of {richer}'s {m[richer]:,}): "
               f"{richer} (the richer shop) closes and gives {me} the top 18, then {me} takes {poorer}'s spot: one shop")
-    got = _post("/api/money/chain", {"r1": me, "r2": richer, "shop": poorer, "r2_shop": True, "reason": reason})
-    _last["state"] = None
-    sw = got.get("swap")
-    if not sw:
-        if time.time() - _last.get("said_chain", 0) > 600:
-            _last["said_chain"] = time.time()
-            log(f"  {reason}, but no chain now: {got.get('refused') or got}")
-        return None
-    log(f"  {reason}: chain from swap {sw['id']}")
-    _alert(f"{reason}: chain from swap {sw['id']}", kind="shop_policy")
-    return sw if me in (sw["receiver"], sw["giver"]) else None
+    return _ask_chain({"r1": me, "r2": richer, "shop": poorer, "r2_shop": True, "reason": reason}, log)
 
 
 def _policy_three(st, log):
-    """The runner's move with three money accounts (owner, 2026-10-17, OWNER_DECISIONS 28: "An account is a shop at all
-    times ... 2 runner 1 shop"), between rooms:
-    - no shop: the poorest running account first takes its top 18 from the other running accounts (central_server.
-      money_start: one give18 per giver; owner 2026-10-17: "get the 18 top item swap first from all other 2 accounts
-      before starting shop"), then opens; no other account running, or that chain failed: it opens with what it holds
-      (ShopTime);
+    """The runner's move with three money accounts (OWNER_DECISIONS 28, 31), between rooms:
+    - no shop: the poorest running account at or under OPEN_AT_MESOS (or short on a deal) first takes its top 18 from the
+      other running accounts (central_server.money_start: one give18 per giver), then opens; no other account running,
+      or that chain failed: it opens with what it holds (ShopTime). None at that trigger: _policy_preshop;
     - one shop: when a runner has at most SWAP_SHOP_SHARE of the shop's mesos and at most SWAP_MESOS_MAX, the poorer
       such runner (R1) asks for the chain (central_server.money_chain, OWNER_DECISIONS 45: R1 takes the top 18 of the
       two runners' stock, R2 takes the shop's spot and holds it, R1 takes the top 18 of its and the old shop's stock, R1
       takes R2's spot); only R1 asks. One runner active (the third account stopped or scrape-only): the take alone;
-    - two shops (the owner's word, OWNER_DECISIONS 44): when the runner has at most SWAP_MESOS_MAX and at most
-      SWAP_SHOP_SHARE of the richer shop's mesos, the chain: the richer shop closes its store and gives the runner the
-      top 18 of their two stocks (give18, "r2_shop"), then the runner takes the poorer shop's spot (take): one shop
-      after; both shops must be running. (With max shops back at 1, the richer shop also closes at its hour mark:
-      _hour_decision.)
+    - two shops (the owner's word, OWNER_DECISIONS 44): _policy_two_shops. (With max shops back at 1, the richer shop
+      also closes at its hour mark: _hour_decision.)
     Returns our side of a swap made, or None."""
     if st.get("swap"):
         return None
@@ -973,9 +906,8 @@ def _policy_three(st, log):
         return None
     runners = [a for a in active(st) if a not in cur]   # (us and the running ones: a stopped account sits out)
     if not cur:
-        # (OWNER_DECISIONS 31, owner 2026-10-17: "if all 3 are scraping then we have 1 set up shop when it hits <= 50k
-        # mesos or sent a buy order as it couldn't afford an item. not when you have 18 to list to sell": the accounts at
-        # or under OPEN_AT_MESOS, and we if we sent such an order lately; the poorest of them opens)
+        # (OWNER_DECISIONS 31: the accounts at or under OPEN_AT_MESOS, and we if we sent a buy order for a deal we
+        # couldn't pay for lately; the poorest of them opens, unless it had too few to list lately)
         live = [a for a in runners if a == me or running(st, a)]
         can = [a for a in live if not _too_few(st, a) and (m[a] <= OPEN_AT_MESOS or (a == me and _short_lately()))]
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
@@ -988,11 +920,11 @@ def _policy_three(st, log):
                 log(f"  no shop: {me} would set up shop, but " + ("the buy orders can't be checked" if waiting is None
                     else f"{waiting} buy order(s) wait to be bought") + ": buy orders first, the swap after")
             return None
-        _, trig = _open_trigger(st, m)
+        _, trig = _open_trigger(m)
         n = items_for_sale(st)
         givers = [a for a in live if a != me]
-        if preshop(st) == me:   # (the pre-shop holds its top 18 already: no second swap, straight to the spot search;
-            givers = []          #  owner, 2026-10-18, OWNER_DECISIONS 43)
+        if preshop(st) == me:   # (it holds its top 18 already: no second swap, OWNER_DECISIONS 43)
+            givers = []
         last = st.get("last_swap") or {}
         failed = (_last.get("start_chain") is not None and (last.get("info") or {}).get("chain_id") == _last["start_chain"]
                   and last.get("status") == "failed")
@@ -1036,23 +968,13 @@ def _policy_three(st, log):
     reason = (f"{r1} has {m[r1]:,} mesos (at most {SWAP_MESOS_MAX:,} and half of {shop}'s {m[shop]:,}): {r1} becomes "
               f"the shop" + (f" (it takes the top 18 from {r2} and then from {shop} while {r2} holds the spot)" if r2
                              else " (no other runner: the handover alone)"))
-    got = _post("/api/money/chain", {"r1": r1, "r2": r2, "shop": shop, "reason": reason})
-    _last["state"] = None
-    sw = got.get("swap")
-    if not sw:
-        if time.time() - _last.get("said_chain", 0) > 600:
-            _last["said_chain"] = time.time()
-            log(f"  {reason}, but no chain now: {got.get('refused') or got}")
-        return None
-    log(f"  {reason}: chain from swap {sw['id']}")
-    _alert(f"{reason}: chain from swap {sw['id']}", kind="shop_policy")
-    return sw if me in (sw["receiver"], sw["giver"]) else None
+    return _ask_chain({"r1": r1, "r2": r2, "shop": shop, "reason": reason}, log)
 
 
 def ask_for_order(order, cost, mesos, log=print):
-    """A buy order we can't afford (room_mover._serve_orders): (the swap with it: the shop buys it if still fresh, None)
-    or (None, why not: within the hour after the last switch; the partner can't afford it either (its last mesos);
-    the partner not running)."""
+    """A buy order we can't afford: (the swap with it: the shop buys it if still fresh, None) or (None, why not: the
+    partner's store in its first hour; within the hour after the last switch; the partner can't afford it either (its
+    last mesos) or isn't running). Nothing calls this now: room_mover.pass_on hands the order over without a swap."""
     if NO_SWAPS:
         return None, "no swaps in orders-only mode"
     st = state(max_age_s=0)
@@ -1073,20 +995,19 @@ class ShopTime(Exception):
 
 
 BOTH_LOW = "[both low]"        # in the shop's why: both accounts were low, the store opens with any number of listings
-BOTH_LOW_FIRST_S = 60 * 60     #   for its first hour (owner, 2026-10-13: "listed even with less than 12 items as shop for
-                               #   atleast 1 hour")
+BOTH_LOW_FIRST_S = 60 * 60     #   for its first hour (owner, 2026-10-13; off: BOTH_LOW_FIRST_ON)
 
 
 def designate_lower(mesos, why, both_low, log=print):
-    """Neither account can buy (both buyers, no shop): the one with fewer mesos is made the shop (owner, 2026-10-13: "if
-    both fails, one with less meso is now designated as shop"; "you pick the one with less meso, that one is shop. gets
-    all the items"); it then takes all the other's stock (run_turn) and opens its store. Our mesos: mesos; the
-    partner's: its heartbeat (unknown: us). Raises ShopTime if it's us; returns the account made the shop, or None (a
-    shop is set already, a swap is open, or within the hour after the last switch: the stock couldn't move)."""
+    """Neither account can buy (both buyers, no shop): the one with fewer mesos is made the shop (owner, 2026-10-13); it
+    then gets what it lacks for 18 listings (run_turn) and opens its store. Our mesos: mesos; the partner's: its
+    heartbeat (unknown: us). Raises ShopTime if it's us; returns the account made the shop, or None (a shop is set
+    already, a swap is open, target_shops wants none, or within the hour after the last switch: the stock couldn't
+    move). Switched off: its call is commented out in room_mover.pass_on."""
     st = state(max_age_s=0)
     if shops(st) or st.get("swap"):
         return None
-    if target_shops(st)[0] == 0:   # (owner, 2026-10-15: 600k or more together, no shop)
+    if target_shops(st)[0] == 0:
         log(f"  {why}: no shop made ({target_shops(st)[1]})")
         return None
     if st.get("cooldown_s"):
@@ -1110,18 +1031,16 @@ def designate_lower(mesos, why, both_low, log=print):
     return shop
 
 
-BOTH_LOW_FIRST_ON = False   # (owner, 2026-10-15 rule cleanup: off)
+BOTH_LOW_FIRST_ON = False   # (off: owner, 2026-10-15)
 
 
 def _both_low_first_hour(st):
     """True if we were made the shop because both accounts were low, under BOTH_LOW_FIRST_S ago: any number of
-    listings. TURNED OFF (owner, 2026-10-15 rule cleanup): always False, the store needs MIN_LISTINGS like any other;
-    BOTH_LOW_FIRST_ON True turns it back on."""
+    listings. Always False while BOTH_LOW_FIRST_ON is off: the store needs MIN_LISTINGS like any other."""
     if not BOTH_LOW_FIRST_ON:
         return False
     if account() not in shops(st) or BOTH_LOW not in (st.get("shop_why") or ""):
         return False
-    from datetime import datetime
     try:
         at = datetime.fromisoformat(str(st["shop_at"]).replace("Z", "+00:00"))
         now = datetime.fromisoformat(str(st["now"]).replace("Z", "+00:00"))
@@ -1137,7 +1056,7 @@ def meet(hwnd, log=print):
     import channel
     import login
     import room_mover
-    if not login.ensure_in_game(hwnd, log):   # (disconnected: back in first; the review, 2026-10-12)
+    if not login.ensure_in_game(hwnd, log):   # (disconnected: back in first)
         log("  not in the game (and couldn't log back in)")
         return False
     if not room_mover.back_to_entrance(hwnd, log):
@@ -1159,15 +1078,15 @@ def meet(hwnd, log=print):
     if not room_mover.set_minimap(hwnd, "compact"):
         return False
     quiet = lambda m: None if "couldn't get the dot onto" in m else log(m)   # (near enough is checked below)
-    # (both spots are on the ground floor: the upper floor's right end is at the same minimap x as AMWF's ledge spot,
-    # and from up there the double-click on the partner misses; swap 20, 2026-10-14: AMWF stood up there "at the spot")
+    # (every spot is on the ground floor: the upper floor's right end is at the same minimap x as AMWF's ledge spot,
+    # and from up there the double-click on the partner misses: swap 20, 2026-10-14)
     pos = room_mover.find_dot(hwnd)
-    if pos is not None and pos[1] != room_mover.GROUND_Y:   # (any of the upper floors, since 2026-11)
+    if pos is not None and pos[1] != room_mover.GROUND_Y:
         log("  on the Entrance's upper floor: down to the ground floor first")
         if not room_mover.change_floor(hwnd, room_mover.GROUND_Y, log):
             log(f"  couldn't get down to the ground floor; screenshot: {_shot(hwnd, 'meet_floor')}")
             return False
-    room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)   # (it wants the exact half pixel: near enough will do)
+    room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)   # (it wants to be within half a pixel: near enough will do)
     if account() == "AMWF":
         where = _ledge(hwnd)
         if where == "below":
@@ -1192,10 +1111,10 @@ def meet(hwnd, log=print):
 
 def _ledge(hwnd, looks=5):
     """Where AMWF stands by its name tag: "ledge" (seen at the ledge's height, ~557 on the screen there), "below" (seen
-    lower: the ground under the ledge, ~587), or None (not seen in `looks` looks ~0.4 s apart). (Desk2's live test,
-    swap 4, 2026-10-12 22:10: another player stood in front of AMWF on the ledge and hid its tag; that was taken for
-    "below", and the climb walked AMWF off the ledge and back twice before the swap failed. The minimap can't tell:
-    the dot reads the same height on the ledge and on the ground under it.)"""
+    lower: the ground under the ledge, ~587), or None (not seen in `looks` looks ~0.4 s apart: another player in front
+    hides it. That must not count as "below": in swap 4, 2026-10-12, it did, and the climb walked AMWF off the ledge
+    until the swap failed). The minimap can't tell: the dot reads the same height on the ledge and on the ground under
+    it."""
     import trade
     for k in range(looks):
         if k:
@@ -1249,10 +1168,8 @@ def read_stock(hwnd, log=print):
     """Our stock in the inventory's Use, Deco and Cash tabs (the permit left out): ([{tab, slot, name, item_id, units}],
     [unknown slots])."""
     import store
-    inv = {}
-    for tab in ("use", "deco", "cash"):
-        inv[tab] = store.read_tab(hwnd, tab)   # (it opens the inventory, picks the tab and scrolls it to the top)
-    return _stock_from_tabs(inv)
+    # (from the game server's data, else read_tab opens the inventory and reads the tab's first page)
+    return _stock_from_tabs({tab: store.read_tab(hwnd, tab) for tab in ("use", "deco", "cash")})
 
 
 def _stock_from_tabs(inv, tag=None):
@@ -1270,15 +1187,14 @@ def _stock_from_tabs(inv, tag=None):
             else:
                 items.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "units": s["count"]})
         if len(got) >= store.COLS * store.ROWS - (tab == "cash"):   # (the permit fills one Cash slot)
-            # (only the shown page is read: what's below it would be left behind, unseen; the review, 2026-10-12)
+            # (read on the screen, only the shown page is seen: what's below it would be left behind)
             unknown.append(f"{tab}: its first page is full ({len(got)} slots): items further down aren't read")
     _last["stock_read"] = (time.time(), [dict(it) for it in items], list(unknown), tag)
     return items, unknown
 
 
 STOCK_REUSE_S = 120   # a chain's next step starting this soon after the read that ended our previous step of the same
-                      # chain (nothing traded, bought or listed since) takes that read, not another (owner, 2026-10-18:
-                      # "they both checked their entire inventory twice ... it seems like that is redundant")
+                      # chain (nothing traded, bought or listed since) takes that read, not another (owner, 2026-10-18)
 
 
 def _stock_now(hwnd, log, chain=None):
@@ -1317,9 +1233,8 @@ def _costs():
 
 
 def _held_costs(items):
-    """{item_id: cost per unit} of the stock we hold (read_stock's items): each item's own newest buys, as many units as
-    we hold (store_policy.lot_costs; owner, 2026-10-14), so a swap passes what those units cost, not the all-time
-    average."""
+    """{item_id: cost per unit} of the stock we hold (read_stock's items): what the units we hold cost
+    (store_policy.lot_costs; owner, 2026-10-14), not the all-time average."""
     held = {}
     for it in items:
         if it.get("item_id") is not None:
@@ -1333,22 +1248,17 @@ def _held_costs(items):
 
 def _record(hwnd, reason, log, tag=None):
     import store
-    inv = {}
-    for tab in store.STOCK_TABS:
-        inv[tab] = store.read_tab(hwnd, tab)
+    inv = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
     store.close_inventory(hwnd)
     _stock_from_tabs(inv, tag)   # (kept: a chain's next step starts from it, _stock_now)
     return store.record_inventory(inv, reason, log=log)
 
 
 # ---------- the swap plan (owner, 2026-10-14) ----------
-# "when we initiate a swap. both desk1 and desk2 assess their entire stock and quantity. and scrolls are stackable. so
-# from there the server decides what are the 18 most liquidatble asset in total mesos that it wuold list based on fair*
-# total stock, then trade all those to the shop. and shop trade everything else it doesn't need to the scrape buyer."
-# Both sides post their whole stock at the meeting spot (info "stock"); the server adds info "plan" = {"receiver_gives",
-# "giver_gives", "listings", "made_at", "error"}; each round is ONE trade with both sides' items in the window at once
-# ("as long as in a trade both sides simultaneously put their stock in"): up to SLOTS_PER_ROUND of giver_gives from the
-# giver and of receiver_gives from the receiver. No plan (an older server, or "error"): the old way, all to the receiver.
+# Both sides post their whole stock where they are (info "stock"); the server adds info "plan" = {"receiver_gives",
+# "giver_gives", "listings", "trade" (anything to move), "made_at"} or {"error"}; each round is ONE trade with both sides'
+# items in the window at once: up to SLOTS_PER_ROUND of giver_gives from the giver and of receiver_gives from the
+# receiver. A plan with "error": the old way, all to the receiver (a swap with a "mode" fails instead).
 PLAN_WAIT_S = 90
 
 
@@ -1364,12 +1274,12 @@ def wait_plan(sw, log=print, timeout=PLAN_WAIT_S):
     try:
         cur = wait_partner(sw, lambda s: (s.get("info") or {}).get("plan"), timeout, "the swap plan", log)
     except Late:   # (the plan comes as soon as both stocks are in: none means the partner never posted its stock;
-        #            failed now, before either store is closed; owner, 2026-10-16: was the old way, then 15 min more)
+        #            failed now, before either store is closed; owner, 2026-10-16)
         other = sw["giver"] if account() == sw["receiver"] else sw["receiver"]
         fail(sw, f"{other} posted no stock in {timeout / 60:.0f} min (no swap plan): no store closed", log)
     plan = cur["info"]["plan"]
-    if plan.get("error") and (cur.get("info") or {}).get("mode"):   # (top18 / handover: the old way would move all of
-        fail(sw, f"no swap plan ({plan['error']}): nothing moved", log)   # a shop's stock; review, 2026-10-16)
+    if plan.get("error") and (cur.get("info") or {}).get("mode"):   # (the old way would move all of a shop's stock)
+        fail(sw, f"no swap plan ({plan['error']}): nothing moved", log)
     if plan.get("error"):
         log(f"  no swap plan ({plan['error']}): the old way (all the stock to the receiver)")
         return None
@@ -1377,23 +1287,17 @@ def wait_plan(sw, log=print, timeout=PLAN_WAIT_S):
 
 
 def rounds_of(gives, takes):
-    """[(round k, our batch, their batch)]: both lists cut in SLOTS_PER_ROUND, as many rounds as the longer one needs."""
+    """[(round k, giver's, receiver's)]: both lists cut in SLOTS_PER_ROUND, as many rounds as the longer one needs."""
     n = max(-(-len(gives) // SLOTS_PER_ROUND), -(-len(takes) // SLOTS_PER_ROUND))
     return [(k + 1, gives[k * SLOTS_PER_ROUND:(k + 1) * SLOTS_PER_ROUND], takes[k * SLOTS_PER_ROUND:(k + 1) * SLOTS_PER_ROUND])
             for k in range(n)]
 
 
 # ---------- as few swaps as possible (owner, 2026-10-16) ----------
-# "When there are no stores, the accounts each check their inventory when a swap is triggered, aggregate all stock in
-# both accounts. now if the store account has atleast 18 of the top 36 items, then they go and sell it directly ...
-# When there is 1 store. Exact same logic, except the store account checks the inventory left while store is open ...
-# Then if there is no need for a trade, you should coordinate if you have a spot ... then the non shop account will go
-# to that location where your shop is, wait right under you, when you close shop, they open asap and then list their 18
-# within top 36 items. if you need to make a trade then do so." Both sides post their stock where they are (_post_stock:
-# a shop's store rows too); the server's plan says whether anything moves (central_server.fill_plan; two stores:
-# the tiers as before). No trade: no meeting (_give_nothing / _take_over), the new shop under the old store when that's
-# on any floor but the top ("everything except the top 3rd floor"; not after a trade, owner). A trade: the meeting as
-# before, each side's plan rows found in its inventory by item id (_ours_by_plan).
+# Both sides post their stock where they are (_post_stock: a shop's store rows too); the server's plan says whether
+# anything moves (central_server._add_plan). No trade: no meeting (_give_nothing / _take_over); the new shop waits right
+# under the old store and opens there the moment it closes (_handover; not after a trade, owner). A trade: the
+# meeting, each side's plan rows found in its inventory by item id (_ours_by_plan).
 HANDOVER_WAIT_S = 10 * 60   # the shop keeps its store open this long for the new shop to come under it
 _after_refresh = [False]    # (a refresh swap with no trade: the store stays; the hour starts again with the relist check)
 
@@ -1410,15 +1314,15 @@ def _my_spot():
 
 
 def _handover(spot):
-    """True if the new shop takes the old one's spot: every floor, the top one too (owner, 2026-10-16: "2B", "always the
-    exact previous spot"; was: any floor but the top, store.TOP_FLOORS)."""
+    """True if the new shop takes the old one's spot: whenever it's known, on every floor (owner, 2026-10-16: "always the
+    exact previous spot")."""
     return bool(spot) and spot.get("dot") is not None
 
 
 def _post_stock(hwnd, sw, log):
     """Our stock posted at once, wherever we are: the inventory's tabs (read_stock), and our open store's listed rows
     (where "store": its list scrolled and read as any store's; each row's item by its name and price), with our store's
-    spot when one is open (a handover). Returns our inventory's items."""
+    spot when one is open (a handover). Returns our inventory's items and unknown slots (read_stock's)."""
     import buyer
     import store
     import store_watch
@@ -1473,7 +1377,7 @@ def _buy_swap_order(hwnd, sw, log):
         import room_mover
         log(f"  the order {other} couldn't afford: {order['item_name']} at {order['price']:,} "
             f"(seen {orders.age_s(order):.0f} s ago): buying it")
-        sr.FAST = True   # (as every buy order trip: room_mover.serve_orders)
+        sr.FAST = True   # (only on this buy order trip: shop_reader.FAST)
         retry_s = orders.channel_retry_s
         orders.channel_retry_s = lambda: 120.0   # (the receiver waits at the spot: no half hour on one channel)
         try:
@@ -1499,7 +1403,7 @@ def _close_ours(hwnd, sw, log):
 
 
 def _give_nothing(hwnd, sw, plan, log):
-    """No trade (the new shop holds its 18 of the top 36): our store, if one is open, closed: once the new shop stands
+    """No trade (the plan moves nothing): our store, if one is open, closed: once the new shop stands
     under it for a handover (it opens there at once), else now (no spot known: the new shop finds its own). A
     both-shops swap keeps our store."""
     import store_watch
@@ -1520,8 +1424,8 @@ def _give_nothing(hwnd, sw, plan, log):
                 log(f"  {e}: closing it anyway")
         import store
         posted = []
-        if came:   # (a handover: "given" posted the moment our booth is gone, not after close_store's pause and picture;
-            #   owner, 2026-10-17: the new shop's gap is when the spot can be lost)
+        if came:   # (a handover: "given" posted the moment our booth is gone, not after close_store's pause and picture:
+            #   the spot can be lost in the gap)
             store.ON_GONE[0] = lambda: (step(sw, "given 0 all", info={"given": [], "receiver_came": came}),
                                         posted.append(1))
         try:
@@ -1532,15 +1436,14 @@ def _give_nothing(hwnd, sw, plan, log):
         if posted:
             _buy_swap_order(hwnd, sw, log)
             return []
-    # (receiver_came False: the server doesn't make the receiver a shop if the swap then fails; review, 2026-10-16)
-    step(sw, "given 0 all", info={"given": [], **({"receiver_came": came} if came is not None else {})})   # (at once: the new shop opens on it; any order bought after)
+    # (receiver_came False: the server doesn't make the receiver a shop if the swap then fails. Posted before any order is
+    # bought: the new shop opens on it)
+    step(sw, "given 0 all", info={"given": [], **({"receiver_came": came} if came is not None else {})})
     _buy_swap_order(hwnd, sw, log)
     return []
 
 
-HANDOVER_POLL_S = 0.1   # a handover's waits (the old store closed, the new one opened at once): polled this often (0.3
-                        # until 2026-10-17: the gap is when the spot can be lost)
-                        # (owner, 2026-10-16: the gap between the two stores "takes too long")
+HANDOVER_POLL_S = 0.1   # a handover's waits are polled this often: the spot can be lost in the gap between the stores
 
 
 def _wait_given(sw, given, log, timeout=5 * 60, poll=1.0):
@@ -1554,12 +1457,11 @@ def _wait_given(sw, given, log, timeout=5 * 60, poll=1.0):
         return False
 
 
-def _open_here(hwnd, log, tries=3, room=None, ready=None, given_at=None):
+def _open_here(log, tries=3, room=None, ready=None, given_at=None):
     """Our store opened where we stand (tests/store_open_live.py with store_here_only.txt: the permit here, then the
     listings): the old shop's character may stand here a moment more, so a few tries a few seconds apart. True if
-    opened; False if the game wouldn't take the spot or too few to list (the usual opening follows). A handover passes
-    the room (known: not read again) and `ready` (store.ready_permit's inventory left open on the permit: only the
-    double-click left)."""
+    opened; False if the game wouldn't take the spot or too few to list. A handover passes the room (known: not
+    read again) and `ready` (store.ready_permit's inventory left open on the permit: only the double-click left)."""
     import runpy
     import store
     store.HANDOVER = {"room": room, "ready": ready, "given_at": given_at} if room is not None else None
@@ -1569,9 +1471,8 @@ def _open_here(hwnd, log, tries=3, room=None, ready=None, given_at=None):
         open(os.path.join(sr.ROOT, "store_here_only.txt"), "w").close()
         store.MIN_LISTINGS = MIN_LISTINGS
         try:
-            if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
-                return True
-            return False
+            return bool(runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__")
+                        .get("opened"))
         except SystemExit as e:
             log(f"  store here: {e}")
             if not str(e).startswith("STOPPED: no store window"):
@@ -1583,10 +1484,9 @@ def _open_here(hwnd, log, tries=3, room=None, ready=None, given_at=None):
 
 
 def _take_over(hwnd, sw, plan, log):
-    """No trade: we hold our 18 of the top 36 ("they go and sell it directly"). The shop already (an hourly refresh):
-    our store stays, the usual relist check next. The other's store open, on a known spot: a handover (we go
-    under it; it closes; ours opens there at once). Else our store opened the usual way (a spot searched). The swap
-    closed (done) either way: we're the shop."""
+    """No trade: the plan moves nothing. The shop already (an hourly refresh): our store stays, the usual relist
+    check next. The other's store open, on a known spot: a handover (we go under it; it closes; ours opens there at
+    once). Else no store is opened here (handle goes on). The swap closed (done) either way."""
     import channel as chan
     import store
     import store_watch
@@ -1605,35 +1505,35 @@ def _take_over(hwnd, sw, plan, log):
         log(f"  handover: to {other}'s store (channel {spot['channel']} room {spot['room']}, minimap x {spot['dot'][0]})")
         ok, _ = store.go_to_spot(hwnd, spot, chan.STATE.get("channel"), log)
         if ok:
-            # (exactly under the old store, to the pixel, while it still stands: the minimap's x is 16 px a pixel;
-            # owner, 2026-10-17: swap 65 stood 11 px right of Thrifty's spot and the game refused it twice)
+            # (exactly under the old store while it still stands: the minimap's x is 16 px a pixel, and 11 px beside the
+            # spot the game refused it, swap 65, 2026-10-17)
             try:
                 lined, dx = store.align_under_store(hwnd, log)
                 log(f"  lined up under its store: {'exact' if lined else 'NOT exact'} (sign dx {dx} px)")
             except Exception as e:   # noqa: BLE001  (the usual way on)
                 log(f"  (lining up failed: {type(e).__name__}: {e})")
             try:   # (our stock read now, while the old store still stands: tests/store_open_live.py takes it from
-                #   logs/store_preread.json, so after it closes only the permit, the listings and OPEN are left; owner,
-                #   2026-10-16: the handover ~40 s faster, "no inventory re-scan")
+                #   logs/store_preread.json, so after it closes only the permit, the listings and OPEN are left: ~40 s
+                #   faster)
                 pre = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
                 with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:
                     json.dump({"at": time.time(), "inventory": pre}, fh)
-            except Exception as e:   # noqa: BLE001  (not read: the opening reads it, as before)
+            except Exception as e:   # noqa: BLE001  (not read: the opening reads it)
                 log(f"  (stock not read before the handover: {type(e).__name__}: {e})")
             ready = None   # (the permit found now and the inventory left open on it: once the old store closes, only the
-            try:           #  double-click; owner, 2026-10-16: "two checks of the inventory and inventory permit before
-                ready = store.ready_permit(hwnd)   # clicking it")
-            except Exception as e:   # noqa: BLE001  (not found now: the opening finds it, as before)
+            try:           #  double-click is left)
+                ready = store.ready_permit(hwnd)
+            except Exception as e:   # noqa: BLE001  (not found now: the opening finds it)
                 log(f"  (the permit not readied: {type(e).__name__}: {e})")
             if ready is None:
                 store.close_inventory(hwnd)
             step(sw, "under the store")
             if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60, poll=HANDOVER_POLL_S):
-                opened = _open_here(hwnd, log, room=spot.get("room"), ready=ready, given_at=time.time())
+                opened = _open_here(log, room=spot.get("room"), ready=ready, given_at=time.time())
             elif ready is not None:
                 store.close_inventory(hwnd)
             if opened:   # (the old shop's spot is ours now: kept as our store's spot, so our heartbeat note says its floor
-                try:     #  (spot_rank) and a later handover from us knows it; 2026-10-16 swap 54: AMWF's note had none)
+                try:     #  (spot_rank) and a later handover from us knows it)
                     with open(store.LAST_SPOT, "w", encoding="utf-8") as fh:
                         json.dump({**{k: spot.get(k) for k in ("channel", "room", "sign_y", "dot")}, "at": time.time()}, fh)
                 except (OSError, TypeError) as e:
@@ -1676,8 +1576,9 @@ def _guarded(fn, hwnd, sw, log):
 
 
 def give(hwnd, sw, log=print):
-    """We hold the stock (or we're the other buyer): close the store, buy the order if fresh, meet, trade every stock
-    item to the receiver. Returns what was given (we're the buyer then). Raises SwapFailed."""
+    """We hold the stock (or we're the other buyer): close the store, buy the order if fresh, meet, trade the
+    plan's items (no plan: every stock item to the receiver). Returns what was given (we're the buyer then). Raises
+    SwapFailed."""
     _not_second_store()
     beat("swap", None, f"swap {sw['id']}: giving", force=True)
     sr.FORCE_FRONT[0] += 1   # (the game to the front at once during the swap, even with the owner at the PC)
@@ -1685,18 +1586,14 @@ def give(hwnd, sw, log=print):
         given = _guarded(lambda: _give(hwnd, sw, log), hwnd, sw, log)
     finally:
         sr.FORCE_FRONT[0] -= 1
-    # (our mesos stay as they were: an item trade moves none. A shop's are its store window's, kept by _store_cash
-    # (it once kept a reading from before its store, and a stale low value asked for a swap straight back: the review,
-    # 2026-10-12); a buyer's its own readings (swap 53, 2026-10-16: AMWF's forgotten after its top-18 give, and
-    # Thrifty's store waited on them))
+    # (our known mesos stay: an item trade moves none, and without them the other accounts' decisions wait (swap 53,
+    # 2026-10-16). A shop's are its store window's, kept by _store_cash)
     return given
 
 
 def _again(hwnd, posted, moved, log):
     """Our stock at the meeting spot: read again only if it moved since it was posted (posted: _post_stock's (items,
-    unknown); moved: a store closed or an order bought on the way). Otherwise the same read (owner, 2026-10-18: "they
-    both checked their entire inventory twice. one after they got the swap command ... and another right before the
-    swap"; walking to the spot moves no item)."""
+    unknown); moved: a store closed or an order bought on the way), else the same read (owner, 2026-10-18)."""
     if moved:
         return read_stock(hwnd, log)
     log("  the stock as posted (nothing moved since): not read again")
@@ -1808,7 +1705,7 @@ def _give_round(hwnd, sw, k, batch, log, take=()):
                 step(sw, f"placed {k}.{a}", info={"placed": batch})
             if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
                 # (the box missed, or the partner gave up: did the items go anyway? only then did they leave our slots)
-                if not _batch_gone(hwnd, batch, log):
+                if not _batch_gone(hwnd, batch):
                     raise trade.TradeError("no \"Trade successful\"")
                 log("    \"Trade successful\" not seen, but the batch has left our inventory: given")
             log("  round %d: gave %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch) or "nothing")
@@ -1823,7 +1720,7 @@ def _give_round(hwnd, sw, k, batch, log, take=()):
             a += 1
 
 
-def _batch_gone(hwnd, batch, log):
+def _batch_gone(hwnd, batch):
     """True if every slot of the batch is empty in our inventory now (the trade went through), False if every one still
     holds its item (it didn't). Some gone, some not: raises (the swap fails; the alert says to check by hand)."""
     import store
@@ -1846,8 +1743,9 @@ def _batch_gone(hwnd, batch, log):
 # ---------- the receiver ----------
 
 def receive(hwnd, sw, log=print):
-    """We'll be the shop: meet the giver, take every stock item it has (rounds of up to 9; each round's items into our
-    buy log as soon as they're here), check what arrived, record it. Returns the items received. Raises SwapFailed."""
+    """Meet the giver, trade the plan's items (no plan: take every stock item it has; rounds of up to 9 a side, each
+    round's items into our buy log as soon as they're here), check what arrived, record it. Returns the items received.
+    Raises SwapFailed."""
     _not_second_store()
     beat("swap", None, f"swap {sw['id']}: receiving", force=True)
     sr.FORCE_FRONT[0] += 1   # (the game to the front at once during the swap, even with the owner at the PC)
@@ -1890,10 +1788,7 @@ def _receive(hwnd, sw, log):
     manifest, tabs = g.get("manifest") or [], g.get("tabs") or {}
     log(f"  the plan: {other} gives us {len(manifest)} items, we give it {len(mine)}")
     short = {t: n for t, n in tabs.items() if n > free.get(t, 0)} if not mine else {}
-    if short:
-        # (owner, 2026-10-14: "you should not be cancelling a swap because slots free ... just log as a concern ... there
-        # are overlapping scrolls so run the swap regardless": swap 19 failed here with use 8 free for 9, two of them
-        # scrolls we already held, which stack)
+    if short:   # (a concern, never a reason to cancel: scrolls we hold already stack; owner, 2026-10-14, after swap 19)
         held = {r["item_id"] for r in before}
         new_slots = {}
         for m in manifest:
@@ -1907,7 +1802,7 @@ def _receive(hwnd, sw, log):
     received, gave, k = [], [], 0
     for k, batch, ours in rounds_of(manifest, mine):
         _receive_round(hwnd, sw, k, batch, log, mine=ours)
-        _ledger(sw, batch)   # (now: a later round failing leaves these on record; the review, 2026-10-12)
+        _ledger(sw, batch)   # (now: a later round failing leaves these on record)
         received += batch
         gave += ours
         step(sw, f"received {k}", info={"received": len(received), "gave": gave})
@@ -1948,9 +1843,8 @@ def _receive_round(hwnd, sw, k, batch, log, mine=()):
                         raise SwapFailed(f"{other} failed the swap: {last.get('result')}")
                     cur = last
                 if done_round(_other_step(cur), k):
-                    return   # (the giver says the round went through after all: its batch left it; desk2's review R1)
-            win = trade.request_trade(hwnd, other, me, ON_SCREEN.get(other), 30.0, log)   # (no point for Brahma yet:
-            #   its name tag only)
+                    return   # (the giver says the round went through after all: its batch left it)
+            win = trade.request_trade(hwnd, other, me, ON_SCREEN.get(other), 30.0, log)   # (Brahma: by its name tag only)
             step(sw, f"window {k}.{a}")
             if mine:   # (our items in the same window: the plan)
                 inv = store.ensure_open(hwnd)
@@ -1981,8 +1875,8 @@ def _receive_round(hwnd, sw, k, batch, log, mine=()):
             time.sleep(SETTLE_S)
             trade.press_trade(hwnd, other, me, log)
             if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
-                # (the box missed, or the giver gave up: its verdict, from whether the batch left its inventory)
-                # (longer than the giver's own wait for the box, which started before ours: it has decided by then)
+                # (the box missed, or the giver gave up: its verdict, from whether the batch left its inventory; waited
+                # for longer than the giver's own wait for the box, which started before ours)
                 cur = wait_partner(sw, lambda s: done_round(s.get("giver_step"), k) or retried(s.get("giver_step"), k, a),
                                    WAIT_SUCCESS_S + 60, f"given {k}", log)
                 if not done_round(cur.get("giver_step"), k):
@@ -2026,8 +1920,8 @@ def _check_arrival(sw, before, rec, received, log, gave=()):
 
 
 def _ledger(sw, items, frm=None):
-    """The received items as "bought" lines in our buy log (via "swap", at their cost): the store lists them
-    (store.plan: what the buyer bought) and stock_held counts them. frm: who gave them (default the swap's giver)."""
+    """The received items as "bought" lines in our buy log (via "swap", at their cost): store.plan takes their
+    cost from it and stock_held counts them. frm: who gave them (default the swap's giver)."""
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     here = _costs()   # (what we paid for the same items, if we ever bought them)
     try:
@@ -2038,7 +1932,7 @@ def _ledger(sw, items, frm=None):
     with open(LEDGER, "a", encoding="utf-8") as f:
         for it in items:
             # the giver's cost; unknown (it came by hand, not bought by a bot): ours for that item, else 60% of its
-            # fair (store.py's fallback); never 0, which would pull the item's average cost down (desk2's review)
+            # fair: a 0 would pull the item's average cost down
             cost = (it.get("cost_each") or here.get(it["item_id"])
                     or 0.6 * ((feed.get(it["item_id"]) or {}).get("fair") or 0))
             f.write(json.dumps({"at": now, "outcome": "bought", "via": "swap", "swap_id": sw["id"], "from": frm or sw["giver"],
@@ -2046,8 +1940,7 @@ def _ledger(sw, items, frm=None):
                                 "price_each": round(cost, 2), "cost": round(cost * it["units"])}) + "\n")
     try:
         import store
-        store._traded_names.clear()   # (a name two items share is told by what we bought: these count from now;
-                                      # White Jeans read as unknown right after swap 10's rounds, 2026-10-13)
+        store._traded_names.clear()   # (a name two items share is told by what we bought: these count from now)
     except Exception:   # noqa: BLE001
         pass
 
@@ -2055,18 +1948,12 @@ def _ledger(sw, items, frm=None):
 # ---------- the shop ----------
 
 STORE_LOOK_S = 15 * 60   # how often the shop looks at its store (still open? its rows) and, in the same look, reads the
-                         #   mesos in its store window (owner, 2026-10-17: "i want mesos read and store look to be every
-                         #   15min. and dont have two jobs do it all together in one": each look brings the game to the
-                         #   front; were every 10 min and every 5 min, apart)
-CASH_LOOK_S = STORE_LOOK_S   # (the mesos read: part of the store look; until 2026-10-17 its own, every 300 s; owner, 2026-10-16:
-                         #   "lets do 5 mins instead of 2.5 mins": each read brings the game to the front; 2026-10-14:
-                         #   "meso update on each account right now its 30 seconds, lets do every 2.5minutes"; first
-                         #   "your meso tracker is stale": Thrifty had 226,349, the server said 159,421; read every 10
-                         #   min and never below the last reading, so a buy order's spending never showed)
-RELIST_EVERY_S = 60 * 60  # owner, 2026-10-13: "at the 1h mark check, if you have more than 4 items sold out (greyed)
-RELIST_SOLD = 4           #   then you should relist" (closed and opened again on the same spot, the stock listed anew)
-MIN_LISTINGS = 12         # owner, 2026-10-13: "if you can only list in total 12 items or less, then you should go back to
-                          #   scrape and buy" (store.MIN_LISTINGS while the runner opens its store)
+                         #   mesos in its store window: each look brings the game to the front (owner, 2026-10-17)
+CASH_LOOK_S = STORE_LOOK_S   # (the mesos read: part of the store look)
+RELIST_EVERY_S = 60 * 60  # at each hour mark: more than RELIST_SOLD rows sold out (greyed) -> closed and opened again in
+RELIST_SOLD = 4           #   another room, the stock listed anew (owner, 2026-10-13; OWNER_DECISIONS 299)
+MIN_LISTINGS = 12         # this many listings or fewer: no store, back to scraping and buying (owner, 2026-10-13;
+                          #   store.MIN_LISTINGS while the runner opens its store)
 
 
 class TooFew(Exception):
@@ -2082,12 +1969,11 @@ def stop(why, log=print):
 
 def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
     """Our store, opened the usual way (tests/store_open_live.py; a store already open counts). No spot found is never
-    the end (owner, 2026-10-13: "you never turn a runner off ... you keep looking for shop location"): the first search
-    in the usual order, then search after search again in the same order (store.LATER_* = the first search's: channels 10-20, 1-9; rooms 7-11) until the
-    store is up, the heartbeat going between them; returns early, store or not, when a swap names us (we give the
-    stock: shop_loop sees it). Any other failure (nothing to list, a listing that doesn't check, an error) twice:
-    Raises Stop (those need the owner). min_listings None: any number of listings (both accounts low: the first hour).
-    listable: the listings just counted (the caller did: not counted again)."""
+    the end (owner, 2026-10-13): search after search (store.roomy_places' rooms, then channels 10-20, 1-9, rooms 7-11)
+    until the store is up, the heartbeat going between them; returns early, store or not, when a swap names us (we give the
+    stock: shop_loop sees it). Raises TooFew; any other failure (nothing to list, a listing that doesn't check, an
+    error) twice: Stop (those need the owner). min_listings None: any number of listings. listable: the listings just
+    counted (the caller did: not counted again)."""
     import login
     import runpy
     import store
@@ -2118,9 +2004,7 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
         else:
             store.SEARCH_LATER = later
             store.MIN_LISTINGS = min_listings
-            sr.FAST = False   # (the opening glides, at hover speed: owner, 2026-10-17: "the shop open speed is jumpy without
-            #   any smooth mouse movements. that can lead to incorrect hovers ... you need to have shop open logic speed of
-            #   hovering"; was FAST, owner 2026-10-16 "TOO FUCKING SLOW")
+            sr.FAST = False   # (the opening glides, at hover speed: a jumping mouse can hover wrong; owner, 2026-10-17)
             try:
                 if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                     return
@@ -2154,29 +2038,26 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
 
 
 def shop_loop(hwnd, log=print):
-    """We hold the stock: the store opened (filled and opened if it's only set up or not there), our heartbeat every
-    few seconds with the store's mesos, the store looked at every STORE_LOOK_S; returns the swap that makes us the
-    giver, or None when the store could list too few (TooFew: the shop given up, back to scraping and buying). Every
-    RELIST_EVERY_S (the hour mark): the shop policy decides (_hour_decision): closed (no shop wanted, or two shops
-    to one and we have the more mesos), a swap (the partner has fewer mesos: it's the shop next), or another hour
-    (then more than RELIST_SOLD rows sold out -> relisted). Made the shop because both accounts were low: any number of listings for the
-    first hour (_both_low_first_hour). A buy order for us (the buyer couldn't pay for a deal: buyer.for_shop) that our
-    mesos cover: the store closed, the shop given up, None (the order is ours to buy, as a buyer). Raises Stop."""
+    """We hold the stock: the store opened (filled and opened if it's only set up or not there; three accounts: only in a
+    fresh opening, else the shop given up), our heartbeat every few seconds with the store's mesos, the store looked at
+    every STORE_LOOK_S; returns the swap that names us, or None when the shop was given up (no store open, too few to
+    list, or the policy closed it): back to scraping and buying. Every RELIST_EVERY_S (the hour mark) the shop policy
+    decides (_hour_decision): the store closed, a swap (the partner is the shop next), or another hour (then
+    _relist_check). Buy orders that are ours meanwhile: _serve_as_shop. Raises Stop."""
     import store_watch
-    least = lambda: (None if three() or (BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)))   # (three:
-                     else MIN_LISTINGS)   # the store opens with any number of listings, never given up; owner 2026-10-17)
+    least = lambda: (None if three() or (BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)))
+                     else MIN_LISTINGS)   # (three accounts: any number of listings; owner, 2026-10-17)
     listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
     if three() and store_watch.own_store_state() != "opened" and time.time() - _last.get("opening", 0) > 10 * 60:
         # (a shop with no store open that isn't a fresh opening, e.g. after the game closed, is no shop: the no-shop rule
-        #  decides again, and a new shop always gets the top 18 from the other accounts first; owner, 2026-10-17: "if you
-        #  get trigger with low mesos to open shop then you get traded all the items up to top 18 from other 2 accounts")
+        #  decides again, so a new shop gets the top 18 from the other accounts first; OWNER_DECISIONS 31)
         why = "no store open: the shop given up, the no-shop rule decides (the top 18 from the others first)"
         give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}")
         return None
     _last["opening"] = 0
-    _last["relisted"] = False   # (a new shop turn: one relist allowed again, three accounts: _relist_check)
+    _last["relisted"] = False   # (a new shop turn: _relist_check)
     try:
-        if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
+        if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale)
             open_store(hwnd, log, least())
             listed_at = time.time()
         else:
@@ -2197,9 +2078,9 @@ def shop_loop(hwnd, log=print):
             store.record_store_rows(_rows, "opened", log)
     except Exception as e:   # noqa: BLE001  (never in the store's way)
         log(f"  (store rows not read at the opening: {type(e).__name__}: {e})")
-    cash, looked, cash_at = None, 0.0, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them)
+    cash, looked, cash_at = None, 0.0, 0.0
     try:   # (our mesos are the store window's from now on: a buyer reading from before it is stale; read before the
-        import buyer   # first beat, so the server never gets a None for us: review, 2026-10-16)
+        import buyer   # first beat, so the server never gets a None for us)
         buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
         cash, cash_at = _store_cash(hwnd, None, log), time.time()
     except Exception:   # noqa: BLE001
@@ -2227,7 +2108,7 @@ def shop_loop(hwnd, log=print):
         if time.time() - looked > STORE_LOOK_S or time.time() - listed_at >= RELIST_EVERY_S:   # (the hour mark on time)
             looked = time.time()
             import chat_box
-            chat_box.keep_minimized(hwnd, log)   # (owner, 2026-10-13: the chat box always minimized)
+            chat_box.keep_minimized(hwnd, log)
             a = sr.find_anchor(sr.grab(hwnd))
             if time.time() - cash_at > CASH_LOOK_S - 60:   # (the mesos in the same look: one trip to the game)
                 cash_at = time.time()
@@ -2236,21 +2117,18 @@ def shop_loop(hwnd, log=print):
                 except Exception:   # noqa: BLE001
                     pass
             standing = store_watch.still_own_store(hwnd, a) if three() else True
-            if three() and standing and len(shops(st)) <= 1:
-                pass   # (the only shop keeps its spot whatever the items for sale, owner 2026-10-17, OWNER_DECISIONS 37:
-                #   "remove the 12-or-fewer close ... when there is only 1 spot"; its rows aren't read for the count: no
-                #   scrolling through the store)
-            elif three():   # (OWNER_DECISIONS 30: "if there is already a shop then you close it if theres 12 items or less")
+            # (the only shop keeps its spot whatever its items for sale, OWNER_DECISIONS 37; one of two closes at
+            #  CLOSE_AT_ITEMS or fewer, 30; a store gone: the shop given up, so a new shop gets the top 18 from the others
+            #  first, 31)
+            if three() and (not standing or len(shops(st)) > 1):
                 if standing:
-                    own = _shop_rows(hwnd, st)   # (the store's unsold rows read now, our inventory's from the record)
+                    own = _shop_rows(hwnd)   # (the store's unsold rows read now, our inventory's from the record)
                 else:   # (sold out and closed by the game, or a disconnect: the unsold rows seen last are back in hand)
                     own = [r for r in _own_record_rows() if r.get("where") != "store"] + (_last.get("store_rows") or [])
                 n = items_for_sale(st, own=own)
-                # (a store standing closes at CLOSE_AT_ITEMS or fewer; one gone: the shop given up, the no-shop rule
-                #  decides, so a new shop gets the top 18 from the others first, OWNER_DECISIONS 31)
-                if (n is not None and n <= CLOSE_AT_ITEMS) or not standing:
-                    why = (f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape"
-                           if n is not None and n <= CLOSE_AT_ITEMS
+                few = n is not None and n <= CLOSE_AT_ITEMS
+                if few or not standing:
+                    why = (f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape" if few
                            else "our store is gone: the shop given up, the no-shop rule decides (the top 18 from the "
                                 "others first)")
                     give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}", mesos=cash)
@@ -2270,12 +2148,12 @@ def shop_loop(hwnd, log=print):
                     st = beat("shop", cash, _store_note(), force=True)   # (the decision on fresh mesos)
                 except Exception:   # noqa: BLE001
                     pass
-                if my_swap(st):   # (a swap naming us came in meanwhile: that first, not a close under it; review)
+                if my_swap(st):   # (a swap naming us came in meanwhile: that first, not a close under it)
                     listed_at = time.time() - RELIST_EVERY_S + 5 * 60
                     continue
                 act, why = _hour_decision(st)
                 undecided = act is None and ((_mesos_active(st) if three() else target_shops(st)[0]) is None)   # (an
-                #   account's mesos not known: again in 5 min, not an hour later; review, 2026-10-16)
+                #   account's mesos not known: again in 5 min, not an hour later)
                 log(f"  hourly check: {why}")
                 if act == "close":
                     give_up_shop(hwnd, f"hourly check: {why}", log, kind="shop_policy",
@@ -2292,29 +2170,27 @@ def shop_loop(hwnd, log=print):
                     listed_at = time.time() - RELIST_EVERY_S + 5 * 60
                     looked = 0.0
                     continue
-                if act == "refresh":   # (we stay the shop: we take the top 18 of both stocks again, then relist)
+                if act == "refresh":   # (we stay the shop: our 18 filled up from the partner's stock if short)
                     got = _post("/api/money/swap", {"account": account(), "giver": partner(),
                                                     "reason": f"hourly check: {why}"})
                     _last["state"] = None
                     if got.get("swap"):
                         log(f"  refresh swap {got['swap']['id']} asked for: {account()} takes the 18 most valuable "
                             "again, then relists")
-                        continue   # (the next beat sees it: our store closed, we receive, the store opened anew)
+                        continue   # (the next beat sees it: we receive; only a trade closes our store first)
                     log(f"  no refresh swap now ({(got.get('cooldown_s') or 0) / 60:.0f} min to the hour after the last "
                         "switch): the usual relist check instead")
                 import client_refresh
                 if three():   # (OWNER_DECISIONS 28: no restart while the shop: once a runner and no swap open)
                     pass
                 elif client_refresh.due() and _refresh_handover(log):
-                    # (owner, 2026-10-16: "if an account is to be logged off for the 12 hours, then they must have a
-                    # shop swap first if they are in a shop to retain the shop position": a buyer takes our spot first;
-                    # we restart later, as a buyer, between rooms. Looked at again in REFRESH_SWAP_WAIT_S)
+                    # (a buyer takes our spot first, we restart later, as a buyer: looked at again in
+                    # REFRESH_SWAP_WAIT_S. Never so now: _refresh_handover is False with two accounts)
                     listed_at = time.time() - RELIST_EVERY_S + REFRESH_SWAP_WAIT_S
                     continue
                 if client_refresh.due() and not three():
-                    # (every 12 h of the game client, owner 2026-10-15: "at its next hourly check": the store closed,
-                    # the client restarted; GameRestarted -> the next turn opens the store again, as the shop; with
-                    # three accounts only when no buyer took our spot first: _refresh_handover)
+                    # (every 12 h of the game client, at the next hourly check (owner, 2026-10-15): the store closed, the
+                    # client restarted; GameRestarted -> the next turn opens the store again, as the shop)
                     import store
                     if store_watch.own_store_open() and not store.close_store(hwnd):
                         log("  the game client is due its 12-hour restart, but the store didn't close: next hour")
@@ -2351,49 +2227,41 @@ def _store_cash(hwnd, last, log, a=None):
 
 
 def _relist_check(hwnd, log, least):
-    """The hour mark's relist check: more than RELIST_SOLD rows sold out -> closed and opened again on the same spot.
-    False if the store then had too few to list (the shop given up).
-    Three accounts (owner, 2026-10-17: "we don't end up in a situation where we try to relist but say have less than 12
-    items or some other logic that kicks you out of the shop ... make sure we don't lose shop spots"): a relist closes
-    the store, and a store that doesn't open again loses the spot (new stock comes in swaps, which list it anyway). So
-    at most once per shop turn (_last["relisted"]: a swap or a restart starts a new turn), with any number of listings:
-    never given up for too few (least None)."""
+    """The hour mark's relist check: more than RELIST_SOLD rows sold out -> closed and opened again in another
+    room (store.last_room). False if the store then had too few to list (the shop given up).
+    Three accounts: at most once per shop turn (_last["relisted"]: a swap or a restart starts a new turn), with any number
+    of listings: a relist loses the spot, and new stock comes in swaps, which list it anyway (owner, 2026-10-17)."""
     sold = sold_out_rows(hwnd, log)
-    if three() and sold is not None and sold > RELIST_SOLD:
-        if _last.get("relisted"):
-            log(f"  hourly check: {sold} rows sold out, but this shop turn has relisted once already: kept as it is "
-                "(the spot kept)")
-            return True
+    if sold is None:
+        return True
+    if sold <= RELIST_SOLD:
+        log(f"  hourly check: {sold} rows sold out ({RELIST_SOLD} or fewer): kept as it is")
+        return True
+    if not three():
+        log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")
+    elif _last.get("relisted"):
+        log(f"  hourly check: {sold} rows sold out, but this shop turn has relisted once already: kept as it is "
+            "(the spot kept)")
+        return True
+    else:
         _last["relisted"] = True
         log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting, once this shop turn (closed and opened again "
             "here, any number of listings)")
-        _mark_reprice()
-        try:
-            open_store(hwnd, log, None)
-        except TooFew as e:   # (least None: shouldn't happen; the store given up only if it really can't open)
-            give_up_shop(hwnd, str(e), log)
-            return False
-        return True
-    if sold is not None and sold > RELIST_SOLD:
-        log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")
-        _mark_reprice()
-        try:
-            open_store(hwnd, log, least())
-        except TooFew as e:
-            give_up_shop(hwnd, str(e), log)
-            return False
-    elif sold is not None:
-        log(f"  hourly check: {sold} rows sold out ({RELIST_SOLD} or fewer): kept as it is")
+    _mark_reprice()
+    try:
+        open_store(hwnd, log, least())
+    except TooFew as e:
+        give_up_shop(hwnd, str(e), log)
+        return False
     return True
 
 
 def _hour_decision(st):
-    """The shop at its hour mark (SHOP_HOLD_S after its store opened; owner, 2026-10-15: "shop only open for 1 hour.
-    after that 1 hour, another account is chosen for shop"): ("close", why) -> back to scraping and buying;
-    ("swap", why) -> the partner (fewer mesos) is the shop next: a swap, we give; (None, why) -> we stay the shop for
-    another hour (fewer mesos ourselves, two shops still wanted, or not decidable now)."""
-    if three():   # (OWNER_DECISIONS 28; owner, 2026-10-17: "there should only be shop closing if it is a swap nothing
-        #   else": the hour mark never closes a store, whatever the shops and mesos)
+    """The shop at its hour mark (SHOP_HOLD_S after its store opened; owner, 2026-10-15: the shop is chosen again every
+    hour): ("close", why) -> back to scraping and buying; ("swap", why) -> the partner (fewer mesos) is the shop next: a
+    swap, we give; ("refresh", why) -> we stay the shop, our 18 filled up from the partner's stock if short;
+    (None, why) -> we stay as we are for another hour (or it can't be decided now)."""
+    if three():   # (a store closes only in a swap: OWNER_DECISIONS 28)
         cur = shops(st)
         if len(cur) >= 2 and max_shops(st) < 2:   # (OWNER_DECISIONS 44: two shops with max shops 1: the richer closes)
             m = _mesos_active(st) or {}
@@ -2405,7 +2273,7 @@ def _hour_decision(st):
             return None, "two shops, max shops 1: the richer shop closes at its hour, not us"
         return None, (f"one shop at all times: a store closes only in a swap ({len(cur)} open"
                       + (", max shops 2" if max_shops(st) >= 2 else "") + ")")
-    n, why = target_shops(st)   # (the two-account rules, as before)
+    n, why = target_shops(st)   # (the two-account rules)
     if n is None:
         return None, why
     if n == 0:
@@ -2419,7 +2287,7 @@ def _hour_decision(st):
         return None, f"{why}: {partner()} has the more mesos, it goes back to buying"
     if _fewer(m) == partner() and partner_running(st):
         return "swap", f"{why}: {partner()} has fewer mesos ({m[partner()]:,} vs {m[account()]:,}): it's the shop next"
-    if partner_running(st):   # (owner, 2026-10-15: stay, but the top 18 of both stocks again and relisted: a refresh swap)
+    if partner_running(st):   # (owner, 2026-10-15)
         return "refresh", (f"{why}: we still have fewer mesos ({m[account()]:,} vs {m[partner()]:,}): the shop another "
                            f"hour, with the top 18 again (a refresh swap) and relisted")
     return None, f"{why}: we still have fewer mesos ({m[account()]:,} vs {m[partner()]:,}): the shop another hour"
@@ -2429,12 +2297,12 @@ REFRESH_SWAP_WAIT_S = 30 * 60   # a shop due its 12-hour restart waits this long
 
 
 def _refresh_handover(log):
-    """A shop due its 12-hour client restart (owner, 2026-10-16: "they must have a shop swap first if they are in a shop
-    to retain the shop position"): a buyer takes our store spot before we close. Two buyers running: the poorer one
-    gets the top 18 of the buyers' stock from the other first (mode top18, then the handover with us); one: the
-    handover straight away. Asked without the hour between swaps (it's the owner's rule; else the spot is lost).
-    True while that's on its way (asked now, or asked under REFRESH_SWAP_WAIT_S ago); False: no buyer, three accounts
-    off, or nothing came of it in time (then the store closes and the client restarts as before)."""
+    """A shop due its 12-hour client restart (owner, 2026-10-16: a shop swap first, to keep the shop position): a buyer
+    takes our store spot before we close. Two buyers running: the poorer one gets the top 18 of the buyers' stock from the
+    other first (mode top18, then the handover with us); one: the handover straight away. Asked without the hour between
+    swaps (else the spot is lost). True while that's on its way (asked now, or under REFRESH_SWAP_WAIT_S ago); False: only
+    two accounts, no buyer, or nothing came of it in time (then the store closes and the client restarts). Of no use now:
+    with three accounts a shop isn't restarted any more (OWNER_DECISIONS 28), and shop_loop doesn't ask."""
     if not three():
         return False
     asked = _last.get("refresh_swap_at", 0)
@@ -2472,8 +2340,8 @@ def _refresh_handover(log):
 
 
 def _store_note():
-    """The shop's heartbeat note: "store open: channel C room R [floor F]" (the other accounts read where our store
-    stands; the floor, from the spot it opened on, ranks it for a handover: spot_rank)."""
+    """The shop's heartbeat note: "store open: channel C room R [floor F]" (the floor from the spot it opened on). The
+    server's activity record reads it (central_server.beat_activity), as do other_stores and spot_rank."""
     import store
     loc = store.store_location()
     if not loc:
@@ -2494,15 +2362,14 @@ def _store_note():
     return f"store open: channel {loc[0]} room {loc[1]}" + (f" floor {floor}" if floor else "")
 
 
-SPOT_TIERS = {"rock": 1, "bottom": 2, "middle": 2, "ground": 2, "second": 2}   # anything else (the top floors, not
-# known): 3. Owner, 2026-10-16 (a room 8 picture): "right next to the portal the 2 spots there. Those are highest
-# priority. Then within the first two levels is second priority. Then rest is all other spaces including 3rd level"
+SPOT_TIERS = {"rock": 1, "bottom": 2, "middle": 2, "ground": 2, "second": 2}   # best first: the 2 spots next to the room's
+# portal, then the first two levels; anything else (the top floors, not known): 3 (owner, 2026-10-16)
 
 
 def spot_rank(st, a):
-    """How valuable account a's store spot is, for picking the shop a buyer takes over (owner, 2026-10-16: "if you
-    have two shops within same shop spot circle, then you prioritize a smaller room more ... and if it is same circle
-    and room, then you pick the lower channel"): (tier, room, channel), lower = more valuable; its heartbeat note."""
+    """How valuable account a's store spot is, from its heartbeat note: (tier, room, channel), lower = more valuable
+    (owner, 2026-10-16: within a tier the smaller room, then the lower channel). For picking the shop a buyer takes over;
+    nothing asks it now."""
     import re
     note = ((st.get("accounts") or {}).get(a) or {}).get("note") or ""
     m = re.search(r"channel (\d+) room (\d+)(?: floor (\w+))?", note)
@@ -2512,7 +2379,7 @@ def spot_rank(st, a):
 
 
 def partner_store(st):
-    """(channel, room) of the partner's store while it's a shop (its heartbeat note), or None."""
+    """(channel, room) of the partner's store while it's a shop (its heartbeat note), or None. Nothing asks it now."""
     got = other_stores(st)
     return got[0] if got else None
 
@@ -2530,22 +2397,17 @@ def other_stores(st):
     return out
 
 
-REOPEN_MIN = 18   # owner, 2026-10-14: the shop that closed for a buy order opens again "as long as there is 18 items
-                  #   for sale"; fewer: back to scraping and buying
+REOPEN_MIN = 18   # the shop that closed for a buy order opens again with this many listings or more (owner, 2026-10-14);
+                  #   fewer: back to scraping and buying
 
 
 def _serve_as_shop(hwnd, st, cash, log):
-    """A shop and buy orders (owner, 2026-10-15: "always a path for all accounts who can go get it in a prompt time ...
-    we will do everything to try to get it"): orders handed to us (for_account: the other account couldn't pay) or the
-    other account not running -> ours at once; two shops -> the one with more mesos; else (a lone shop: the scraper
-    first; two shops: the richer first) after BACKUP_AFTER_S unclaimed we go too. Only what our store's mesos cover:
-    the rest is handed back (pass_on). Was (2026-10-14, two shops only):
-    Both accounts shops, buy orders waiting: the one with more mesos closes its store, buys them and opens it again
-    (owner, 2026-10-14: "when both are in shop mode, both accounts can be called for buy order. And the one that closes
-    shop and gets the buy order is the one with more mesos. And so would close shop, buy the buy order, then open shop
-    again as long as there is 18 items for sale. So yes this does go against the earlier min 1 h logic. but i also
-    don't want to miss any buy orders."). True if it did (the store opened again, or the shop given up: fewer than
-    REOPEN_MIN listings)."""
+    """A shop and buy orders (owner, 2026-10-15: "always a path for all accounts who can go get it in a prompt time"): our
+    store closed, the orders bought, the store opened again. Which are ours: those handed to us (for_account); with two
+    accounts also, at once, all of them when no other account can go (its runner not up) or, of two shops, when we have the
+    fewer mesos; else those the other hasn't gone for in BACKUP_AFTER_S. Only what our store's mesos cover: the rest is
+    handed on (pass_on), and a store never closes for an order it can't pay. True if it did (the store open again);
+    TooFew: the shop given up (fewer than REOPEN_MIN listings)."""
     if time.time() - _orders_looked2[0] < ORDER_LOOK_S:
         return False
     _orders_looked2[0] = time.time()
@@ -2558,27 +2420,24 @@ def _serve_as_shop(hwnd, st, cash, log):
     from urllib.parse import quote
     cfg = sync_client.load_config()
     age = f"max_age_s={orders.max_age_s():.0f}"
-    try:   # (orders handed to us: the other account couldn't pay, or our own deal for us: buyer.for_shop / pass_on)
+    try:   # (orders handed to us: another account couldn't pay, pass_on)
         for_us = sync_client.get(cfg, f"/api/orders/pending?for={quote(account())}&{age}", timeout=10).get("orders") or []
     except Exception:   # noqa: BLE001
         return False
-    if three():   # (three accounts, two shops: only the orders handed to us (order_to: the richer shop when no runner
-        #   can go), no racing or backing up; OWNER_DECISIONS 44)
+    if three():   # (two shops: only the orders handed to us (order_to: when no runner can go), no racing or backing up;
+        #   OWNER_DECISIONS 44)
         if not for_us:
             return False
         two = False
         ours = True
-    elif two:   # (two shops: of those whose mesos cover it, the one with FEWER mesos goes first, the other backs it up
-        #   after BACKUP_AFTER_S; owner, 2026-10-15. What our store's mesos don't cover is handed on below, the store
-        #   left open: a shop never closes for an order it can't pay. Was: the one with more mesos)
+    elif two:   # (the one with FEWER mesos goes first, the other backs it up after BACKUP_AFTER_S; owner, 2026-10-15)
         we_fewer = (theirs is not None and cash is not None   # (the partner's mesos not read: not decided on a guess)
                     and (cash, ACCOUNTS.index(account())) < (theirs, ACCOUNTS.index(other)))
         ours = bool(for_us) or (cash is not None and (we_fewer or not running(st, other)))
-    else:     # (a lone shop, owner 2026-10-15: "always a path for all accounts who can go get it": the scraper first; ours
-        ours = bool(for_us) or not any(running(st, a) for a in others() if a not in shops(st))   # when handed to us
-        #   or no scraper is running)
-    # (not ours: two shops count the orders the partner claimed too (raced after BACKUP_AFTER_S); a lone shop only the
-    #   orders nobody has claimed: claimed, the scraper is on its way (76% within 15 s, the rest after 12 min or more))
+    else:     # (a lone shop: the scraper first; ours when handed to us or no scraper is running)
+        ours = bool(for_us) or not any(running(st, a) for a in others() if a not in shops(st))
+    # (not ours: two shops count the orders the partner claimed too (raced after BACKUP_AFTER_S); a lone shop only those
+    #   nobody has claimed: once claimed, the scraper is on its way)
     race = f"&race=1&machine={quote(str(cfg.get('machine') or ''))}" if two and not ours else ""
     try:
         n = int(sync_client.get(cfg, f"/api/orders/pending?{age}&account={quote(account())}{race}",
@@ -2588,8 +2447,7 @@ def _serve_as_shop(hwnd, st, cash, log):
     if not n or (two and not ours and _partner_moving(st, other)):
         _backup["since"] = None
         return False
-    if not ours:   # (owner, 2026-10-14: "if there is a buy order and the designated buy account doesnt move within 15
-        #   seconds, the other account automatically moves for it too"; a lone shop too since 2026-10-15)
+    if not ours:   # (owner, 2026-10-14: the account meant to buy it hasn't moved in time: we go for it too)
         if _backup["since"] is None:
             _backup["since"] = time.time()
         if time.time() - _backup["since"] < BACKUP_AFTER_S:
@@ -2600,8 +2458,8 @@ def _serve_as_shop(hwnd, st, cash, log):
     import buyer
     import room_mover
     import store
-    # Claimed before the store closes (desk1, 2026-10-15: never close the store for an order we can't pay): what our
-    # store's mesos don't cover goes back to the other account (or "neither can afford"), the rest we go and buy
+    # Claimed before the store closes: what our store's mesos don't cover goes back to the other account (or "neither can
+    # afford"), the rest we go and buy
     global NO_SWAPS
     saved = NO_SWAPS
     NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = True, True, two and not ours
@@ -2612,8 +2470,8 @@ def _serve_as_shop(hwnd, st, cash, log):
         NO_SWAPS = saved
     if not batch:
         return False
-    _go, cant, _rest = room_mover.split_affordable(batch, cash)   # (partial buys, 2026-10-15: whole bundles; the trip
-    batch = [o for o in batch if o not in cant]                   #   cuts and hands on the rest itself: _serve_orders)
+    _go, cant, _rest = room_mover.split_affordable(batch, cash)   # (partial buys: whole bundles; the trip cuts
+    batch = [o for o in batch if o not in cant]                   #   and hands on the rest itself: serve_orders)
     if cant:
         log(f"  {len(cant)} buy order(s) cost more than our store's {cash:,} mesos: handed on")
         buyer.set_mesos(cash, "confirmed")   # (pass_on's note gives our store's mesos)
@@ -2629,13 +2487,12 @@ def _serve_as_shop(hwnd, st, cash, log):
            else f"{other} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: we go for them too (the first "
                 "there gets them)")
     log(f"  {len(batch)} buy order(s) for us ({why}; {cash:,} mesos): closing our store to buy, then opening it again")
-    try:   # (the heartbeat note during the trip: the store closed, not "store open: channel C room R"; the background
-        beat("shop", cash, "store closed: buying a buy order", force=True)   # heartbeat repeats the latest; owner,
-    except Exception:   # noqa: BLE001                                     #   2026-10-14)
+    try:   # (the note during the trip, which the background heartbeat repeats: _partner_moving reads it)
+        beat("shop", cash, "store closed: buying a buy order", force=True)
+    except Exception:   # noqa: BLE001
         pass
-    # (the game in front first, and the store checked gone after: 2026-10-14 22:19 the Claude window covered the game,
-    # close_store saw no store window and said "closed", and Thrifty tried to walk with its store open: stuck on room
-    # 10's middle floor for its orders 389 and 390)
+    # (the game in front first, and the store checked gone after: with another window over the game close_store saw no
+    # store and said "closed", and the character tried to walk with its store open, Thrifty 2026-10-14)
     import store_watch
     sr.bring_to_front(hwnd)
     time.sleep(0.3)
@@ -2673,8 +2530,8 @@ def _serve_as_shop(hwnd, st, cash, log):
 
 
 _orders_looked2 = [0.0]
-BACKUP_AFTER_S = 15     # both shops: the one not meant to buy an order goes for it too when the other hasn't moved by then
-_backup = {"since": None}   # (when the backup shop first saw orders the other should take)
+BACKUP_AFTER_S = 15     # the shop not meant to buy an order goes for it too when the other account hasn't moved by then
+_backup = {"since": None}   # (when we first saw orders the other should take)
 RACE = [False]          # (the backup shop's trip: its claims race the other's, races_orders)
 
 
@@ -2696,7 +2553,7 @@ ORDER_LOOK_S = 5   # how often the shop asks the server for buy orders meant for
 
 
 def _mark_reprice():
-    """The next store opening closes our store and opens it again on the same spot (tests/store_open_live.py)."""
+    """The next store opening closes our store and opens one in another room (tests/store_open_live.py)."""
     open(os.path.join(sr.ROOT, "store_reprice.txt"), "w").close()
 
 
@@ -2725,16 +2582,16 @@ def _not_second_store():
 
 def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is closed, both accounts scrape and buy",
                  mesos=None):
-    """Too few to list (TooFew), or mesos enough at the hourly check: our store closed if one is up, the server's shop
-    set to none (both accounts scrape and buy, racing for orders; whoever becomes the shop next takes all the stock),
-    alerted. mesos: the store window's last reading (read_cash: two looks alike), the buyer's mesos from now on."""
+    """Too few to list (TooFew), or the shop policy closes it: our store closed if one is up, we're taken off the server's
+    shops (back to scraping and buying, holding the stock), alerted. mesos: the store window's last reading (read_cash: two
+    looks alike), the buyer's mesos from now on."""
     _not_second_store()
     import store
     try:
         import buyer
-        # (the buyer's own reading is from before we were the shop: 2026-10-15 04:39 Thrifty kept 158,736 for its real
-        # 644,339 and the next policy check made a swap on a total of 245,001 for ~730,000. The store's reading, else
-        # not known until read again, as give() does)
+        # (the buyer's own reading is from before we were the shop, and the next policy check would decide on it: on
+        # 2026-10-15 it made a swap on a total of 245,001 when the real one was ~730,000. The store's reading, else not
+        # known until read again)
         if mesos is not None:
             buyer.set_mesos(int(mesos), "confirmed")
         else:
@@ -2744,7 +2601,7 @@ def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is
     log(f"  {why}: no store; back to scraping and buying (holding the stock)")
     if kind == "store_too_few":
         _last["too_few_at"] = time.time()   # (_policy_buyer: no store of ours asked for again for TOO_FEW_WAIT_S)
-    try:   # (the sales tracker: the store's last state before it closes; owner, 2026-10-18)
+    try:   # (the sales tracker: the store's last state before it closes)
         import store_watch
         if store_watch.own_store_open():
             _rows, _a = store.store_all_rows(hwnd)
@@ -2755,7 +2612,7 @@ def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is
     if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
         stop(f"{why}, but our store didn't close", log)
     _post("/api/money/shop", {"account": account(), "op": "remove", "why": f"{account()}: {why}"})   # (only us: the
-    #   other may be a shop too, owner 2026-10-14)
+    #   other may be a shop too)
     _last["state"] = None
     _alert(f"{account()}: {why}: {alert}", kind=kind)
 
@@ -2766,14 +2623,14 @@ def _rounds_started(sw):
 
 
 def run_turn(hwnd, log=print):
-    """One turn of the two-account runner before a scraping pass: as the shop, the store until a swap, then give (we're
-    the buyer after). Returns when it's time to scrape. Raises SwapFailed (the swap failed: go on) or Stop."""
-    st = state(max_age_s=0)   # (was a "starting" beat with mesos None: it wiped our known mesos on the server, and every
-    sw = my_swap(st)          #   3-account decision waited; the role's own beat follows at once; review, 2026-10-16)
+    """One turn of the money accounts' runner before a scraping pass: an open swap done; as the shop, the store until a
+    swap, then that. Returns when it's time to scrape. Raises SwapFailed (the swap failed: go on) or Stop."""
+    st = state(max_age_s=0)   # (no beat here: our mesos may not be read yet, and a None would wipe what the server knows)
+    sw = my_swap(st)
     if sw and not gave_all(sw):
         if _rounds_started(sw):
             # (we restarted in the middle of its trades: our side's steps are gone with the run, and taking it up
-            # against the server's old steps could give or count a round twice; review M2: fail it, the hour starts)
+            # against the server's old steps could give or count a round twice: fail it, the hour starts)
             _cleanup(hwnd)
             fail(sw, f"{account()}'s runner restarted in the middle of the trades", log)
         handle(sw, hwnd, log)
@@ -2781,8 +2638,7 @@ def run_turn(hwnd, log=print):
     if sw is None and role(st) == "shop":
         import store_watch
         if not three() and store_watch.own_store_state() is None and partner_running(st) and partner() not in shops(st):
-            # (owner, 2026-10-13: "whenever any account is designated as shop. it gets all inventory then open shop.
-            # regardless if other account was shop or not": the other's stock first, then the store)
+            # (the other's stock first, then the store; owner, 2026-10-13)
             sw = request(f"{account()} is the shop: taking all the stock first", log=log)
             if sw:
                 handle(sw, hwnd, log)
@@ -2803,20 +2659,19 @@ def shop_turn(hwnd, log=print):
     if sw is None:
         log("=== the store is closed (too few to list, enough mesos, or an order to buy): scraping and buying")
         return
-    handle(sw, hwnd, log)   # (we take the stock, then our store again; or we give it: a both_shops swap, our store
-    #   reopens once the other's stands, apart from it; swap 31 skipped that wait when the shop gave)
+    handle(sw, hwnd, log)
 
 
 def handle(sw, hwnd, log=print):
-    """The runner caught SwapTime(sw): give or receive; after receiving, the shop until the next swap."""
+    """Our side of an open swap: give or receive, then what its mode says (after receiving, usually the shop until the
+    next swap)."""
     if sw["giver"] == account():
         give(hwnd, sw, log)
         if sw.get("both_shops"):   # (both accounts shops: ours with what the plan left us, once the server says so)
             end = time.time() + 5 * 60
             while time.time() < end and account() not in shops(state(max_age_s=0)):
                 time.sleep(3)
-            # (the 2nd store: no wait for the receiver's store any more; it searches the other way round, channels 9..1
-            # then 20..10, while the 1st searches 10..20, 1..9: owner 2026-10-15, store.SECOND_STORE)
+            # (it doesn't wait for the 1st store, and searches the other way round; owner, 2026-10-15)
             import store
             store.SECOND_STORE = True
             log("=== both accounts are shops: opening our store with what we hold (the 2nd store: channels 9 to 1, "
@@ -2826,22 +2681,23 @@ def handle(sw, hwnd, log=print):
         log("=== the stock is with the other account: scraping and buying")
     else:
         receive(hwnd, sw, log)
-        mode = (sw.get("info") or {}).get("mode")
+        info = sw.get("info") or {}
+        mode = info.get("mode")
         if mode == "top18":   # (three accounts: the top 18 in; the handover or our store next)
             log("=== the top 18 of the buyers' stock is ours: on buying until the handover or our store")
             return
-        if mode == "give18" and (sw.get("info") or {}).get("opens"):   # (the start chain's last step: our store now)
+        if mode == "give18" and info.get("opens"):   # (the start chain's last step: our store now)
             log("=== the top 18 of all three accounts is ours: opening our store")
             _last["opening"] = time.time()   # (a fresh opening: shop_loop opens the store)
             shop_turn(hwnd, log)
             return
-        if mode == "give18" and (sw.get("info") or {}).get("pre") and not (sw.get("info") or {}).get("chain"):
+        if mode == "give18" and info.get("pre") and not info.get("chain"):
             log("=== pre-shop: the top 18 of the runners' stock is ours: scraping and buying on; the first free store "
                 "spot seen on entering a room is ours (OWNER_DECISIONS 43)")
             return
         if mode == "give18":   # (the chain, OWNER_DECISIONS 28: its next step is open the moment ours is done: straight
-            #   on to it, no room in between; desk2's review, 2026-10-17)
-            log(f"=== chain step {(sw.get('info') or {}).get('chain_step')}: the top-18 items are ours; the next step now")
+            #   on to it, no room in between)
+            log(f"=== chain step {info.get('chain_step')}: the top-18 items are ours; the next step now")
             try:
                 nxt = my_swap(state(max_age_s=0))
             except ServerDown:
@@ -2852,7 +2708,7 @@ def handle(sw, hwnd, log=print):
         shop_turn(hwnd, log)
 
 
-if __name__ == "__main__":   # python money_swap.py status | set-shop <AMWF|Thrifty|none> | fail-swap "why" | max-shops <1|2>
+if __name__ == "__main__":   # python money_swap.py status | set-shop <account|none> | fail-swap "why" | max-shops <1|2>
     import sys
     if sys.argv[1:2] == ["max-shops"]:
         # (OWNER_DECISIONS 44: 2 only on the owner's word; back to 1 by itself when two shops become one)

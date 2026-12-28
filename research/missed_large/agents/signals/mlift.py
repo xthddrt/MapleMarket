@@ -1,7 +1,7 @@
 # The 8-day test (sessions.npz from msess.py: every shop session read since 12-05 13:33 CST). Per seller signal: the
 # rate of large-deal sessions and any-deal sessions per 1,000, the lift, n, and the two halves apart (before / from
 # 12-09 00:00 CST). Then a ranking fitted on one half and scored on the other, both ways, and the capture curve.
-import sys, math, collections
+import sys, math
 import numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 A = dict(np.load(D + "agents/signals/sessions.npz")); N = len(A["t"])

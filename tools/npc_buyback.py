@@ -1,9 +1,7 @@
-"""Buy back from the NPC what was sold to him by mistake (owner, 2026-12-10: "are you able to actually go back to the npc
-and buy it back ... then click shop then ocr and find the items or packet and the double click to get it back"): from
-the Free Market out to Henesys's Weapon Store (npc_trip's route), the shopkeeper's shop opened, its Buy Back rows read
-from the game server's list (packet_shop.parse_npc_shop: each copy's own stats and serial), each row wanted bought back
-(npc_trip.buy_back: its place on the list, checked on the screen, double-click, Enter; checked by our mesos and our
-request), and back into the Free Market. Our store, if it stands, is closed first.
+"""Buy back from the NPC what was sold to him by mistake (owner, 2026-12-10): our store closed if it stands, from the
+Free Market out to Henesys's Weapon Store (npc_trip's route), the shopkeeper's shop opened, its Buy Back rows read from
+the game server's list (packet_shop.parse_npc_shop: each copy's own stats and serial), each row wanted bought back
+(npc_trip.buy_back) and back into the Free Market.
 
 On a display whose runner AND keeper are stopped (the keeper starts a stopped runner again within minutes):
 
@@ -11,10 +9,11 @@ On a display whose runner AND keeper are stopped (the keeper starts a stopped ru
 
 --look     the Buy Back rows listed with each copy's fair, nothing bought
 serial     only those copies (a row's serial, as --look prints it); none: every row npc_trip.sold_by_mistake takes (an
-           equipment copy not bought to sell to an NPC, its formula fair npc_trip.BUYBACK_MIN (60,000) or more)
+           equipment copy not bought to sell to an NPC, its formula fair npc_trip.BUYBACK_MIN (60,000) or more and over
+           what it costs back)
 
-What it bought: logs/npc_buybacks.jsonl. The game keeps a Buy Back list per character across rooms and hours (on
-Illusionists, 2026-12-10, the rows of an 18:17 sale were still there at 19:33).
+What it bought: logs/npc_buybacks.jsonl. The game keeps a Buy Back list per character across rooms and hours
+(2026-12-10: rows still there after 76 minutes).
 """
 import os
 import sys

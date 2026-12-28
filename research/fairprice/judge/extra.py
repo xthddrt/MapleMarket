@@ -25,7 +25,7 @@ for n, sn in zip(names, short):
     P = pd.read_pickle(f'/Users/sallyliu/MapleMarket/research/fairprice/judge/preds/{n}.pkl')
     M = G.merge(P, on=['key','t'], how='left')
     r = {}
-    m1, m3, excess, sig3, ntot = [], [], [], [], []
+    m1, m3, excess, sig3 = [], [], [], []
     lagerr = {seg: {L: [] for L in LAGS} for seg in ['nx','other']}
     for k, g in M.groupby('key'):
         g = g.sort_values('k'); f = pd.Series(g.fair_log10.values, index=g.k.values); s = pd.Series(g.sigma_log10.values, index=g.k.values)

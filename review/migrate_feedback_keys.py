@@ -121,12 +121,9 @@ def migrate(fb, db, other, machine, this_machine=None):
             key2, why = new_key(db, section, key, entry)
             if key2 is None and why == "not an old key":
                 kept[key] = entry
-            elif key2 is None:
+            elif key2 is None or key2 in entries or key2 in kept:
                 out.setdefault(f"legacy_unresolved_{section}", {})[key] = entry
-                log.append(f"{section} {key}: {why}; moved to legacy_unresolved_{section}")
-            elif key2 in entries or key2 in kept:
-                out.setdefault(f"legacy_unresolved_{section}", {})[key] = entry
-                log.append(f"{section} {key}: -> {key2} is taken already; moved to legacy_unresolved_{section}")
+                log.append(f"{section} {key}: {why or f'-> {key2} is taken already'}; moved to legacy_unresolved_{section}")
             else:
                 kept[key2] = entry
                 log.append(f"{section} {key} -> {key2}")

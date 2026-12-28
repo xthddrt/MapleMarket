@@ -1,4 +1,5 @@
-"""The lean refresh's Fair price tab (research/lean/fair.py) against export_fair.py's of the same snapshot, item for item.
+"""The lean refresh's Fair price tab as it was before 2026-12-06 (research/lean/fair.py; now sales_fair.py makes it)
+against export_fair.py's of the same snapshot, item for item.
 
     .venv-research/bin/python tools/lean_compare.py --ref central/lean_test/ref_A/fair_web --lean central/lean_test/out_A/fair_web
 
@@ -32,7 +33,7 @@ def canon(d):
 
 def equip(ref, lean, show):
     """The Equipment deviation tab's file and the buyer's table: the rows matched by what they are (item, time, price,
-    seller, shop, sold or listed), then what was worked out for each."""
+    sold or listed, seller, shop, channel, room), then what was worked out for each."""
     r = json.load(open(os.path.join(ref, "quotes.json"), encoding="utf-8"))
     l = json.load(open(os.path.join(lean, "quotes.json"), encoding="utf-8"))
     C = {c: i for i, c in enumerate(r["cols"])}

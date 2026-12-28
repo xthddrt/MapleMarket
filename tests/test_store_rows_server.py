@@ -1,11 +1,12 @@
-"""store.rows_from_server (owner, 2026-12-05: "really glitchy mouse movement" as a half-filled store window was scrolled
-through after a restart): a store window being filled gets its listings from the game server's last list of our store,
-not by scrolling; the list of the store before (a sold-out row) or none: None, the screen reads it. No game.
+"""store.rows_from_server: a store window being filled gets its listings from the game server's last list of our store,
+not by scrolling it through (owner, 2026-12-05); the list of the store before (a sold-out row) or none: None, the screen
+reads it. No game.
 
     python tests/test_store_rows_server.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop  # noqa: E402
@@ -34,9 +35,4 @@ checks.append(("the window empty (its items back in the inventory): None, the li
                store.rows_from_server([]), None))
 checks.append(("the window's rows other prices: None", store.rows_from_server([{"price": 5}]), None))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

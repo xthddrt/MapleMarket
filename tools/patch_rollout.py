@@ -1,6 +1,5 @@
-"""After a game update: new packet numbers tried on one display, then followed through the whole fleet (owner, 2026-12-17: "you
-get scraper logic to packet protocol working and you get trader logic to packet protocol working and it runs ... coordinately
-and then rolled out in a simple well planned way"). The plan: PATCH_UPDATE.md.
+"""After a game update: new packet numbers tried on one display, then followed through the whole fleet (owner,
+2026-12-17). The plan: PATCH_UPDATE.md.
 
     .venv/bin/python tools/patch_rollout.py try N      this checkout's packet_numbers.py (not pushed yet) to display :N while it runs:
                                                  its proxy takes it within 20 s, packets are read from its next room on; no restart
@@ -54,6 +53,13 @@ def seen(lines):
     """(build record, {what: how often}, problems) of a recording's lines since its game's build was last known."""
     feed, n, wrong = ps.Feed("/nonexistent"), collections.Counter(), collections.Counter()
     last = None
+
+    def state():
+        return (feed.room_at, len(feed.signs), len(feed.opens) and feed.opens[-1][0], feed.item_list, len(feed.visits) and feed.visits[-1],
+                feed.portal_at, len(feed.buys) and feed.buys[-1], feed.mesos, len(feed.gains) and feed.gains[-1][0],
+                len(feed.puts) and feed.puts[-1], len(feed.storage_msgs) and feed.storage_msgs[-1][0],
+                len(feed.storage_requests) and feed.storage_requests[-1][0], feed.npc_shop)
+
     for raw in lines:
         try:
             r = json.loads(raw)
@@ -67,20 +73,14 @@ def seen(lines):
                 last = r
         if r["kind"] == "numbers_unknown":
             wrong["connections whose messages don't fit: " + str(r.get("why"))[:90]] += 1
-        before = (feed.room_at, len(feed.signs), len(feed.opens) and feed.opens[-1][0], feed.item_list, len(feed.visits) and feed.visits[-1],
-                  feed.portal_at, len(feed.buys) and feed.buys[-1], feed.mesos, len(feed.gains) and feed.gains[-1][0],
-                  len(feed.puts) and feed.puts[-1], len(feed.storage_msgs) and feed.storage_msgs[-1][0],
-                  len(feed.storage_requests) and feed.storage_requests[-1][0], feed.npc_shop)
+        before = state()
         try:
             feed._take(r)
         except Exception as e:   # (a body that isn't what its number says)
             op = feed.numbers and {v: k for s in ("server", "client") for k, v in feed.numbers[s].items()}.get(int(r.get("opcode", "0"), 16))
             wrong[f"{op or r.get('opcode')}: not read ({type(e).__name__})"] += 1
             continue
-        after = (feed.room_at, len(feed.signs), len(feed.opens) and feed.opens[-1][0], feed.item_list, len(feed.visits) and feed.visits[-1],
-                 feed.portal_at, len(feed.buys) and feed.buys[-1], feed.mesos, len(feed.gains) and feed.gains[-1][0],
-                 len(feed.puts) and feed.puts[-1], len(feed.storage_msgs) and feed.storage_msgs[-1][0],
-                 len(feed.storage_requests) and feed.storage_requests[-1][0], feed.npc_shop)
+        after = state()
         for what, a, b in zip(("rooms", "signs", "shops opened", "item lists", "our visits", "our portals", "our buys",
                                "mesos after a change", "items after a change", "our store's puts", "storage lists",
                                "our storage requests", "an NPC's shop"), before, after):

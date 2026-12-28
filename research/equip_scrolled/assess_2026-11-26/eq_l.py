@@ -37,7 +37,7 @@ for b in B:
     if r is None: row["verdict"] = "stats not found"; out.append(row); continue
     L, final = key(r[0]); N = N_[b["item_id"]]; item = b["item_id"]
     t, typ = M["items"].get(item, (None, None))
-    row["diff"] = {k: final.get(k, 0) - (typ or {}).get(k, 0) for k in set(final) | set(typ or {}) if final.get(k, 0) != (typ or {}).get(k, 0)} if typ else final
+    row["diff"] = {k: final.get(k, 0) - typ.get(k, 0) for k in set(final) | set(typ) if final.get(k, 0) != typ.get(k, 0)} if typ else final
     row["L"], row["N"], row["final"] = L, N, final
     if item not in M["items"]: row["verdict"] = "no normal copy known"
     elif L == N:

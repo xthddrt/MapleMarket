@@ -1,4 +1,4 @@
-import pandas as pd, ast, sys
+import pandas as pd, sys
 df = pd.concat([pd.read_csv(f) for f in sys.argv[1:]])
 cand = {'k.25/15k/0': "('simple', 0.25, 15000, 0)", 'k.35/15k/0': "('simple', 0.35, 15000, 0)", 'k.30/15k/0': "('simple', 0.3, 15000, 0)",
         'k.2/15k/0': "('simple', 0.2, 15000, 0)", 'k.15/15k/0': "('simple', 0.15, 15000, 0)", 'k.4/15k/0': "('simple', 0.4, 15000, 0)",

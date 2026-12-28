@@ -1,8 +1,8 @@
 """Run fill variants with the engine, then replay each fill allocation independently (DB tape, own displaced,
 own queue from the cached book) and compare."""
-import pickle, sqlite3, sys
+import sqlite3, sys
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research')
-import mm_paths, math, numpy as np, pandas as pd
+import mm_paths, numpy as np, pandas as pd
 sys.path.insert(0, "/Users/sallyliu/MapleMarket/research/backtest")
 import engine
 pd.set_option('display.width', 250)

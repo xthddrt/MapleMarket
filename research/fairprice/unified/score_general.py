@@ -1,6 +1,6 @@
-"""The new-level rule, general (owner, 2026-12-01: "can you see if the additional logic can be generalizable ... in a simple
-and intuitive way to improve all items. like the within 5% of 10% ask and new sale i feel like is such a tight band its
-really a one off rule"). On the champion's blend with the 4-day fade (St4), the rule in a few general forms:
+"""The new-level rule, general (owner, 2026-12-01: can it improve all items in a simple way? newest sale and ask within 5%
+is so tight a band that it's a one-off rule). On the champion's blend with the 4-day fade (St4), the rule in a few general
+forms:
     confirm TOL: the newest sale and the ask within TOL of each other, both outside the hold around S (the proposal: 5%)
     agree TOL: the newest sale and the ask within TOL of each other, wherever S is (no outside-the-hold condition)
     same way: the newest sale and the ask both outside the hold around S on the same side (no tolerance at all)

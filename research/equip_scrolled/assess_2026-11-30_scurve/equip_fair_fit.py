@@ -1,6 +1,5 @@
-"""A simpler equipment copy fair (owner, 2026-12-01: "i want equipment copy fair to be much simpler. im good with sales
-used, weight, but check what is the best ask blend in weight. and is the 3+ seller list it a good metric or should it be
-more needed ... fit the best fair for equipments with previous identical sales meso weighted").
+"""A simpler equipment copy fair (owner, 2026-12-01: keep the sales and their weights, find the best weight of the asks, and
+whether 3+ asks is the right number to need; fitted on the previous identical sales, meso-weighted).
 
     fair = (1 - w) x S + w x A        (on log prices)
     S = the weighted middle of the group's last 20 identical sales, each weighing half as much every 5 sales back
@@ -12,7 +11,7 @@ price it sold at; the error |log10(fair / price)| averaged with each sale weighi
 
     <repo>/.venv-research/bin/python equip_fair_fit.py <lean state.db folder> <events.pkl>
 """
-import bisect, pickle, sqlite3, sys
+import pickle, sqlite3, sys
 from collections import defaultdict
 import numpy as np
 
@@ -27,7 +26,8 @@ def wmed(y, w):
 
 
 def points(st_path, ev_path):
-    """Per sale with 3+ earlier identical sales: (S, the asks' log prices sorted, the sale's log price, its price, n3)."""
+    """Per sale with 3+ earlier identical sales: (S, the sale's log price, its price, n3 = those of the last 20 in the 3 days
+    before it, how many asks, t, then the QS percentiles of the asks' log prices)."""
     st = sqlite3.connect(f"file:{st_path}?mode=ro", uri=True); sales = defaultdict(list); sold = {}
     for item, c, t, p, s, ser in st.execute("SELECT item, cell, t, price, seller, serial FROM e_sale WHERE price > 0 ORDER BY t, sid"):
         sales[(item, c)].append((t, p, s, ser))
@@ -37,7 +37,6 @@ def points(st_path, ev_path):
         if len(G) < 4: continue
         cl = copies.get((item, c), [])
         first = np.array([x[2] for x in cl]); last = np.array([x[3] for x in cl]); sold_t = np.array([sold.get((item, x[0], x[1]), np.inf) for x in cl])
-        T = [g[0] for g in G]
         for j, (t, p, s, ser) in enumerate(G):
             pr = [(q, tt) for tt, q, s2, ser2 in G[:j] if s2 != s and ser2 != ser][-LAST_N:]
             if len(pr) < 3: continue

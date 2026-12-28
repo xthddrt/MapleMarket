@@ -1,5 +1,4 @@
-"""Windows backend of game_io: the code that was in shop_reader.py (window, screenshots, mouse, keys),
-task_runner.py (process settings) and room_crawler.py (the administrator check), moved unchanged."""
+"""Windows backend of game_io (pywin32 + ctypes); the interface is described in game_io/__init__.py."""
 import ctypes
 import threading
 import time
@@ -44,8 +43,7 @@ def find_window(title):
 def game_is_in_front(hwnd, game_hwnd, title):
     fg = win32gui.GetForegroundWindow()
     if fg == hwnd:
-        # (minimized, it can still be the foreground window: nothing to see or click then; 2026-10-16 trade 2 crashed
-        # on a 0-size screenshot after looping "brought to the front")
+        # (minimized, it can still be the foreground window: a trade crashed on its 0-size screenshot, 2026-10-16)
         return not win32gui.IsIconic(hwnd), game_hwnd
     # While loading a map the game can briefly show another window of its own.
     if fg and win32process.GetWindowThreadProcessId(fg)[1] == win32process.GetWindowThreadProcessId(hwnd)[1]:
@@ -122,7 +120,7 @@ def activate(hwnd):
 def title_bar_point(hwnd):
     wl, wt, _, _ = win32gui.GetWindowRect(hwnd)
     _, ct = win32gui.ClientToScreen(hwnd, (0, 0))
-    return wl + 300, (wt + ct) // 2   # the window's own title bar
+    return wl + 300, (wt + ct) // 2
 
 
 def cursor_pos():
@@ -166,7 +164,7 @@ def key_up(key):
 
 
 def double_click_seconds():
-    return ctypes.windll.user32.GetDoubleClickTime() / 1000   # Windows' double-click window
+    return ctypes.windll.user32.GetDoubleClickTime() / 1000
 
 
 def set_dpi_aware():

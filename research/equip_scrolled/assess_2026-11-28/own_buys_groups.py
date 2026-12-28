@@ -1,6 +1,6 @@
 """Each equipment buy of ours with what its group looked like when we bought it: identical sales in the 3 / 7 days
 before, the newest one's age, the lowest of the last 3, and the identical copies others have up now."""
-import json, sqlite3, sys, statistics, time
+import json, sqlite3, sys, time
 from datetime import datetime
 sys.path.insert(0, "/home/bob/MapleMarket")
 import buyer, equip_feed as EF
@@ -56,6 +56,7 @@ for r in rows:
     if "n" not in r:
         print(f"{r['at']} {r['name'][:22]:22s} {r['paid']:>8,.0f} {r['fair']:>9,.0f} | {fate:20s} | (copy or group not found)"); continue
     age = f"{r['age']:.1f} d" if r["age"] is not None else "-"
-    print(f"{r['at']} {r['name'][:22]:22s} {r['paid']:>8,.0f} {r['fair']:>9,.0f} | {fate:20s} | {r['n']:3d} {r['n7']:3d} {r['n3']:3d} {age:>7s} | "
-          f"{(r['low3'] / r['fair'] if r['low3'] else 0):.2f} | {[f'{a / r[chr(102) + chr(97) + chr(105) + chr(114)]:.2f}' for a in r['asks']]} {[f'{a / r[chr(102) + chr(97) + chr(105) + chr(114)]:.2f}' for a in r['stood']]}")
+    fair = r["fair"]
+    print(f"{r['at']} {r['name'][:22]:22s} {r['paid']:>8,.0f} {fair:>9,.0f} | {fate:20s} | {r['n']:3d} {r['n7']:3d} {r['n3']:3d} {age:>7s} | "
+          f"{(r['low3'] / fair if r['low3'] else 0):.2f} | {[f'{a / fair:.2f}' for a in r['asks']]} {[f'{a / fair:.2f}' for a in r['stood']]}")
 json.dump(rows, open(sys.argv[1], "w"))

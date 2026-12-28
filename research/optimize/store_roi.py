@@ -6,7 +6,7 @@ Store: causal first-come-first-served admission from an item list (strategy.stor
   walk-forward: list ranked on [T-12h, T-6h), store run on [T-6h, T]
 """
 import os, sys
-import numpy as np, pandas as pd
+import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import strategy as ST
 import engine

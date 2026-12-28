@@ -5,6 +5,7 @@ import os
 import struct
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -50,8 +51,4 @@ f._take(msg(T0 + 3 * 10**9, 0x577, header("Other", "Brahma", "Someone")))
 checks.append(("the next shop with someone in it: not alone", f.alone_in_shop(), False))
 f._take(msg(T0 + 4 * 10**9, 0x577, header("Third", "Brahma")))
 checks.append(("the next, nobody else (an earlier walk-in doesn't count): alone", f.alone_in_shop(), True))
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -23,8 +23,8 @@ out = []; t0 = time.time(); nS = nO = 0
 for key, G in sales.items():
     item, c = key
     cl = copies.get(key, [])
-    first = np.array([x[2] for x in cl]) if cl else np.zeros(0); last = np.array([x[3] for x in cl]) if cl else np.zeros(0)
-    sold_t = np.array([sold.get((item, x[0], x[1]), np.inf) for x in cl]) if cl else np.zeros(0)
+    first = np.array([x[2] for x in cl]); last = np.array([x[3] for x in cl])
+    sold_t = np.array([sold.get((item, x[0], x[1]), np.inf) for x in cl])
     def base_at(t, seller, ser, price_hint):
         k = bisect.bisect_left(G, (t,))
         prior = [(tt, q) for tt, q, s2, ser2 in G[max(0, k - 60):k] if s2 != seller and ser2 != ser]

@@ -1,6 +1,6 @@
-"""Scrolled-equipment formulations in mesos (owner, 2026-11-16: "check the formulation. do you think its reasonable";
-"Yes, build it"): a stat point is worth mesos, not a percent of the item (a Work Gloves' +1 Crit Rate adds ~500k on a
-3,900-meso glove), and a copy's top end is priced by how rare its result is.
+"""Scrolled-equipment formulations in mesos (owner, 2026-11-16: "Yes, build it"): a stat point is worth mesos, not a
+percent of the item (a Work Gloves' +1 Crit Rate adds ~500k on a 3,900-meso glove), and a copy's top end is priced by how
+rare its result is.
 
     clean value  Bc = max(B + tr x sum over stats  ppp[stat] x (clean stat - the item's typical clean stat), B / 10)
                  ppp = the scroll market's price of one point at the sale (cheapest fair / (rate x points))
@@ -75,7 +75,7 @@ pts = [(i, r["ppp"].get(st, 0.0), x) for i, r in enumerate(rows) for st, x in r[
 pi, pp, px = (np.array(v) for v in zip(*pts))
 
 
-def geo(beta, idx_mask=None):
+def geo(beta):
     """sum over the scrolled stats of ppp x (1 + q + q^2 + ... ), q = 10^beta: the first point at the scroll market's
     price, each next one 10^beta times the one before"""
     q = 10 ** beta

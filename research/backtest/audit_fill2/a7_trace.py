@@ -12,7 +12,6 @@ H = lambda t: (t - 2461323.7639930556) * 24
 for lot in sys.argv[1:]:
     b = B.loc[lot]
     print(f"\n===== {lot} {b['name']}: buy at h{H(b.t):.3f}, ch{int(b.ch)} rm{int(b.room)}, quote {b.quote_id}, lineage {b.lineage_id}")
-    sid, pos = map(int, b.quote_id.split(':'))
     # the listing row in the buy scan
     row = pd.read_sql(f"SELECT l.id, l.position, l.item_id, l.price, l.bundle_size, l.quantity, l.sold, l.name_checked, l.price_checked, l.item_id_checked, julianday(s.scanned_at) t, s.channel, s.room, s.excluded, s.complete FROM listings l JOIN scans s ON s.id=l.scan_id WHERE l.scan_id={int(b.scan_id)} AND l.item_id={int(b.key.split('|')[0])}", db)
     print(" DB rows of the item in the buy scan:"); print(row.to_string(index=False))

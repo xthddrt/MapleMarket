@@ -1,15 +1,15 @@
-"""After a game update, before adding its set to packet_numbers.py: do the fields packet_shop reads still sit where it
-reads them? An update can move fields inside a message as well as renumber it (2026-11-18: five flags added to every
+"""After a game update, before committing its set to packet_numbers.py: do the fields packet_shop reads still sit where
+it reads them? An update can move fields inside a message as well as renumber it (2026-11-18: five flags added to every
 player's look). Checks every shop message in the recordings with the layout of each message's build:
 
     .venv/bin/python tools/check_shop_layout.py captures/packets/proxy-<time>.jsonl [...]
     (client-server's recordings work too: ~/client-server/captures/sandbox-5-<stamp>.jsonl)
 
-- item lists (0x579 on 2026-11-18): every one read to its end, no two slots of one item with one serial;
+- item lists: every one read to its end, at most one serial repeated in a list (packet_shop.parse_items);
 - shop headers: the seller_id is the account number a sign in the room had (the layout's enter_account_at);
 - players leaving: a shop owner leaving is found by the character id (leave_character_at = the sign's
-  enter_character_at), never by the account number (the sign removal of 2026-11-18's fix);
-- serials: none zero, and one copy keeps one serial (the same serial seen again is the same item).
+  enter_character_at), never by the account number;
+- serials: none zero, and a serial seen again is the same item (up to 1% may not be).
 Prints each check with OK or CHECK; exit status 1 if any is CHECK. Read-only. Its numbers' build must be in
 packet_numbers.py already (add the set on a branch, run this, then commit).
 """

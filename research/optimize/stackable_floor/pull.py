@@ -1,5 +1,5 @@
 """Read-only pull for the stackable-floor question: the last days' offers, sales, fair lines, buy orders, inventory."""
-import gzip, json, math, os, sqlite3, sys, time
+import gzip, json, math, os, sqlite3, sys
 APP = "/srv/market/refresh"
 for p in (APP + "/research/lean", APP + "/research/optimize", APP):
     sys.path.insert(0, p)

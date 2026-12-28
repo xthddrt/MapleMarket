@@ -1,7 +1,6 @@
-"""One graph, the 0.80 cap where the owner means it (2026-11-28: "the 0.8 cap is suppose to be for what final listed price /
-buy price minimum discount is"; "i like how in the scrolls and nx situation it all can be shown in 1 graph").
+"""One graph, as for scrolls and NX, with the 0.80 cap on what we list at, not on the sales' value (owner, 2026-11-28).
 Every rule here is bid = min(S(base), 0.80) x base, the S refitted at the cheapest 2% under the cap (scurve_cap_fit), so
-one chart (price / base against base, the S, the 0.80 line) shows it all, as for scrolls and NX. They differ in the base:
+one chart (price / base against base, the S, the 0.80 line) shows it all. They differ in the base:
   value      min(value, cheapest unsold) x N / (N + a)                 (live since e6c787b: the cap is on the sales' value)
   list       min(our list fair, cheapest unsold) x N / (N + a)         (the cap on what we list at, as before e6c787b and as
                                                                         scrolls / NX; the chance it sells on top)
@@ -15,7 +14,7 @@ from datetime import datetime
 import numpy as np, pandas as pd
 H = "/home/bob/MapleMarket/research/equip_scrolled/assess_2026-11-28_listed"
 spec = importlib.util.spec_from_file_location("agree", f"{H}/agree.py"); A = importlib.util.module_from_spec(spec); spec.loader.exec_module(A)
-import scurve_cap_fit as CF, equip_feed as EF, buy_rule as BR
+import scurve_cap_fit as CF, equip_feed as EF
 NET = A.NET
 names = dict(sqlite3.connect("file:/home/bob/MapleMarket/central/central.db?mode=ro", uri=True).execute("SELECT item_id, name FROM game_items"))
 T = lambda s: datetime.fromisoformat(s).timestamp() * 1000

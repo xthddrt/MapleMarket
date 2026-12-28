@@ -92,8 +92,9 @@ the state at the query times with `searchsorted`. Don't refilter from scratch fo
 ## Data facts candidates must know (details in `data.py` and `research/deepdive/findings.json`)
 
 - **Universe.** 37,394 sales (11,001 known before the test window) and 177,708 quote observations (37,943
-  pre-test) over 1,187 keys. Excluded: sales 46676/46677, Pet, rechargeable stars/bullets, regular
-  equipment without stats or scrolled, and placeholder quotes (price per bundle >= 10M).
+  pre-test) over 1,187 keys. Excluded in this snapshot: sales 46676/46677, Pet, rechargeable stars/bullets,
+  regular equipment without stats or scrolled, and placeholder quotes (price per bundle >= 10M). What is
+  dropped now: the docstring of `data.py` (pets, rechargeables and every ask are kept since 2026-11-18).
 - **Equipment keys** are `item_id|-`, `|0` and `|+`. Buckets are thin. `events.keys_of_item(item_id)` and
   `events.info(key)` (segment, bucket, item_type) allow a hedonic or shrinkage link between buckets.
 - **Kinds.** `seen = 1` (sold/partial, the sale was seen happening) vs SOFS (`seen = 0`, 62% of test sales).
@@ -181,8 +182,7 @@ the state at the query times with `searchsorted`. Don't refilter from scratch fo
 | causality audit failures | 0/100 | 0/100 | 0/100 |
 
 How to read this:
-- **B2 is the "jumpy" reference.** It averages about 6 jumps of more than 5% per key per 12 h and has the
-  highest total variation. 86% of keys jump at least once.
+- **B2 is the "jumpy" reference.** 86% of keys jump at least once.
 - **B0 is smooth but wrong.** It lags NX by about 20% (positive error in every block) and has the worst
   error and interval score. A single extreme sale moves it 10x in one step (max_step 1.05).
 - **B1 and B2 are tied on mean |e|.** B2 wins on median error (mostly on seen sales) and on PIT.

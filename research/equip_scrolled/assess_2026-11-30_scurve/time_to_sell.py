@@ -1,5 +1,4 @@
-"""How long an equipment copy listed at about its fair takes to sell, by fair (owner, 2026-12-01: "see how long it takes
-for an item to sell at fair ... check how long at each fair price does a fair price equip take to sell").
+"""How long an equipment copy listed at about its fair takes to sell, by fair (owner, 2026-12-01).
 
   python time_to_sell.py <scratch with the lean state.db>
 

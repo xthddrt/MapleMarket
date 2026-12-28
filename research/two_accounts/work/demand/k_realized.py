@@ -2,15 +2,11 @@
 our store later at OUR price at that later time: 0.97 x store_price(fair(t_sell), 0.94). Compared with the margin expected
 at the buy (fair at the buy). Nominal (market drift included) and deflated by the item group's price index (drift out).
 Also: did the item's real sales after the deal support the fair (fair error / adverse selection)?"""
-import math
-import sys
-
 import numpy as np
 import pandas as pd
 
 from common import OUTD, MF, ro, store_price
 
-sys.path.insert(0, "/Users/sallyliu/MapleMarket")
 import trade_items
 
 LOC, FEE, D = 0.94, 0.03, 1.0
@@ -104,7 +100,6 @@ S = R[R.n_sales_24h.notna()].groupby(["kind", "band"], observed=True).agg(
 print(S.round(3).to_string())
 S.to_csv(OUTD + "/d_fair_support.csv")
 
-# the fair's error at the deal: by the fair's own sigma bucket? (simple: by deal depth only, above) and by regime
 R["day"] = pd.to_datetime((R.t - 2440587.5 - 6 / 24) * 86400, unit="s").dt.strftime("%m-%d")
 print("\n== by day, deflated realized m/p at 12 h vs expected (all bands <= 0.75)")
 q = R[R.band.isin(["<=0.60", "0.60-0.70", "0.70-0.75"]) & R.real_12.notna()]

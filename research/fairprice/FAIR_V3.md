@@ -73,7 +73,7 @@ Against B2 and fair_v2:
 - **Accuracy.** fair_v3 ties B2 and beats fair_v2 and B1: meanAE 0.1116, against 0.1116 for B2 (paired
   +0.0000 [-0.0006, +0.0006]), 0.1128 for fair_v2 (-0.0011 [-0.0018, -0.0006]) and 0.1128 for B1 (-0.0012
   [-0.0018, -0.0005]). (On the earlier 12:20 snapshot it was -0.0009 [-0.0017, -0.0001] vs B2.)
-- **Calibration.** It is the best calibrated with fair_v2: IS80 0.569 (B2 0.591, paired -0.021; fair_v2 0.569)
+- **Calibration.** It is the best calibrated with fair_v2: IS80 0.569 (B2 0.591, paired -0.022; fair_v2 0.569)
   and PIT max deviation 1.7 pp (B2 4.7, fair_v2 3.0). Bias is -0.003.
 - **Smoothness.** It is **less smooth than fair_v2, though still far smoother than B2**:
   - jumps over 5%: 0.014 per item per 12 h (fair_v2 0.002, B2 5.0)
@@ -270,8 +270,8 @@ What the table shows:
   scored, as in the harness.
 - **Double-counted sales** (one shop listing compared twice after a misread seller name) are found by
   content (mm_paths.duplicate_sales), not by a hardcoded id list: sale ids are renumbered between
-  snapshots. In the current snapshot they are 26087/26088 (Bronze Ore x10 @309, Topaz Ore x2 @349); the old
-  id list dropped two genuine first-sight equipment sales instead and kept the duplicate.
+  snapshots. In the current snapshot they are 26087/26088 (Bronze Ore x10 @309, Topaz Ore x2 @349; what the
+  old id list dropped instead: section 10, 1.7).
 - **Caches.** Every harness and work_v3 cache is stamped with the snapshot's fingerprint and rebuilt when it
   differs; the events and queries are checked to end at T_END and lie in the window.
 - **Runtime.** Fit (premium-prior pass + calibration) and prepare take 2-3 s. Prediction is 1.6 s for
@@ -295,7 +295,7 @@ band.
 
 ## 8. Weaknesses, caveats and the owner's decisions
 
-- **Smoothness is the price of the simplicity.** fair_v3 has 5x fair_v2's (very low) jump rate and
+- **Smoothness is the price of the simplicity.** fair_v3 has 6x fair_v2's (very low) jump rate and
   nearly 2x its total variation. Part of the total variation is the trend itself: NX items moving +50-90%
   per day must move. Two knobs exist, neither re-tuned on the test:
   - **The glide (`tau_out_h`).** 0.5 h cost +0.0002 on pre-test.
@@ -303,8 +303,8 @@ band.
 - **Momentum overshoot.** After a genuine step, fair overshoots by about 5-7% of the step for several
   hours. At the end of the NX rise it ran about 7% above prints. Damping toward the NX pool keeps NX
   trends alive, and that is the cost.
-- **Seen vs SOFS.** With no kind adjustment, fair sits between the two kinds of print: seen sales +0.045
-  above, SOFS -0.038 below. The mix the scraper produces moves fair; that is the owner's chosen
+- **Seen vs SOFS.** With no kind adjustment, fair sits between the two kinds of print: seen sales +0.038
+  above, SOFS -0.048 below. The mix the scraper produces moves fair; that is the owner's chosen
   convention.
 - **Disclosure.**
   - (a) One untuned smoke configuration was scored on the test window once, before any tuning
@@ -312,7 +312,7 @@ band.
   - (b) The time-based scan weight (`tau_h`, `a_lo`) was added **after** the test smoothness was seen.
     The test showed scan-rate-driven noise in Etc items, whose items have 2-7x more scans per 12 h in the
     test window than pre-test. Its values were chosen on the pre-test folds, where it cost nothing.
-  - The strictly pre-test selection is the last column of the table: same accuracy, 0.12 jumps per
+  - The strictly pre-test selection is the last column of the table: same accuracy, 0.070 jumps per
     item per 12 h. Turn the time weight off with `FairModel(tau_h=0)`.
 - **Thin validation.** The pre-test folds have about 3-16k scored sales each, and the test is one 12 h
   window. Differences under about 0.001 meanAE are within noise. On the current snapshot fair_v3 and B2 tie
@@ -340,19 +340,16 @@ band.
 **2026-10-10, code review fixes** (research/CODE_REVIEW.md; item numbers of `code_review_items.json`). The
 tables above were re-scored after these.
 
-- **1.6 / item 6: no look-ahead in the fitted constants.** fit(events, t_cutoff) now fits every constant on
-  events known strictly before t_cutoff only (it truncates longer events itself) and records
-  fit_info['t_cutoff'] and t_data_max; from_db(t_fit=t0) is the way a backtest deciding from t0 loads fair_v3.
-  At t_fit = T_END - 1.0 the constants differ from the default T_END - 0.5 (k 0.976 vs 0.982, NX prior sd 0.097
-  vs 0.114), so the backtest must pass its own window start (engine.fair_model, owned by the engine group).
-  The harness's causality audit now also refits 5 audited copies on the truncated events: a fit that uses
-  data after its cutoff fails it (tested), fair_v3 passes 0/5. refit_copy(events) is the same check for
-  run.py's check_fair.
+- **1.6 / item 6: no look-ahead in the fitted constants.** fit() now uses only events known before its cutoff,
+  from_db takes t_fit, and the causality audit also refits 5 copies (section 6). The constants do differ with
+  the cutoff (section 3), so the backtest must pass its own window start (engine.fair_model, owned by the
+  engine group). A fit that uses data after its cutoff fails the audit (tested). refit_copy(events) is the
+  same check for run.py's check_fair.
 - **1.7 / item 7: double-counted sales by content.** harness/data.py drops mm_paths.duplicate_sales(expect=2)
   instead of the ids {46676, 46677}. Current snapshot: before, 26087/26088 (the real duplicate) stayed and
-  46676/46677 (a Battle Shield @15,999 and a Brown Doroness Robe @7,999, genuine) were dropped; after, the
-  reverse. Every other sale, quote and key is identical. research_s1.db: the rebuilt events and queries are
-  identical to the old s1 caches (still 46676/46677 there).
+  46676/46677 (genuine first-sight sales: a Battle Shield @15,999, a Brown Doroness Robe @7,999) were dropped;
+  after, the reverse. Every other sale, quote and key is identical. research_s1.db: the rebuilt events and
+  queries are identical to the old s1 caches (still 46676/46677 there).
 - **1.8 / item 8: comparisons on one window.** harness outputs are per snapshot (outputs_<MM_TAG>, under
   MM_WORK when set); every summary records T_START, T_END and the snapshot; a baseline is paired only when it
   was scored on the same window and exactly the same test sales (else skipped and said so); --compare and
@@ -372,7 +369,7 @@ tables above were re-scored after these.
   outside (0, 1) (phi = 1 divided by zero) and a {category: value} parameter that misses a group without
   'default'.
 - **3.2 / item 26: sigma2 prior against a local reference** (previous-20-sale median, s0_ref='prev20'; the old
-  one is s0_ref='median'). Pre-test folds: neutral (section 3). Test: +0.0000 meanAE, IS80 0.569 vs 0.570.
+  one is s0_ref='median'). Neutral on the pre-test folds (section 3) and on the test (section 4).
 - **4.3 / item 30: one fold implementation.** harness/folds.py holds the folds, fold queries, scoring, noise
   metrics, step / ramp probes and the paired bootstrap; validate.py and validate_v3.py import it. On the same
   events the refactored scripts give identical scored sales and metrics (validate_v3 with the old prior;

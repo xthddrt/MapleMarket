@@ -21,7 +21,6 @@
   .tabs button.on, .tabs a.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   .tabs a { display: inline-block; text-decoration: none; } .tabs a[hidden] { display: none; }
   .btn.ok.on { background: var(--ok); border-color: var(--ok); }
-  .btn.space.on { background: var(--accent); border-color: var(--accent); }
   .spacer { flex: 1; }
   .muted { color: var(--muted); }
   main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
@@ -185,7 +184,7 @@ function preload() {
 }
 
 let stripFor = null;
-function strip() {   // (built once per filter; then only its classes change: rebuilding 386 chips each step was slow)
+function strip() {   // (built once per filter, then only its classes change: rebuilding every chip each step was slow)
   if (stripFor !== view) {
     let html = "", last = null;
     for (const [i, y] of view.entries()) {
@@ -231,7 +230,6 @@ function setMode(m) {
   $("#modeAll").classList.toggle("on", m === "all");
   $("#modeWalked").classList.toggle("on", m === "walked");
   $("#modeNote").textContent = m === "walked" ? "each time it walked to a possible spot: the room from the entrance, and what it saw standing there" : "";
-  stripFor = null;
   applyFilter((view[cur] || {}).id);
 }
 $("#modeAll").onclick = () => setMode("all");

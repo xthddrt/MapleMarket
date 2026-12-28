@@ -1,6 +1,5 @@
 """The list price that earns most per lot, by kind and fair, once waiting is priced at what a store slot-hour costs (owner,
-2026-12-01: "what should the ideal sell price be set at per category? is it still a blanket 2% for all ... should it be
-paramterized with N value as well? again the aim is to maximize profits").
+2026-12-01: what is the ideal sell price per category, still a blanket 2% under fair for all, or by N as well?).
 
     python3 best_list_price.py
 

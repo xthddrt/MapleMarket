@@ -54,7 +54,6 @@ def score(f, verbose=False, fit=True):
     if fit:
         f.fit(ev, T_CUTOFF)
     f.prepare(ev)
-    seg = ev.keys.set_index('key').segment
     fair_s = np.full(len(s), np.nan); sig_s = np.full(len(s), np.nan)
     for k, idx in s.groupby('key').indices.items():
         a, b = f.predict(k, s.t.values[idx])

@@ -1,17 +1,13 @@
 """Keeps the contents of every top-level window on a game display while it is covered (X backing store "Always").
 
 Wine asks for none (backing_store NotUseful): brought back to the front, the launcher showed white and drew its page
-again slowly, in software (owner, 2026-11-23, :7: "when i switch between the chrome and nexon launcher sometimes nexon
-launcher has a white screen the slowly shows the contents"). Xwayland keeps a window's contents when the window asks;
-this asks for each window as it is created.
+again slowly, in software (owner, 2026-11-23, :7). Xwayland keeps a window's contents when the window asks; this asks for
+each window as it is created.
 
 One per display (a lock), for as long as the display is up: started by linux/own_display.sh with every command, it
-outlives that command and ends GONE_S after the display has closed for good. It used to end with the command that
-started it, so a launcher started by itself (own_display.sh linux/nexon-launcher, which returns once the launcher is up:
-NEW_PC_SETUP 4.4, a new display's sign-in) ran with none, and every Google sign-in left it white where Chrome had covered
-it: the whole page, or its left part, until something on it changed (owner, 2026-12-03, :5 and :6: "the loading and
-drawing isnt working. can you see if theres a fundemental reason why that keeps happening at different steps for the
-launcher and fix it for good").
+outlives that command and ends GONE_S after the display has closed for good. Ending with the command
+isn't enough: own_display.sh linux/nexon-launcher returns once the launcher is up (a new display's sign-in), and every
+Google sign-in then left the launcher white where Chrome had covered it (owner, 2026-12-03, :5 and :6).
 
     python3 linux/backing_store.py :7
 """

@@ -14,10 +14,10 @@ import numpy as np
 
 W, LAST_N, HL, MIN_SALES, BAND, LIVE_MS = 0.5, 20, 5.0, 3, np.log10(1.5), 6 * 3600e3
 DIR = os.environ.get("UNIFIED")
-S_MODE = os.environ.get("UNIFIED_S", "S5")
-PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2")
-ANCHOR = os.environ.get("UNIFIED_ANCHOR")   # (L1 / L3: the hold spans S and that recent price, score_level.py; none: around S)   # (items_hook.py's columns)
-LINE_BAND = [math.log10(float(x)) for x in os.environ.get("UNIFIED_BAND", "1.5,1.5").split(",")]   # (the ask's hold for line(): S / lo .. S x hi)   # S5: the last 20 sales, half every 5; Sa: half every H = max(5, a tenth of the 24 h's sales), the last max(6 H, 20)
+S_MODE = os.environ.get("UNIFIED_S", "S5")   # S5: the last 20 sales, half every 5; Sa: half every H = max(5, a tenth of the 24 h's sales), the last max(6 H, 20)
+PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2")   # (items_hook.py's columns)
+ANCHOR = os.environ.get("UNIFIED_ANCHOR")   # (L1 / L3: the hold spans S and that recent price, score_level.py; none: around S)
+LINE_BAND = [math.log10(float(x)) for x in os.environ.get("UNIFIED_BAND", "1.5,1.5").split(",")]   # (the ask's hold for line(): S / lo .. S x hi)
 FAR = math.log10(float(os.environ["UNIFIED_FAR"])) if os.environ.get("UNIFIED_FAR") else None   # (fair.VERSION 5: the ask in full within S / K .. S x K, ignored outside)
 _lines = None
 

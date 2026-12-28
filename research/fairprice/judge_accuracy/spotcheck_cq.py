@@ -13,7 +13,7 @@ import pandas as pd
 H = '/Users/sallyliu/MapleMarket/research/fairprice/harness'
 sys.path.insert(0, H)
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/fairprice/candidates/censored_quotes')
-from data import load_events, T_START, T_END, T_CUTOFF, ONE_SECOND  # noqa
+from data import load_events, T_START, T_END, T_CUTOFF  # noqa
 import evaluate  # noqa
 from variants import CQ_OutcomesBookMix  # noqa
 
@@ -26,8 +26,6 @@ f.prepare(ev)
 print('fit+prepare', round(time.time() - t0, 1), 's')
 
 # 1) reproduce
-flat = pd.concat([Q['sales'][['key', 't']], Q['grid'][['key', 't']], Q['events'][['key', 't_pre']].rename(columns={'t_pre': 't'}),
-                  Q['events'][['key', 't_post']].rename(columns={'t_post': 't'})]).drop_duplicates()
 saved = pd.read_pickle(f'{H}/outputs/cq_v4_outcomes_book_mix/predictions.pkl')
 keys = saved.key.drop_duplicates().sample(60, random_state=3)
 S = saved[saved.key.isin(keys)].sort_values(['key', 't'])
@@ -83,6 +81,5 @@ for k, t, lab in pts[:30]:
 print('batch dependence failures:', bad, '/ 30')
 
 # 4) harness audit with a different seed
-P = saved
-au = evaluate.causality_audit(f, ev, Q, P, n=40, seed=7)
-print('harness audit seed 7:', {k: v for k, v in au.items()})
+au = evaluate.causality_audit(f, ev, Q, saved, n=40, seed=7)
+print('harness audit seed 7:', au)

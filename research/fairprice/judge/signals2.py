@@ -1,5 +1,4 @@
 exec(open('signals.py').read().split("RUNS = {")[0])
-import pickle
 RUNS = {'B1': 'B1_median20', 'B2': 'B2_spec_blend', 'EWMA': 'robust_ewma_v2_flow', 'KAL': 'kalman_smooth_q0.1_qb_kseg',
         'HIER': 'hier2_smoothest', 'CQ': 'cq_v4_outcomes_book_mix', 'KS': 'KS_v2', 'KSv0': 'KS_v0_noNXdrift'}
 rows = []

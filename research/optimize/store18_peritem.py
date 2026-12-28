@@ -8,13 +8,14 @@ Choosing a per item overfits easily (per-item choices fell apart out of sample b
 and each is scored on the half it was NOT chosen on (choose on the first 6 h -> score the last 6 h, and back):
   global : one a for everything
   tier   : one a per kind (stackable / equipment piece / NX piece)
-  item   : each item's own best a, but only where the same a beats the tier's a in BOTH halves (else the tier's)
+  item   : each item's own best a, but only where it beats the tier's a by > 10% on the half it is chosen on (else
+           the tier's)
 The chosen rule is then fitted on the full window and run through the 18-slot store; the store's list size is
-chosen on the same out-of-sample halves (code review 1.2: it was the best size on the full window, hindsight).
-A first-half run is scored on the first half only (horizon_end = its end; review 1.11: it used to sell and be marked
-with the second half's sales). J = realized after the 3% fee + min(0, conservative mark - cost) for units held at
-the run's end. Stackable, store candidates and the causal store: research/optimize/strategy.py (one place; the names
-stay importable from here: research/optimize/sell_curve.py reads stackable()).
+chosen on the same out-of-sample halves (code review 1.2).
+A first-half run is scored on the first half only (horizon_end = its end; review 1.11).
+J = realized after the 3% fee + min(0, conservative mark - cost) for units held at the run's end.
+Stackable, store candidates and the causal store: research/optimize/strategy.py (one place; the names stay
+importable from here: research/optimize/sell_curve.py reads stackable()).
 
     .venv/bin/python research/optimize/store18_peritem.py
     (MM_TAG=s1 MM_DB=central/research_s1.db: the old snapshot's list, store18_peritem_items_s1.csv, which
@@ -99,10 +100,7 @@ def main():
         X = P[per]
         if how == "global":
             return pd.Series(X.sum().idxmax(), index=P.index)
-        tier = X.groupby(kind).transform("sum").idxmax(axis=1)
-        if how == "tier":
-            return tier
-        return tier   # 'item' handled below (needs both halves)
+        return X.groupby(kind).transform("sum").idxmax(axis=1)
 
     def score(per, a_of):
         return sum(P.loc[k, (per, a_of[k])] for k in P.index)
@@ -111,9 +109,8 @@ def main():
     res = {}
     for how in ("global", "tier"):
         res[how] = score("h2", choose("h1", how)) + score("h1", choose("h2", how))
-    # item: an item's own a only where it beats the tier's a in both halves of its TRAINING data is not possible
-    # with one half, so: choose the item's best a on one half; keep it only if that a also beats the tier a on
-    # the same half by > 10% (a margin, not a second look at the test half); score on the other half
+    # item: choose the item's best a on one half; keep it only if it beats the tier a on the same half by > 10%
+    # (a margin, not a second look at the test half); score on the other half
     def item_rule(per):
         tier = choose(per, "tier")
         X = P[per]

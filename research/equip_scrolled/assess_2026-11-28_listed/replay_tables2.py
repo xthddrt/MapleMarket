@@ -17,7 +17,7 @@ def live(demand=True, cap=True, stale=True, base="raw"):
         if stale and x["age_h"] > EF.STALE_H: fu = min(fu, x["low3"])
         return sh(fu) * fu
     return f
-def simple(k=0.14, stale=False, m=1.0, floor_on="V"):
+def simple(k=0.14, stale=False, m=1.0):
     def f(x):
         c = 1 - k / math.sqrt(1 + x["N"])
         if x["F"] * c < EF.MIN_FAIR: return None

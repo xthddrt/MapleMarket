@@ -3,11 +3,13 @@
 The game draws this text with a fixed bitmap font (no blurring), so every letter is pixel-for-pixel
 identical wherever it appears. Letters are separated by blank columns, except some pairs that touch
 (read as one multi-letter shape). Reading = split a line into shapes and look each one up exactly.
-A shape that isn't in the library makes the line unreadable (None), never a guess.
+A shape that isn't in the library makes the line unreadable (None), unless the caller passes a guess
+(read_line) or which pixels are covered (read_line_hidden).
 
-The library is learned from OCR'd rows saved in captures/: each shape gets the label OCR gave it
-most often, so occasional OCR misreads are outvoted. Rebuild it with:
-    python font_reader.py --learn
+The library was learned from OCR'd rows saved in captures/ (--learn): each shape got the label OCR
+gave it most often, so occasional OCR misreads were outvoted; some shapes were added by eye since.
+Don't run --learn again: it writes the file anew from captures/, where no rows are saved any more
+(shop_reader.SAVE_SHOP_IMAGES). New shapes in names: tools/learn_mac_font.py (PATCH_UPDATE.md, 7).
 """
 import base64
 import glob
@@ -29,7 +31,7 @@ SPACE_AFTER_KEY = "__space_after__"   # per-letter space gap, for letters whose 
 MAX_TEXT_GAP = 20                 # no gap inside a name is wider than this
 INK_DIFF = 40      # a pixel is ink if it's this much darker than the line's background
 SPACE_GAP = 3      # blank columns between letters: 1-2 inside a word, 3+ between words
-MAX_LIGATURE = 4   # most letters one touching shape can contain
+MAX_LIGATURE = 4   # most letters align gives one touching shape
 
 
 def ink_mask(line):
@@ -102,7 +104,7 @@ def read_line(line, font, guess=None, max_gap=MAX_TEXT_GAP):
     than MAX_TEXT_GAP is kept, after a run of spaces as wide as the gap (wide_gap_spaces)."""
     ink = ink_mask(line)
     space_gap = font.get(SPACE_GAP_KEY, SPACE_GAP)
-    space_after = font.get(SPACE_AFTER_KEY, {})   # some letters (e.g. "t") leave a narrower gap
+    space_after = font.get(SPACE_AFTER_KEY, {})   # some letters (e.g. "M") leave a wider gap
     out, prev_end, guessed = [], None, 0
     for start, end in split_shapes(ink, font.get(JOIN_GAP_KEY, 0), max_gap):
         label = font.get(shape_key(ink, start, end))
@@ -273,8 +275,7 @@ def learn(samples, join_gap=0, learn_spacing=True, prune_bad=True):
     if join_gap:
         font[JOIN_GAP_KEY] = join_gap
 
-    # Space gaps: a common cutoff, plus per-letter cutoffs where a letter's gaps differ. Use the
-    # middle of the clean split; letters whose gaps overlap keep the common cutoff.
+    # Space gaps: a common cutoff, plus a letter's own where that misjudges fewer of its gaps.
     all_inside = sorted(g for gs in inside.values() for g in gs)
     all_space = sorted(g for gs in before_space.values() for g in gs)
     if learn_spacing and all_inside and all_space:
@@ -382,7 +383,7 @@ def _letter_word_starts(text):
 
 
 def capture_lines(text_x0):
-    """(name line, price line) image pairs from every saved capture (rows stacked 38px apart)."""
+    """(row, name line, price line) images from every saved capture (rows stacked 38px apart)."""
     import shop_reader as sr
     pairs = []
     for path in sorted(glob.glob(os.path.join(sr.CAPTURE_DIR, "**", "*_rows.png"), recursive=True)):
@@ -402,8 +403,8 @@ def save_font(font, path):
 
 
 if __name__ == "__main__" and "--learn-tooltips" in sys.argv:
-    # Tooltip title lines saved by the crawler's --learn-tooltips mode, labelled with the item
-    # name read exactly from the shop list.
+    # Tooltip title lines labelled with the item name read exactly from the shop list. Nothing adds
+    # to labels.jsonl any more: the crawler's --learn-tooltips saves whole tooltips, unlabelled.
     samples = []
     with open(os.path.join(TOOLTIP_SAMPLES, "labels.jsonl"), encoding="utf-8") as f:
         for entry in map(json.loads, f):

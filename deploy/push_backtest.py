@@ -1,21 +1,16 @@
-"""Copy the Backtest and Scalp tabs' data to the server's data folder, replacing what's there:
-central/backtest_web (research/backtest/export_web.py) -> /srv/market/data/backtest_web, and central/scalp_web
-(research/optimize/export_scalp.py, run by research/optimize/refresh_scalp.py) -> /srv/market/data/scalp_web.
-Needs the server's SSH key (~/.ssh/maple-lightsail.pem). The pages themselves (review/backtest.html,
-review/scalp.html) go with deploy/push_server.py.
+"""Copy a website tab's data made on this PC to the server's data folder, replacing what's there: central/<folder> ->
+/srv/market/data/<folder> (FOLDERS below: each name's folder and what makes it). Needs the server's SSH key
+(~/.ssh/maple-lightsail.pem). No restart needed: the server reads the files per request. The pages themselves
+(review/*.html) go with deploy/push_server.py.
 
-    python deploy/push_backtest.py                # backtest_web (as before)
+    python deploy/push_backtest.py                # backtest_web
     python deploy/push_backtest.py scalp          # scalp_web only
-    python deploy/push_backtest.py backtest scalp fair  # all three (refresh_scalp.py --push runs this)
-    python deploy/push_backtest.py fair           # the Fair price tab (research/fairprice/export_fair.py)
-    python deploy/push_backtest.py factors        # the Factors tab (research/optimize/refresh_factors.py)
-    ... --force                                   # also over a folder the server's own refresh publishes
-No restart needed: the server reads the files per request.
+    python deploy/push_backtest.py backtest scalp fair  # all three
+    ... --force                                   # also over a folder that is a symlink there
 
-Once the server refreshes these tabs itself (deploy/setup_scalp_server.py: /srv/market/data/scalp_web and
-backtest_web are symlinks to its own exports), a push would replace its newer result with this PC's older copy, and
-the server would then skip refreshing until a new scan arrives (code review 2.6). So a push to a symlinked folder is
-refused unless --force.
+Only a folder that is a symlink there (what deploy/setup_scalp_server.py's refresh would make) is refused without --force.
+The live refresh's (deploy/setup_refresh_server.py: fair_web, feed_web, equip_deviation_web, deviation_web) are plain
+folders: a push of fair, feed, equip_deviation or deviation replaces them, live prices included, without asking.
 """
 import argparse
 import os
@@ -25,14 +20,16 @@ import sys
 import tarfile
 import tempfile
 
-HOST = os.environ.get("MM_SERVER_HOST", "maplestory-market.com")   # (localhost: the refresh run on the server itself, deploy/setup_refresh_server.py)   # (by name: the server moved from 99.79.85.228 to 16.55.71.78, 2026-11-12, and the fixed address went nowhere)
+HOST = os.environ.get("MM_SERVER_HOST", "maplestory-market.com")   # (by name: its address changed on 2026-11-12; localhost: run on the server itself)
 KEY = os.path.expanduser(os.environ.get("MM_SSH_KEY") or os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = "/srv/market/data"
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
+# Made by, in this order: research/backtest/export_web.py, research/optimize/export_scalp.py, research/fairprice/export_fair.py,
+# research/optimize/export_feed.py, deploy/export_spots.py, and in research/optimize refresh_factors.py,
+# export_deviation.py, export_equip_deviation.py
 FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web", "spots": "spots_web",
-           "factors": "factors_web", "deviation": "deviation_web", "equip_deviation": "equip_deviation_web"}   # (factors: the Factors tab, research/optimize/
-           # refresh_factors.py; deviation: the Deviation tab, research/optimize/export_deviation.py)
+           "factors": "factors_web", "deviation": "deviation_web", "equip_deviation": "equip_deviation_web"}
 MARKER = {"spots_web": ("index.json", "img"), "factors_web": ("factors.json", "."),
           "deviation_web": ("quotes.json", "."), "equip_deviation_web": ("quotes.json", ".")}   # (the others: items.json and item/)
 
@@ -51,9 +48,9 @@ def remote_script(d, tar, force=False):
 
 
 def _rsync(src, d, force):
-    """The same push by rsync (owner, 2026-11-19: the refresh as fast as possible; fair_web is 209 MB, 1,670 files, but
-    each file changes only at its end): the live folder hard-linked to d.new on the server, rsync replaces each changed
-    file there with a new one built from the old (the live copy's files are never written), then the same swap.
+    """The same push by rsync, much faster (fair_web is 209 MB, but each file changes only at its end): the live folder
+    hard-linked to d.new on the server, rsync replaces each changed file there with a new one built from the old (the
+    live copy's files are never written), then the same swap.
     Returns the ssh exit of the last step (3: a symlinked folder, refused); raises when rsync isn't here or fails."""
     if not shutil.which("rsync"):
         raise RuntimeError("rsync not installed")
@@ -78,7 +75,7 @@ def push(name, force=False):
     d = f"{DATA}/{name}"
     try:
         r = _rsync(src, d, force)
-    except Exception as e:   # noqa: BLE001  (no rsync here, e.g. Windows, or it failed: the tar copy, as before)
+    except Exception as e:   # noqa: BLE001  (no rsync here, e.g. Windows, or it failed: the tar copy)
         print(f"rsync push of {name} not used ({type(e).__name__}: {e}): the tar copy", flush=True)
         r = _tar(src, name, d, force)
     if r == 3:

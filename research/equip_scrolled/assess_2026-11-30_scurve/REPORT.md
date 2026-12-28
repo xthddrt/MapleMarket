@@ -4,6 +4,9 @@ Owner: "can you check equipment discount rate s curve with all the data. as well
 than all the other S-curves for the same 2% lowest. and can you see what are all the items that we would have bought if we
 saw it as a quote and sale and all the ones close that we didn't and assess if we are modeling this suboptimally".
 
+Sections stand in the order they were worked: where two differ, the later one holds. What came of it: `FINAL_APPROACH.md`
+(live 2026-12-01, taken back 2026-12-02: OWNER_DECISIONS 75-78).
+
 Nothing live was changed. Data: central database to 2026-11-30 22:04, the server's equipment state of 21:23 (245,877
 equipment sales since 11-10, 1.13M listed copies since 11-15). Replay: every listing and price cut read from 11-15 to
 11-28 (13.1 days; the last 2 days need their later sales to be judged). Profit "at our list" = 0.97 x the lower of our
@@ -61,8 +64,7 @@ inside what pays. And the base already carries equipment's own cuts (the chance,
 
 - 57 of the 59 offers were read once and gone by the next visit; only 2 of the 573 cheap sales were read while still on
   offer. The deep bargains go before we read the shop: speed limits us there, not the bid.
-- Good buys we leave: the 28 near misses under the cap (Serpent's Tongue 399,999 +657k, Steel Slain 499,999 +480k, two
-  Blue Arten 289,000 +234k each, Dark Pilfer 38,888 +129k).
+- Good buys we leave: the 28 near misses under the cap (the second table below).
 - Rightly left: the 16 at the cap (Olympus, Sai, Steel Slain at 0.9-1.0 of base: thin gain, the losers are here).
 - Weak buys, none losing: Emerald Earrings 9,499 (next sales 10,000), Aqua Brace 22,222 (next 24,888), Cromi 178,000
   (no later identical sale).
@@ -391,7 +393,7 @@ Scrolls' gain is from 3.6 times live's buys, 2,343 of them netting under 5,000 e
 (418 buys, +18.04M; the pair there 2,072 buys, +20.42M). Equipment's narrow stretch: A 5, B 0 is the next safer pair
 (99 buys, +12.11M).
 
-### The floor on B, and A and B above it (2026-12-01, the standing proposal)
+### The floor on B, and A and B above it (2026-12-01)
 
 Owner: "for C value, there is a floor. the floor is cost of the trip to go buy it and the cost of listing it and holding
 a slot up ... first estimate what is the true floor opportunity cost. and use that as a limit when you look for optimal
@@ -441,7 +443,7 @@ to 11-28), the buys each rule makes, profit expected at our list price (0.97 x 0
 After the floor cost of every buy: live +43.98M, proposed +39.76M. Resale so far: live 3 losing scroll buys, proposed
 none. (The real record of the same days: 551 buys, 40.1M paid, about 49M expected.)
 
-### Two accounts taking turns: the floor, and A and C above it (2026-12-01, the standing proposal)
+### Two accounts taking turns: the floor, and A and C above it (2026-12-01)
 
 Owner: "say there is actually two accounts ... one buy all the buy order for a while then one store set up and the other
 swap. what will be the C cost for buy trips and store listing cost then for floor. re-assess. and quanitfy".
@@ -486,7 +488,7 @@ left out; live 81 and 1.29M).
 
 After the floor a buy: live +46.86M, proposed +44.66M.
 
-### Two accounts, each its own store, no hand-over: the floor, and A and C above it (2026-12-01, the standing proposal)
+### Two accounts, each its own store, no hand-over: the floor, and A and C above it (2026-12-01)
 
 Owner: "no there won't be any swaps. each account will only list and sell what they buy. so re-assess the floor c in that
 case. assuming both accounts has full meso buy all all the buy orders". (Supersedes the turn-taking section above.)
@@ -579,7 +581,7 @@ fair being unsure rather than buyers not minding. N 3-5 rests on 9 lots (the 202
 fair x (1 - 0.14 / sqrt(1 + sales in 3 d))). A test settles it: 3 days with equipment of N 6+ and items over 300k
 listed at +3%, their hours to sell against these.
 
-### Listing at fair, no discount: the floor and A and C again (2026-12-01, the standing proposal)
+### Listing at fair, no discount: the floor and A and C again (2026-12-01)
 
 Owner: "retest everything assuming we list right at fair rounded down to 3 digits and 999s no discount anymore on any
 of the items. what the ideal a,c pair is for all categories over all the items data history assuming 2 accounts both who
@@ -646,8 +648,8 @@ pinned to the study's 1.6 h at 0.95-0.99.
 | 1.01-1.02 | 26.7%, 3.7 | 19.0%, 4.7 | 36.3%, 2.6 |
 | 1.02-1.04 | 21.6%, 4.9 | 15.5%, 5.9 | 28.7%, 3.6 |
 
-- Scrolls and Etc: no real cost in speed down to no discount (1.8 h at 2% under, 1.9 h just under fair); the fall
-  starts right over fair. NX: 1% under is as fast as 2% (1.8 h), just under fair is 1.6 times slower (2.7 h).
+- Scrolls and Etc: no real cost in speed down to no discount; the fall starts right over fair. NX: 1% under is as fast
+  as 2%, just under fair is 1.6 times slower.
 - The same within items (each item against its own speed at 0.95-0.99) gives the same picture.
 - The price worth most per lot, 0.97 x r x fair less the hours at a slot-hour's cost (two accounts, 500): scrolls and
   Etc just under fair from a fair of 20k; NX 1% under up to about 100k, just under fair around 100-300k; dear items
@@ -677,8 +679,8 @@ rows split by the fair at the row's moment. Middle hours to sell one unit (share
 Rows: 120,117 / 100,061 / 281,567 / 131,865 / 35,998. Scrolls over 1M are 2 items only (left out). Under 100k the fall
 is gentler: scrolls 1.5 h at 0.95-0.98, 3.6 h at 1.02-1.04, 6.8 h at 1.08-1.15.
 
-- Dear items slow down MORE over fair than cheap ones: at 2-4% over, a 300k-1M item takes 8-9 h, about 5 times its
-  hours at 2-5% under; at 4-8% over 14-17 h; at 8-15% over one to two days.
+- Dear items slow down MORE over fair than cheap ones: at 2-4% over, a 300k-1M item takes about 5 times its hours at
+  2-5% under.
 - Each 1% more costs more hours the higher it goes. For a 500k scroll, the mesos gained per extra hour of waiting: to
   just under fair about 20,000; to 0-1% over 4,900; to 2-4% over 3,000; to 4-8% over 2,400; to 8-15% over 1,900. A
   slot-hour costs about 500 (two accounts) to 2,060 (one account), so on paper up to 4-8% over still pays and 8-15%
@@ -721,8 +723,7 @@ already sold when its shop was first read, and the middle hours that share means
 | 1.08-1.15 | 8.1 (13%) | 7.1 (14%) | 12.8 (8%) | 13.9 (8%) | 9.5 (11%) | 13.9 (8%) |
 | 1.15-1.30 | 11.5 (9%) | 10.0 (11%) | 18.1 (6%) | 17.5 (6%) | 15.2 (7%) | 24.4 (5%) |
 
-- Etc is like scrolls: no cost in speed down to no discount (1.7 h at 2-5% under and just under fair), 2.6 h right
-  over fair, 3.6 h at 2-4% over.
+- Etc is like scrolls: no cost in speed down to no discount.
 - Equipment falls off gently: just under fair is 12% slower than 2-5% under, 2-4% over 40% slower (NX and dear scrolls:
   75-80% slower there). N matters more than the price: N 16+ is sold twice as often by the first reading as N under
   16 (32% against 16-17% at 0.95-0.98), and for N under 16 the price makes no difference between 0.95 and 1.02.
@@ -731,7 +732,7 @@ already sold when its shop was first read, and the middle hours that share means
   later, partly because a reopened shop no longer shows its sold rows): what sells, sells early; the share is the
   evidence, the hours its reading.
 
-### List price 1% under fair; the floor and A and C for one account and for two (2026-12-01, the standing proposal)
+### List price 1% under fair; the floor and A and C for one account and for two (2026-12-01)
 
 Owner: "lets update our selling logic it is now 1% discount rounded down 3 digits + 999s"; the formulation "should be
 two ways to calculate it. one is when we only have 1 account ... relist after each buy and you have to close shop each
@@ -782,7 +783,7 @@ Last 7 days, expected at the 1% list (`last7_1pct_*_raw.txt`): live +50.25M (663
 +43.90M (383 buys, 34.10M); two accounts +45.62M (464 buys, 39.49M). Held out a day at a time: NX 0 losing; equipment
 2 (0.02M); scrolls 11-14 (0.7M), on the day prices fell when it is the day left out.
 
-### One A per kind, C by what is actually sold: the store replayed with its 18 slots (2026-12-01, the standing proposal)
+### One A per kind, C by what is actually sold: the store replayed with its 18 slots (2026-12-01)
 
 Owner: "i want it refit where A is the same for all situations and C can vary across the one account vs two account
 scenarios ... i feel like C might be too high ... if you actually remove C value in terms of a floor, what the ideal max
@@ -829,10 +830,9 @@ and L x the slot-hours the lot uses, L (what a slot-hour is charged) the one num
 - The floor used before was far too high: at a slot-hour of 2,000 the store stands nearly empty (2-3 lots) and gives
   up 10M of 37M. In this replay the profit sold keeps rising as C falls, in both cases: almost every lot sells in the
   end, so a low C costs waiting and stock, not profit.
-- With no floor two accounts sell +37.23M (3.44M a day; live +29.00M) but hold 121 and 171 lots on average (peak 583),
-  a lot waiting 32 h. A slot-hour of 350 keeps 95% of that (+35.27M) with 25 and 28 lots (peak 149); 500 keeps 90%
-  (+33.64M) with 11 and 11 (peak 82), about today's stock.
-- The same C needs more stock with one account (a slot-hour of 500: 16 lots, peak 90; live there 23, peak 129).
+- With no floor two accounts sell the most (3.44M a day) but pile up stock. A slot-hour of 350 keeps 95% of that, 500
+  keeps 90% with about today's stock.
+- The same C needs more stock with one account.
 - Not in the replay: a fall in price while a lot waits (the judged price is the next 24 h's; long waits are the
   risky ones); the bag's size; the 16 h in 24 an account may be online (the store's speed is set to today's fullness
   instead). Each lot takes a slot of its own (lots of one scroll would share one): on the careful side.
@@ -895,8 +895,7 @@ Two accounts:
   the time, because in quiet hours there are not enough offers that pass the no-losing-buy line (226 a day, against
   about 345 a day the 18 slots could sell). Under about 200 the charge no longer changes anything: C sits at the
   smallest value with no losing buy.
-- 250 gets 98% of the most (+36.48M of +37.24M) with about 60 lots an account and a 15 h wait; no charge gets the rest
-  with 120-170 lots an account (peak near 580) and a 32 h wait.
+- 250 gets 98% of the most with under half the stock and half the wait of no charge.
 - One account at 500 also uses only 8.5 of 18 slots; there the stock grows much faster as the charge falls (273 lots
   at 250), because every buy stops the store.
 
@@ -953,7 +952,7 @@ Dropping C at the same A adds 4.8M (62.5M to 67.3M) for 56 losing buys that lose
 9,999 copy; but it adds 4,960 scroll buys that net about 800 each. Keeping zero losers without any C needs a larger A
 and earns less (57.1M).
 
-### Two accounts, most profit, the stock held between 18 and 50 slots (2026-12-01, the standing proposal)
+### Two accounts, most profit, the stock held between 18 and 50 slots (2026-12-01)
 
 Owner: "assume you don't care about losing buys but just maximum profit. and A and C are both fully adjustable. for the 2
 account situation. the only thing you have to analyze is the inventory and slots management. so you want atleast 18 on
@@ -1054,7 +1053,7 @@ equipment 750), A 0-80 and C up to 8,000 searched a kind at a time, twice round.
 (The search put equipment at A 1, C 3,000, within 0.2M of A 2, C 1,000; the equipment rows only hold offers under
 0.80 x fair x N / (N + 2), so A under 2 is not fully tested.)
 Theoretical, no A and no C and every unit sold: 913 buys a day, 118.61M paid, +49.01M. The set keeps 85% of it on 47%
-of the mesos; with no A and no C the store cannot sell what is bought (44.5M of stock left).
+of the mesos.
 
 Bag slots for one account, two accounts, average | peak: equip 8 | 15; use 25 | 51; etc 1 | 3; deco 19 | 35; cash 1 | 3;
 all tabs together 54 | 101 (the tabs peak at different moments); both accounts together 172 at the peak.
@@ -1090,8 +1089,8 @@ Stat scrolls (live's least fair 10,000):
   (NX +7.80M at 40,000 and +7.84M with none; Etc +0.87M either way). Raising NX's to 60,000 loses 0.26M, to 80,000 1.8M.
 - Equipment (live 60,000 of list fair): the rows hold nothing under 60,000, so a lower cutoff cannot be tried here.
   Every step up loses much (80,000: 1.8M; 100,000: 3.0M; 200,000: 6.2M); equipment returns 1.3 per meso paid and
-  60-100k a day per bag slot, the best of the four: a lower equipment cutoff is the one most worth testing, with the
-  rows rebuilt without the 60,000 gate.
+  60-100k a day per bag slot, the best of the four: a lower equipment cutoff is the one most worth testing
+  (next section).
 
 ### Equipment under 60,000: the rows rebuilt without the gate (2026-12-01)
 
@@ -1128,8 +1127,8 @@ Equipment at A 2, C 1,000, the least list fair moved (the other kinds as fitted,
 
 ## The consolidated proposal (2026-12-01)
 
-See `PROPOSAL.md`: list at 0.99 x fair; bid u x (0.80 x fair x N/(N+A) - p) >= C; A / C fitted per kind on the last 14
-days by `refit_proposal.py` (a slot-hour worth 500 with one account, 100 with two; the leanest pair within 2% of the most
+`PROPOSAL.md` as first written: list at 0.99 x fair; bid u x (0.80 x fair x N/(N+A) - p) >= C; A / C fitted per kind on the
+last 14 days by `refit_proposal.py` (a slot-hour worth 500 with one account, 100 with two; the leanest pair within 2% of the most
 earned). One account: scrolls 8 / 2,000, NX 2 / 2,345, Etc 1 / 1,745, equipment 2 / 8,000: +37.75M against live +26.03M.
 Two accounts: 10 / 1,500, 8 / 750, 0 / 500, 1 / 4,000: +42.28M against live +26.39M. Raw: `refit_proposal_raw.txt`.
 
@@ -1235,7 +1234,7 @@ times our measured ratio to it; within 5% of the most profit, the fewest buy tri
 ## Fifth version: the market's speed is a listing's, not the item's flow (2026-12-01)
 
 Owner: "why is estiamted hours to sell for the market so low for scrolls 500+ for n and nx 300+ ... are we properly
-accounting for the stores that have quotes at fair prices and not sold when we checked". He was right. Scripts:
+accounting for the stores that have quotes at fair prices and not sold when we checked". Scripts:
 `speed_by_n.py` (writes `market_listing_hours.json`), `speed_fit.py`, `refit_proposal.py` (54 s). Raw:
 `speed_by_n_raw.txt`, `speed_fit_raw.txt`, `refit_trips_raw.txt`; the flow version: `refit_trips_flow_raw.txt`.
 
@@ -1529,9 +1528,7 @@ Raw: `refit_trips_raw.txt` (TWO=both, LIST_ORDER=value); the in-turns run: `refi
 
 Owner: "yes i like that. for 2 accounts set that up as the logic of selling. now show me what the new fit is for A and C
 given that". `refit_proposal.py` now defaults to TWO=both, LIST_ORDER=value and TTS_FILE=sale_time.json; rerun gives
-the same fit: A scrolls 8, NX 1, Etc 0, equipment 1; one account C 3,000 / 500 / 1,500 / 16,000 (64 trips a day,
-+38.12M); two accounts C 2,000 / 250 / 500 / 1,500 (124 trips, +45.43M). Only the research replay: the runner's own
-selling code is not touched.
+the same fit as the shared-A refit above. Only the research replay: the runner's own selling code is not touched.
 
 ## How equipment sells in the replay: the fixed wait fixed (2026-12-01)
 

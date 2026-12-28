@@ -1,21 +1,20 @@
-"""Live test (owner, 2026-10-11 night): a buy signal from this PC makes the money account buy for real.
+"""Live test (owner, 2026-10-11): a buy signal from this PC makes the money account buy for real.
 
-Run on a scraping PC (not the money account), in the game, in a Free Market room entered the usual way (the
-character standing where the mover leaves it; it isn't moved):
+Run on a scraping PC (not the money account), in the game, in a Free Market room entered the usual way, or in the
+Entrance (it then goes into room N, 1 by default, and back out at the end):
 
-    .venv\\Scripts\\python tests/order_test_send.py
+    MM_DISPLAY=:6 linux/own_display.sh .venv/bin/python tests/order_test_send.py [--room N]
 
 It reads the room's shops one by one, as a crawl does (nothing is bought here; the shops read are saved as usual),
-until it finds an
-offer read exactly whose bundle costs under buyer.TEST_MAX_MESOS (100) mesos, then sends a TEST buy order for one
-bundle of it (machine "<this PC>-test": buyer.TEST_TAG) with where the shop is (channel, room, sign point, title,
-seller, slot), and leaves the shop. The money account (config "money_account" and "buy_live" true, its scraper
-running) claims it within seconds, goes to the channel and room, opens that shop and buys exactly that one bundle
-(buyer.TEST_ORDERS: the row re-read and the total checked; the pricing rules not applied), then reports and goes
-back to its scraping. This script then watches the server's queue until the order is claimed and done.
+until it finds an offer read exactly whose bundle costs under buyer.TEST_MAX_MESOS mesos, then sends a TEST buy order
+for one bundle of it (machine "<this PC>-test": buyer.TEST_TAG) with where the shop is (channel, room, sign point,
+title, seller, slot), and leaves the shop. The server closes it at once if it is no buy at our prices; else the money
+account (config "money_account", "buy_live" and "accept_test_orders" true, its runner up) claims it, goes to the
+channel and room, opens that shop and buys that one bundle (its own pricing rules not applied), then reports. This
+script watches the server's queue until its "open" is 0 (45 min at most).
 
 Logs: here, logs/orders.jsonl ("sent" with the order id); on the money account, its crawl log ("=== buy order trip",
-"TEST ORDER <id> ...", "order <id>: bought ..."), logs/orders.jsonl and logs/buys.jsonl ("test_order": <id>).
+"BUY ... (order <id>, ...", "order <id>: bought ..."), logs/orders.jsonl and logs/buys.jsonl ("test_order": <id>).
 """
 import os
 import sys
@@ -69,7 +68,7 @@ sr.bring_to_front(hwnd)
 time.sleep(0.5)
 if not login.ensure_in_game(hwnd):
     raise SystemExit("not in the game")
-want = int(sys.argv[sys.argv.index("--room") + 1]) if "--room" in sys.argv else 1   # (default room 1; task_runner --script passes no arguments)
+want = int(sys.argv[sys.argv.index("--room") + 1]) if "--room" in sys.argv else 1   # (default room 1)
 where = rm.where_am_i(hwnd, fresh=True)
 ch = channel.current_channel(hwnd)
 if ch is None:

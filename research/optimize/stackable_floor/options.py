@@ -1,5 +1,4 @@
 from base import *
-import statistics as st
 prof = lambda o: o["units"] * (0.97 * list_price(o["F"]) - o["each"])
 def visits(rows, thr=0):
     v = collections.defaultdict(list)

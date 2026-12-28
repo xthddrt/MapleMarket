@@ -10,7 +10,8 @@ sales"). Research only: nothing on the website, no buyer.
     reading); each weighs its mesos at fair (one copy: fair).
   - The 1% points and the fit as fit_bid_scurve.py (its S, points, fit): the mesos-weighted 1% every 0.05 decade of fair,
     their 16-84% range by resampling items; the half-way fair and steepness minimizing the mesos-weighted 1% pinball
-    loss, the ceiling 0.75 (the owner's for the other kinds) and the floor at the lowest 1% point.
+    loss, the ceiling the owner's for the other kinds (fit_bid_scurve's CEILING: 0.75 then, 0.80 since 2026-11-26) and the
+    floor at the lowest 1% point.
 """
 import argparse
 import os
@@ -32,8 +33,8 @@ def lots(m, every=False):
     ok = np.isfinite(m["fair"]) & (m["ident"] if not every else True)
     d = pd.DataFrame({"x": m["fair"], "r": 10 ** (m["y"] - m["fair"]), "w": 10 ** m["fair"],
                       "key": [r["item"] for r in m["rows"]], "sale": m["real"]})[ok]
-    # offers: the copies seen listed below fair (a copy seen listed and then sold is one too), as the Deviation tab's fit; a copy
-    # seen only sold is a sale alone (counting it as an offer too counted every sold bargain twice: 2026-11-21, undone)
+    # offers: the copies seen listed below fair (a copy seen listed and then sold is one too), as the Deviation tab's fit; a
+    # copy seen only sold is a sale alone (as an offer too, every sold bargain would count twice)
     off = d[~d.sale & (d.r < 1)]
     keep = off.groupby("key", group_keys=False).apply(lambda g: g.nsmallest(max(1, int(np.ceil(len(g) * FB.OFFER_SHARE))), "r"))
     return pd.concat([d[d.sale], keep]).reset_index(drop=True)

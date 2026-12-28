@@ -1,7 +1,7 @@
 #!/bin/bash
-# The buyer/seller displays' report timers kept over a reboot (owner, 2026-12-17: "lets set it up auto restart everything
-# after a reboot"): mm-buyer-report-N.timer, buyer_report.py every 2 minutes from display N's checkout, as a unit file in
-# ~/.config/systemd/user, enabled, in the place of the one made with systemd-run (gone at each reboot and made again by hand).
+# The buyer/seller displays' report timers kept over a reboot (owner, 2026-12-17): mm-buyer-report-N.timer,
+# buyer_report.py every 2 minutes from display N's checkout, as a unit file in ~/.config/systemd/user, enabled
+# (one made with systemd-run is gone at each reboot).
 # The runner's own report at a sale or a buy (buyer_report.kick) starts the same service. Run again: the files written anew.
 #
 #   linux/buyer_report_timers.sh N [N ...]             (HOME-2: 8 9 11)

@@ -1,6 +1,6 @@
 """data_lag variant: does the lagged book contain the very quote being lifted (its own earlier observation), so that
 its channel minimum sits at or below the quote's own price and the buy test fails?"""
-import sys, math
+import sys
 import numpy as np, pandas as pd
 sys.path.insert(0, "/Users/sallyliu/MapleMarket/research/backtest")
 import engine

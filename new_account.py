@@ -1,27 +1,23 @@
 """A new account with no character yet, met at character select: the runner makes its character and walks it to the Free
-Market itself (new-to-fm/new_to_fm.py --from create), then goes on scraping (owner, 2026-12-12: "for the scraper runner
-code, can you automatically point it to new to fm logic if it doesn't see a character created? so i can just say run
-scraper and it gets it done end to end").
+Market itself (new-to-fm/new_to_fm.py --from create), then goes on scraping (owner, 2026-12-12).
 
-When (login._login_try, at character select): at once, no Select a character clicked first (owner, 2026-12-16: "there is
-no character so why does it keep clicking select character. it should directly click new character create"; until then
-Select a character was clicked for NEW_ACCOUNT_AFTER_S with nothing happening first), when this display has never had a
-character: none of its crawl logs read a room ("Done: "), it was never in the game since this file came
-(logs/had_character, written at every login that gets in), and no new_to_fm reached the FM here (logs/new_to_fm.done).
+When (login._login_try, at character select): at once, no Select a character clicked first (owner, 2026-12-16), when this
+display has never had a character: none of its crawl logs read a room ("Done: "), it was never in the game
+(logs/had_character, written at the first login to get in), and no new_to_fm reached the FM here (logs/new_to_fm.done).
+The marks name their account: another account's don't count (the display was given to this one; owner, 2026-12-20).
 
-Once only: a run that started and didn't reach the FM (logs/new_to_fm.started, no .done) is never started again by
-itself. A stage that stops leaves the game as it is for a look (new-to-fm/README.md, "When a stage stops"; owner,
-2026-12-10: "stop pass it to the claude, let them figure it out"), and a second run from the start could make a second
-character. The runner then waits, saying so in its log every HOLD_SAY_S and in an alert, until whoever looks runs
-new_to_fm.py --from STAGE by hand to the FM (which writes .done) or stop_now.txt. Every line of the run and of the wait
-holds PREFIX, so the keeper (linux/keep_runner.sh, waits_on_purpose) doesn't restart a runner busy at it.
+It runs again by itself only where no second character can come of it:
+- the VPN exit moved in create before any name was taken (new_to_fm.py's MOVED_UNMADE; mini-10 :9, 2026-12-17): the
+  client is restarted on a new exit (login.restart_or_stop) and, at character select again, create runs again, at most
+  MOVED_RETRIES times a display (logs/new_to_fm.moved counts them);
+- the last run ended in setup, route or fm (logs/new_to_fm.stage) and the runner was started again: new_to_fm.py
+  --resume, at most RESUMES times (logs/new_to_fm.resumed counts them).
 
-But a run whose VPN exit moved in create before any name was taken (new_to_fm.py's MOVED_UNMADE: nothing made, so no
-second character can come of it) isn't held: the client is restarted on a new exit (login.restart_or_stop, as the
-runner's own drift restart) and, at character select again, create runs again, at most MOVED_RETRIES times a display
-(logs/new_to_fm.moved counts them). (mini-10 :9, 2026-12-17 18:33: the exit moved 2 s into create, the run stopped for a
-look and the runner held for the owner, who saw nothing happen: "what went wrong. what is the fix. upgrade the code and
-fix this issue".)
+Any other run that started and didn't reach the FM (logs/new_to_fm.started, no .done) is held: the game is left as it is
+for a look (new-to-fm/README.md, "When a stage stops"), and the runner waits, saying so in its log every HOLD_SAY_S and
+in an alert, until whoever looks runs new_to_fm.py --from STAGE by hand to the FM (which writes .done) or writes
+stop_now.txt. The lines of the run and of the wait hold PREFIX, so the keeper (linux/keep_runner.sh, waits_on_purpose)
+doesn't restart a runner busy at it.
 """
 import os
 import queue
@@ -31,11 +27,11 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-NEW_ACCOUNT_AFTER_S = 45   # Select a character clicked this long (every login.CLICK_AGAIN_S) with no answer
+NEW_ACCOUNT_AFTER_S = 45   # from character select on, the login gets at least this + 15 s more (any account's)
 QUIET_S = 300              # a line in the runner's log at least this often while the run is quiet (the keeper's STALL_MIN)
 HOLD_SAY_S = 300           # while waiting for a look: the line again this often
-RESUMES = 3               # a run cut short with the display (stage setup, route or fm) resumed this often by itself
-HOLD_LOOK_S = 30           # ... and its .done / stop_now.txt looked for this often
+RESUMES = 3                # a run that ended in setup, route or fm resumed at most this many times by itself
+HOLD_LOOK_S = 30           # while waiting for a look: .done and stop_now.txt looked for this often
 PREFIX = "new-to-fm: "
 MOVED_UNMADE = 75          # new_to_fm.py's exit: the VPN exit moved in create before any name was taken (nothing made)
 MOVED_RETRIES = 3          # ... restarted on a new exit and create run again by itself at most this many times a display
@@ -75,13 +71,12 @@ def _whose(path):
 
 
 def _mine(path):
-    w = _whose(path)
-    return w is not None and w in ("", _account())
+    return _whose(path) in ("", _account())
 
 
 def mark_in_game():
     """This display has a character (the login got into the game): never a new-to-fm run here. Only a display's runner
-    (MM_DISPLAY, as own_display.sh and the keeper set it): an offline test of the login marks nothing."""
+    (MM_DISPLAY, as the keeper and the shifts set it): an offline test of the login marks nothing."""
     if os.environ.get("MM_DISPLAY") and not _mine(_path("logs", "had_character")):
         _stamp(_path("logs", "had_character"))
 
@@ -108,7 +103,7 @@ def had_character():
     if _mine(_path("logs", "had_character")) or _mine(_path("logs", "new_to_fm.done")):
         return True
     if _whose(_path("logs", "had_character")) is not None:
-        return False   # (another account's mark: the display was given to this one, owner 2026-12-20; its crawl logs are the old one's)
+        return False   # (another account's mark: the crawl logs are that account's too)
     if _read_a_room():
         mark_in_game()
         return True
@@ -116,7 +111,7 @@ def had_character():
 
 
 def wanted():
-    """At an unanswered character select: this display's account gets its character made (a display's runner only)."""
+    """At character select: this display's account gets its character made (a display's runner only)."""
     return bool(os.environ.get("MM_DISPLAY")) and not had_character()
 
 
@@ -192,9 +187,8 @@ def make(log=print):
             at = open(started).read().strip()
         except OSError:
             at = "?"
-        # (its character made, the run cut short with the whole display: the keeper's restart after a GPU hang or a dead
-        #  exit. Again from character select through setup to the stage it was at, up to RESUMES times; owner,
-        #  2026-12-20: "fix that in the code. and get new to fm improved so it can deal with this")
+        # (cut short with its character made, e.g. by the keeper's restart after a GPU hang or a dead exit: again from
+        #  character select through setup to the stage it was at; owner, 2026-12-20)
         try:
             stage = open(_path("logs", "new_to_fm.stage")).read().split()[0]
         except (OSError, IndexError):

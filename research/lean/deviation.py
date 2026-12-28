@@ -1,7 +1,6 @@
-"""The Deviation tab (research/optimize/export_deviation.py: its rule, its file) from the lean refresh's own pieces: the
-Fair tab's table and lines just made (fair.py's files), the items ever listed more than one to a slot and the sale
-of each item that made it enough for the buy rule (XD.min_sales) kept between runs, the last WINDOW_H hours' listings by
-the scans' time index. The same rows in the same file (XD.row, XD.meta_of).
+"""The Deviation tab (research/optimize/export_deviation.py: its rule, its rows, its file) from the lean refresh's own
+pieces: the Fair tab's table and lines as the last refresh left them (sales_fair.py's files), what is kept between runs
+(_stackable, _tenth_sale), and the last WINDOW_H hours' listings by the scans' time index.
 """
 import bisect
 import json
@@ -15,8 +14,8 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 for _p in (os.path.join(os.path.dirname(HERE), "optimize"), REPO):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-import export_deviation as XD  # noqa: E402  (its constants, item kinds, rows and meta; stdlib and pricing.py only)
-import sales_fair as fair  # noqa: E402  (its state's meta, rnd, an item's line)
+import export_deviation as XD  # noqa: E402  (its constants, item kinds, rows and meta; no pandas)
+import sales_fair as fair  # noqa: E402  (its state's meta, an item's line)
 
 
 def _stackable(db, st):
@@ -32,10 +31,9 @@ def _stackable(db, st):
 
 
 def _tenth_sale(db, st, kinds):
-    """{item: when the last sale its kind needs was seen (ms)} of the items that have that many (XD.min_sales of its
-    pricing kind, kinds: XD.rule_kinds; the 10th until 2026-12-13, hence the name): an offer is shown only when its item
-    had that many sales known before it. Kept, with the sale times of the items still under that many; only the sales
-    added since the last run are read."""
+    """{item: when it had the sales its kind needs (ms)} of the items that have that many (XD.min_sales; the 10th sale
+    until 2026-12-13, hence the name): an offer is shown only when its item had them before it. kinds: XD.rule_kinds.
+    Kept, with the sale times of the items still under that many; only the sales added since the last run are read."""
     t10 = {int(k): v for k, v in fair.meta(st, "d_tenth", {}).items()}
     few = {int(k): v for k, v in fair.meta(st, "d_few", {}).items()}
     last = fair.anchor(db, st, "d_last_sale")   # (checked as the fairs' own: the server's sales numbered again)
@@ -48,14 +46,14 @@ def _tenth_sale(db, st, kinds):
             if len(v) >= need:
                 t10[iid] = sorted(v)[need - 1]
                 del few[iid]
-    for k, v in (("d_tenth", {str(k): v for k, v in t10.items()}), ("d_few", {str(k): v for k, v in few.items()})):
-        fair.set_meta(st, k, v)
+    fair.set_meta(st, "d_tenth", t10)
+    fair.set_meta(st, "d_few", few)
     fair.mark(db, st, "d_last_sale", last)
     return t10
 
 
 def build(db, st, fair_out, hours=XD.WINDOW_H):
-    XD.FAIR = fair_out   # (its items(): the Fair tab's table just made)
+    XD.FAIR = fair_out   # (its items() reads the Fair tab's table there)
     buy = {int(i) for i in XD.trade_items.buy_ids(db)}
     stack = _stackable(db, st)
     XD.stackable = lambda _db: stack

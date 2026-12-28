@@ -35,7 +35,6 @@ Causality: the pass processes events in time order; predict() reads the state af
 time < t (searchsorted side='left'). Sales enter at t_known; a quote reading counts in a tick's book only
 if t_obs < tau and not (valid_until < tau).
 """
-import os
 import sys
 
 import numpy as np

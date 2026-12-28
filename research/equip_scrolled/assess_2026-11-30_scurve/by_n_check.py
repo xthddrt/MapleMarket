@@ -1,7 +1,6 @@
-"""Is one sale speed per kind fair to every N? (owner, 2026-12-01: "the equipments is incorrect. with A being zero ...
-you are grouping all N values in one ... probably true for all items and N values"). By N: what became of EVERY real buy
-(speed_fit.py's lots are the ones that sold: the unsold were left out), and what the replay's speed says for the same
-lots; then the equipment offers the rule would buy, by N: judged profit, losers, never resold.
+"""Is one sale speed per kind fair to every N? (owner, 2026-12-01: equipment's A of zero is wrong, it comes from grouping
+all N in one, probably so for every kind). By N: what became of EVERY real buy (speed_fit.py's lots are the ones that
+sold: the unsold were left out); then the equipment offers the rule would buy, by N: judged profit, losers, never resold.
 
     MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python by_n_check.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 """
@@ -12,7 +11,6 @@ import speed_fit as SF
 SS = TB.SS
 
 BUCK = {"stackable": (0, 50, 150, 500, 1e9), "NX piece": (0, 20, 60, 200, 1e9), "equip piece": (0, 3, 6, 12, 25, 1e9)}
-KI = {"stackable": 0, "NX piece": 1, "equip piece": 3}
 
 
 def count_n(key, t):

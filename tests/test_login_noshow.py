@@ -1,9 +1,8 @@
 """A game that shows none of its login screens in a whole login try is restarted at once, everything fresh, past the
-restart guard, on any try (linux-home-2 :5, 2026-12-04 17:14: the game's window white after PLAY; the guard had it
-"stopped for the owner" and the login loop's tries and wait would have kept it ~17 min; owner: "add logic to code to
-restart faster in these kinds of stalled situation"). At most login.NOSHOW_FORCED_MAX an hour; a game that showed a
-login screen and stuck there is as before. And account_recover_mac.run's look at a dead VPN exit now comes for a fresh
-restart too (the dead exit noted, so the sandbox doesn't resume it), not for a new exit.
+restart guard, on any try (linux-home-2 :5, 2026-12-04: the game's window stayed white after PLAY; owner: restart faster
+when stalled like this). At most login.NOSHOW_FORCED_MAX an hour; a game that showed a login screen and stuck there: only
+the first try's restart, under the guard. And account_recover_mac.run looks for a dead VPN exit before a fresh restart
+too (the exit noted, its tunnel taken down), not before one that takes a new exit anyway.
 Offline: screens, the restart and the VPN faked.
 
     python tests/test_login_noshow.py      ends with FAILURES: n
@@ -12,6 +11,7 @@ import os
 import sys
 import tempfile
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as arm  # noqa: E402
@@ -65,7 +65,7 @@ try:
     login._login_try(1, log=q, may_restart=False)
     checks.append(("... an hour on: again", len(runs), 1))
 
-    # a login screen seen, then stuck: as before (only may_restart's, under the guard)
+    # a login screen seen, then stuck: only may_restart's, under the guard
     frame[0] = "login"
     login._noshow_forced.clear()
     runs.clear()
@@ -91,7 +91,7 @@ finally:
      login._close_launcher) = saved
     login._noshow_forced.clear()
 
-# account_recover_mac.run: the dead-exit look for a fresh restart too, not for a new exit (its tunnel goes down anyway)
+# account_recover_mac.run's dead-exit look
 asaved = {k: getattr(arm, k) for k in ("close_game", "close_launcher", "restart_everything", "_launch",
                                        "close_signin_browser", "_alert", "GUARD_FILE", "vpn_dead", "_cfg")}
 gsaved = (arm.gio.find_window, arm.gio.input_permission_warning, vpn_quality.note_drop)
@@ -119,9 +119,4 @@ finally:
         setattr(arm, k, v)
     arm.gio.find_window, arm.gio.input_permission_warning, vpn_quality.note_drop = gsaved
 
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

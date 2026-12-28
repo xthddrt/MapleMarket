@@ -1,9 +1,10 @@
-"""A runner started with our own store open (owner, 2026-12-10 18:41: "it got stuck on close shop popup ... fix it"): the
-leftovers' check (room_mover.clear_leftovers) closes it with CLOSE STORE and its confirmation (store.close_store), not Esc
-and LEAVE STORE, which left the "close the store?" box up; another player's shop window still goes by leave_shop.
+"""A runner started with our own store open (owner, 2026-12-10: it got stuck there): the leftovers' check
+(room_mover.clear_leftovers) closes it with CLOSE STORE and its confirmation (store.close_store), not Esc and LEAVE STORE,
+which left the "close the store?" box up; another player's shop window still goes by leave_shop.
 Offline, no game input. Run: python tests/test_leftover_store.py      ends with FAILURES: n"""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import channel  # noqa: E402
@@ -37,8 +38,4 @@ checks.append(("... logged", log, ["  our store was open: closing it"]))
 checks.append(("another player's shop window: leave_shop as before", run((100, 100), False)[0], ["leave_shop"]))
 checks.append(("no shop window: nothing", run(None, False)[0], []))
 
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in checks:
-    print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

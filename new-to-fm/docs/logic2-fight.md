@@ -1,13 +1,10 @@
 # Logic 2: attacking mobs close by, picking up after (owner's Maple Island run, seg2e 14:11:54-14:35:23)
 
-> Written for `new-acc-to-fm/`, the first version, which was folded into `new-to-fm/` on 2026-12-03 (owner: "we have new acc
-> to fm and new to fm folder. we should just have one with all the most correct logic"). Its code is `new-to-fm/`'s
-> now, under the same names. Its sketches over this recording (`fight_loop.py`, `upkeep.py`, `fight_review.py`) live in
-> `new-to-fm/maple_island.py` and `input_review.py`; the old files are in git history (`git show d456c53:new-acc-to-fm/<file>`).
+> A record of the recording (`LEVEL15_RECORDING.md`, 2e); what runs now: `../maple_island.py`.
+> `fight_loop.py`, the sketch below: `git show d456c53:new-acc-to-fm/fight_loop.py`.
 
-Source: ~/MapleMarket/captures/level15/seg2e-20261127-141154/ (packets-decoded.jsonl, input.jsonl). Keys per the 2a
-set-up: C = attack, Shift = jump, Z = pick up. Code: ~/MapleMarket/mob_packets.py (parsers, `python new-to-fm/mob_packets.py`
-selfcheck on real bodies: ok), ~/MapleMarket/new-acc-to-fm/fight_loop.py --show (rules over the recording; presses nothing).
+Source: `captures/level15/seg2e-20261127-141154/` (packets-decoded.jsonl, input.jsonl). Keys per the 2a set-up: C = attack,
+Shift = jump, Z = pick up. Code: `new-to-fm/mob_packets.py` (parsers; run alone, it checks itself on real bodies).
 Bodies below are whole messages, the 2-byte opcode first (client: wire opcode). Build 2026-11-24 numbers.
 
 ## Messages
@@ -26,7 +23,7 @@ Bodies below are whole messages, the 2-byte opcode first (client: wire opcode). 
 | C 0x329 pick up (36 B) | our x,y@11, drop id@15 | confirmed (94/94 within 0.4 s of Z) |
 | S 0x85 (6 B) | u32@2 mesos picked up | supported (57 = the 57 meso pick-ups) |
 | S 0x7e EXP-only (19 B) | bytes 3-8 = 00 01 00 00 01 00, EXP so far u32@9 | supported (+2,+4,+6,+8 a kill) |
-| not read | S 0x43c (mob id + our char id, 638), S 0x448 (mob id + char id, 96; maybe a mob touching us), S 0x3d7 (mob moves by another controller), S 0x484, the mob's template id (not plain anywhere in the spawn) | unknown |
+| not read | S 0x43c (mob id + our char id, 638), S 0x448 (mob id + char id, 96; maybe a mob touching us), S 0x484, the mob's template id (not plain anywhere in the spawn) | unknown |
 
 ## The owner's rules, as numbers
 
@@ -41,12 +38,12 @@ Bodies below are whole messages, the 2-byte opcode first (client: wire opcode). 
   the drop lay |x| 4-105 px (median 68) from where we stood at the kill; Z pressed 252 times for 94 pick-ups (~2.7).
 - EXP a kill: 2, 4, 6, 8 (mob kinds), 15 and more for a few.
 
-## new-acc-to-fm/fight_loop.py --show
+## The sketch: fight_loop.py --show
 
 Rules: attack a mob on our height within 85 px (face it, hold C); else pick up our drops within 120 px (walk to it,
 Z until S 0x46f); else walk toward the nearest mob on our height within 400 px. Over the recording, leaving out
 travel moments: agrees with the owner 71% (reach 55: 64%, 65: 69%, 75-100: 71-72%). The rest is timing: positions
 every ~0.5 s, the owner holds C a moment before or after the mob is in reach, and walks a little closer than 85.
 
-Not done: a live loop (key holds, Z repeats, the mob's height by foothold), mob template ids (names), mobs controlled
-by another player (S 0x3d7), being hit (S 0x448?) and HP (logic 3's).
+Still unknown: mob template ids (names), being hit (S 0x448?). S 0x3d7, a mob moved by another player, is read since
+(`mob_packets.mob_move_other`).

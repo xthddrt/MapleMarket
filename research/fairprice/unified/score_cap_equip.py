@@ -1,9 +1,8 @@
 """The 10th-percentile-ask cap on equipment copies only (owner, 2026-12-02: "Yes, equipment only"; score_cap.py had it for
 every item). Equipment sales (identical copies, the copy itself left out of its own fair): today's fair against the same
-capped at the 10th-percentile ask, by mesos, by price tier, item by item and sale by sale; the whole market with only
-equipment capped. stall4's parts.
+capped at the 10th-percentile ask, by mesos, by price tier, item by item and sale by sale. stall4's parts.
 
-    <repo>/.venv-research/bin/python score_cap_equip.py <outdir with eq/parts_equip.pkl> [<score_cap_raw.txt>]
+    <repo>/.venv-research/bin/python score_cap_equip.py <outdir with eq/parts_equip.pkl>
 """
 import pickle, sys
 import numpy as np

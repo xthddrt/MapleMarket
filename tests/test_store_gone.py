@@ -1,7 +1,6 @@
-"""The lone buyer knows when its store is gone (store_policy.store_gone; owner, 2026-11-25: "when you are sold out the
-store automatically exits ... so you don't think your in store when you actually arent"): by the server's list of our
-store, sent whole at every sale (:8's own of that morning: one scroll at 15,999, listed 09:11:13, sold 09:38:48), and by
-the screen only without a fresh recording.
+"""The lone buyer knows when its store is gone (store_policy.store_gone; owner, 2026-11-25: the game closes a
+store once it's sold out): by the server's list of our store, sent whole at every sale (:8's own of that morning: one
+scroll at 15,999), and by the screen only without a fresh recording.
 Run: python tests/test_store_gone.py"""
 import json
 import os
@@ -10,6 +9,7 @@ import sys
 import tempfile
 import time
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_numbers  # noqa: E402
@@ -54,8 +54,4 @@ checks.append(("the row sold, nothing left in the store: the game closed it",
                (ps.store_list(since), store_policy.store_gone(since, 7)), ([(2043101, 0, 15999)], True)))
 checks.append(("... the screen never asked while the recording tells", looks, [7, 7]))
 
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in checks:
-    print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

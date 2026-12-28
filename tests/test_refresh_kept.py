@@ -1,6 +1,5 @@
 """The refresh works out again only what something came in for, and the buyers' table is the same as with all of it worked out
-again (owner, 2026-12-25: "make sure the calculations are done exactly to the logic we want but optimized with least time and
-computations needed"; OWNER_DECISIONS 333; research/lean/sales_fair.py entries, write_equip, Quotes' num table).
+again (owner, 2026-12-25; OWNER_DECISIONS 333; research/lean/sales_fair.py entries, write_equip, Quotes' num table).
 
 Forty refreshes of made-up sales, offers and buy orders of eight copies of two caps and an ore, on two states side by side: one goes
 on from what it kept, the other forgets it before every refresh:
@@ -30,6 +29,7 @@ with contextlib.redirect_stdout(io.StringIO()):   # (its made-up tables; its own
 import equip_feed as EF  # noqa: E402
 import never_sold  # noqa: E402
 import sales_fair as SF  # noqa: E402
+from conclude import conclude
 
 TMP, checks, rnd = tempfile.mkdtemp(), [], random.Random(5)
 os.environ["MARKET_OPS_DB"] = os.path.join(TMP, "ops.db")
@@ -134,10 +134,4 @@ refresh("kept")
 got = never_sold.read(st, lambda k: k.split("|", 1)[-1] in {EF.copy_key(s) for s in STATS} or "|" not in k)
 checks.append(("never sold: in the pages' list with its one offer", [(k.split("|")[0], round(10 ** q), c) for k, q, _, _, c, _ in got], [("1002001", 5_000_000, 1)]))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(bool(bad))
+conclude(checks)

@@ -1,12 +1,11 @@
 """Web data for the website's Fair price tab (review/fair.html, served by review_server.py at /fair): every item's fair
-price (fair_v3, the settled model) with its ±1 sigma band over the item's whole history, and every sale and quote seen.
+price (fair_simple) with its ±1 sigma band over the item's whole history, and every sale and quote seen.
 
     <repo>/.venv-research/Scripts/python <repo>/research/fairprice/export_fair.py [--out central/fair_web] [--step-min 10]
 (research/optimize/refresh_scalp.py runs it after the caches are rebuilt; deploy/push_backtest.py fair copies it.)
 
-The fair line is causal (each point uses only what was known before its time), with the model's constants fitted on
-all the data up to the snapshot's end (this tab shows history, it doesn't backtest). Prices are mesos per item, not
-logs. Writes (no seller names) items.json {"meta", "items"} and item/<key>.json in the Backtest/Scalp series format
+The fair line is causal (each point uses only what was known before its time), with no fitted constants. Prices are
+mesos per item, not logs. Writes (no seller names) items.json {"meta", "items"} and item/<key>.json in the Backtest/Scalp series format
 (export_web.item_series: q, fair; buys / fills empty; the page makes s from "sales", 2026-11-24) plus two tables: every sale ("sales") and every quote
 ("quotes", one row per offer: first and last seen), with channel and room. Written to a temporary folder, checked,
 then swapped in (export_web.publish).
@@ -33,9 +32,6 @@ import export_web as W  # noqa: E402
 import fair_store  # noqa: E402  (the frozen history, a group of items at a time)
 
 OUT = os.path.join(mm_paths.WORK, "fair_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "fair_web")
-KIND_LABEL = {"s": "sold", "p": "partial", "f": "first sight"}
-
-
 PERM = set()   # items the game server's data has shown permanent (H.permanent_items), set by main
 EQUIP_FACTORS = os.path.join(mm_paths.REPO, "central", "equip_fair.pkl")
 FACTORS = None   # the equipment step's (equip_factors), set by main
@@ -43,10 +39,9 @@ LABELS = None    # its labels: ({sale id: (factor, label)}, {listing id: (factor
 
 
 def equip_factors():
-    """The equipment step's copy factors and labels (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
-    equipments. so now the stat-adjusted toggle in fair price page accurately reflects that"; 2026-11-24: equip_value's
-    labels removed): (({sale id: (factor, "ident")}, {listing id: (factor, "ident")}), labels), factor = the copy's fair
-    / the item's clean normal price then, for the copies priced from 3+ identical sales (research/optimize/
+    """The equipment step's copy factors and labels (owner, 2026-11-17: the tab's stat-adjusted toggle shows them):
+    (({sale id: (factor, "ident")}, {listing id: (factor, "ident")}), labels), factor = the copy's fair / the
+    item's clean normal price then, for the copies priced from 3+ identical sales (research/optimize/
     export_equip_deviation.py). From this snapshot, or from an earlier state of it (the equipment step runs every few
     hours, refresh_scalp.py --equip-every: the ids it priced are the same rows now; a copy read since has no factor yet
     and waits out of the line for the next run). (None, None) when they are of another snapshot: equipment items are
@@ -65,9 +60,9 @@ def equip_factors():
 
 
 def clean_equivalent(sales, quotes, q2l, keys):
-    """The fair line's input for equipment: only copies priced from 3+ identical sales (owner, 2026-11-21: "only use
-    copies with 3+ identical sales in the fair line"), each price brought to the item's clean normal copy (price /
-    factor); every other equipment copy left out of the line (the tab's tables keep them). Other items as read."""
+    """The fair line's input for equipment: only copies priced from 3+ identical sales (owner, 2026-11-21),
+    each price brought to the item's clean normal copy (price / factor); every other equipment copy left out of the
+    line (the tab's tables keep them). Other items as read."""
     by_sale, by_listing = FACTORS
     equip_keys = set(keys.key[(keys.category == "Equip") & (pd.to_numeric(keys.is_cash, errors="coerce") != 1)].astype(str))   # (NX is not equipment, as data._segment)
     out = []
@@ -225,7 +220,6 @@ def write(tmp, model, step_min, gen, shards):
         q = q.assign(listing_id=q2l[q.quote_id.values])
         t_first = min([v for v in (s.t_known.min() if len(s) else np.nan, q.t.min() if len(q) else np.nan) if np.isfinite(v)], default=T)
         # fair line and band over the whole history
-        fair = []
         p = model.path(key, t_first, T + 1e-6, step_min=step_min).astype(float)
         p = p[np.isfinite(p.fair_log10) & np.isfinite(p.sigma_log10)]
         fair = [[W.ms(t), W.rnd(10 ** fl), W.rnd(10 ** (fl - sg)), W.rnd(10 ** (fl + sg))]
@@ -287,9 +281,8 @@ def write(tmp, model, step_min, gen, shards):
         f_24 = f_at([T - 1])[0] if fair else np.nan
         d1 = s[s.t_known >= T - 1]
         live = q[q.valid_until.isna() | (q.valid_until >= T - 1e-9)] if len(q) else q   # (no later visit yet: still up)
-        # Stock listed now, in days of sales (owner, 2026-10-17: "i really like this stock listed now (days of sales)
-        # metric. add that into fair value tab"): the units of every offer still up (its latest reading's quantity), over
-        # the units sold a day across the last 7 days (fewer if the item is newer; at least 1 day)
+        # Stock listed now, in days of sales (owner, 2026-10-17): the units of every offer still up (its latest reading's
+        # quantity), over the units sold a day across the last 7 days (fewer if the item is newer; at least 1 day)
         listed = int(live.groupby("quote_id", sort=False).qty.last().sum()) if len(live) else 0
         # the cheapest ask now, in the fair price's own terms. Equipment: as the clean normal copy (price / factor), of
         # the copies the line is drawn from; the cheapest of every copy, scrolled and worse than normal ones too, stood
@@ -323,7 +316,7 @@ def write(tmp, model, step_min, gen, shards):
     shared = keep_shared([t for t in (W.EQUIP[:2] if W.EQUIP else ()) if isinstance(t, dict)])   # (FACTORS: main's)
     global WORKERS
     if not shared:
-        WORKERS = min(WORKERS, 2)   # (each copies ~1 GB then: 2 workers 5.5 GB, 5 over 8 GB, 2026-11-22)
+        WORKERS = min(WORKERS, 2)   # (each copies ~1 GB then: see WORKERS)
     def rows_of(g):
         ev_all, _, q2l, unreadable = _group_events(g, line=False)
         q2l, unreadable = lean_for_workers(ev_all, q2l, unreadable)
@@ -358,10 +351,10 @@ def main(argv=None):
     FACTORS, LABELS = equip_factors()
     gc.collect()
     keep_shared([t for t in (FACTORS or ()) if isinstance(t, dict)])
-    # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
-    # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind
-    # for their sigma_group. No fitted constants: every point uses only what was known before it, so a refresh adds the
-    # new data's points and never moves the past (sigma_group causal, fair_simple.SG_STEP).
+    # Every item by fair_simple (owner, 2026-10-17): the traded ones in their groups (stat scrolls, NX, stars: the
+    # feed's), the others grouped by kind for their sigma_group. No fitted constants: every point uses only what was
+    # known before it, so a refresh adds the new data's points and never moves the past (sigma_group causal,
+    # fair_simple.SG_STEP).
     groups = fair_simple.traded_groups()
     items = LIVE.keys.drop_duplicates("item_id")   # (each item's info: its first key's, as fair_v3.item_events)
     for iid, cat, cash in zip(items.item_id.tolist(), items.category.tolist(), items.is_cash.tolist()):

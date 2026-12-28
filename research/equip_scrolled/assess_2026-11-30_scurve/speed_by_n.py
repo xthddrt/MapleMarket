@@ -1,26 +1,23 @@
-"""How long a store's listing at about fair waits for a buyer, by kind and N, against our own (owner, 2026-12-01: "why is
-estiamted hours to sell for the market so low for scrolls 500+ for n and nx 300+ ... are we properly accounting for the
-stores that have quotes at fair prices and not sold when we checked"; "show me all the categories and all the n value
-groups"). The gap to the next sale of the item by ANY store (the item's flow) is not a listing's wait: this is.
+"""How long a store's listing at about fair waits for a buyer, by kind and N, against our own (owner, 2026-12-01: why are
+the market's hours so low for scrolls at N 500+ and NX at 300+; are the stores counted that still had it unsold when we
+checked?). The gap to the next sale of the item by ANY store (the item's flow) is not a listing's wait: this is.
 
     FW=<fair_web folder> MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python speed_by_n.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
 Scrolls, NX, Etc (speed_by_price.py's method, split by the item's N at that moment): every single-unit shop row priced
-0.97-1.00 of fair, the first time its shop was read: already sold then, or still for sale (the unsold are counted).
+0.97-0.99 of fair, the first time its shop was read: already sold then, or still for sale (the unsold are counted).
 With the first reading at a mean age m, a row selling at rate h is already sold with chance h m / (1 + h m): h = share /
 ((1 - share) m), middle hours = ln 2 / h. m per kind as there: rows at 0.94-0.99 of fair come out at the 1.6 h of
-research/sell_price/README.md. Writes market_listing_hours.json (the mean hours by speed_fit.BUCK) for speed_fit.py.
-Equipment (speed_equip.py's listings: one seller's copy, 3+ identical sales, 0.97-1.00 of its group's fair), by the
-rule's own N (identical sales, each weighing half as much every 4 days): the share sold by the first reading, within
-24 h and within 3 days. Most never sell, so there is no middle; beside it, the hours to its group's next identical
-sale, which is what the replay uses.
+research/sell_price/README.md. Writes market_listing_hours.json (the mean hours by speed_fit.BUCK).
+Equipment (speed_equip.py's listings: one seller's copy, 3+ identical sales, 0.97-0.99 of its group's fair), by the
+rule's own N (identical sales, each weighing half as much every 4 days): the share sold by the first reading, within 24
+h and within 3 days. Most never sell, so there is no middle; beside it, the hours to its group's next identical sale.
 shortcut: one m per kind for every N (no store ages in this data), so the level hangs on that calibration; how the
 hours change with N does not.
 """
 import json, math, os, sqlite3, sys
 import numpy as np, pandas as pd
 import flat_cost_all_kinds as FC
-import tabs_basic as TB
 import speed_fit as SF
 
 repo = os.path.abspath(sys.argv[1]); FW = os.environ["FW"]

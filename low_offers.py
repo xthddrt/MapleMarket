@@ -1,39 +1,36 @@
-"""The lowest offers of the last hour, held in the server's memory: one number for two rules (owner, 2026-12-09: "i am
-expecting some sort of build out for each point in time there are 3 more additional metrics which is lowest ask right
-now, lowest ask in the last 30min and lowest ask in the last 60min. and we can build off that"; later that day: "lets
-remove the 10min, lets just keep 30min and 60min").
+"""The lowest offers of the last hour, held in the server's memory (owner, 2026-12-09), for three rules:
 
   the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most
-                  pricing.BUY_LINE x the lowest other offer of the last hour (over_line); none known: bought as now
-  step 3's cut    pricing.cut in the server's order check (our stores' prices don't read it since OWNER_DECISIONS 227)
-  the fair        an item's credible low of the hour (Store.credible; pricing.credible_low): the server's feed
-                  lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
-The rules and their numbers are pricing.py's (one window for all three, pricing.OFFERS_MIN, since 2026-12-14); this
-file holds the offers.
+                  pricing.BUY_LINE x the lowest other offer of the last hour (over_line); none known, an NPC buy
+                  or a held item: not refused
+  step 3's cut    pricing.cut in the server's order check (not our stores' prices: OWNER_DECISIONS 227)
+  the fair        an item's credible low of the hour (Store.credible; pricing.credible_low): the server's feed lists
+                  every item but NX and equipment at the lower of the formula's fair and it (central_server.feed_cl;
+                  owner, 2026-12-10)
+The rules and their numbers are pricing.py's (one window for all three, pricing.OFFERS_MIN); this file holds the offers.
 
-An offer: an unsold listing (sold 0, a price) of a shop, our own stores' too since 2026-12-15 (owner: "all our sales and
-quotes are logged without discrimination as one of the market"; OWNER_DECISIONS 251), EVERY read of it (a later read is
-fresh proof it still stands; so the count beside a price is offers read: one listing read by two passes counts twice),
-counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it is read, 99% within
-~67 s). Price each and key exactly as the fair's quotes (research/lean/sales_fair.new_quotes): a star or bullet set its
-listing's price, anything else price / bundle, none over fair_formula.PRICE_MAX; a non-equipment item's key str(item
-id), a regular equipment copy's f"{item id}|{equip_feed.copy_key(stats)}" (identical copies only: same item, stats and
-slots left; no slots left read: no key). An expiring copy of an item seen listed without an expiry is another product:
-left out.
-Left out too: an offer one of our buy orders has taken (take: it is no seller's offer any more): that seller's offers of
-that key at that price each read up to the order (TAKE_SLACK_MS for the PC's and the server's clocks and the order's few
-seconds); one read later stands again (bought in part, or missed).
-An expiring copy is left out once the item was seen without an expiry (the last hour at a server start, then every
-scan): shortcut: right after a restart one may count until then, which only makes both rules more careful; read the
-fair's own list (sales_fair's meta "perm") if that ever shows.
-Windows: read in the last 30 and 60 minutes before the moment asked about (the 30: only a store on the code before
-2026-12-14 still lists by it; to go once every PC is past it).
+An offer: an unsold listing (sold 0, a price) of a shop, our own stores' too (OWNER_DECISIONS 251), EVERY read of it (a
+later read is fresh proof it still stands; so the count beside a price is offers read: one listing read by two passes
+counts twice), known from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it is
+read, 99% within ~67 s). Price each and key as the fair's quotes (research/lean/sales_fair.new_quotes): a star or bullet
+set its listing's price, anything else price / bundle, none over fair_formula.PRICE_MAX; a non-equipment item's key
+str(item id), a regular equipment copy's f"{item id}|{equip_feed.copy_key(stats)}" (identical copies only: same item,
+stats and slots left; no slots left read: no key).
+Left out:
+- an offer one of our buy orders has taken (take: it is no seller's offer any more): that seller's offers of that key at
+  that price each read up to the order (TAKE_SLACK_MS for the PC's and the server's clocks and the order's few seconds);
+  one read later stands again (bought in part, or missed).
+- an expiring copy of an item also seen listed without an expiry: another product. shortcut: that is known from the last
+  hour at a server start, then from every scan, so right after a restart one may count, which only makes the rules more
+  careful; read the fair's own list (sales_fair's meta "perm") if that ever shows.
+Windows: read in the last 30 and 60 minutes before the moment asked about. The rules read the 60; the 30 is for the
+Buyers tab and low_history.py.
 
 Why in memory and not a job on the database: the star crash of 2026-12-08 came in steps minutes apart (five Steely at
 17.0M at 18:26, one at 14.5M at 18:29); the line holds only if the first are known when the next is judged. Counted 5
 minutes late, the same line spent 118M more that night (research/offer_filter, 2026-12-08).
 
-Standard library only (equip_feed's copy_key apart); times in ms.
+Times in ms.
 
     python low_offers.py      its self-check
 """
@@ -47,7 +44,7 @@ import trade_items
 
 MIN = 60_000
 KEEP_MS = 60 * MIN
-WINDOWS = (("30", 30), ("60", 60))   # (name, minutes; owner, 2026-12-09: "lets just keep 30min and 60min")
+WINDOWS = (("30", 30), ("60", 60))   # (name, minutes)
 LINE_WINDOW = str(pricing.OFFERS_MIN)   # the window the buy line and step 3's cut read, as lows() names it ("60")
 SWEEP_EVERY = 500      # scans between two clean-ups of what has aged out
 TAKE_SLACK_MS = 2 * MIN
@@ -77,10 +74,10 @@ low_of = pricing.low_of   # (the lowest other offer of the last pricing.OFFERS_M
 
 
 def over_line(price, lows):
-    """True when the buy line refuses this price each (pricing.over_line: BUY_LINE, 10% under the lowest other offer of the
-    last hour since OWNER_DECISIONS 308, 12.5% from 2026-12-10, 176). lows: Store.lows' answer. No such offer: False (bought as now; owner,
-    2026-12-09: "buy now, when nothing to compare against"). No floor: an order the line refuses keeps its offer in the
-    low, so asks falling in steps under 12.5% walk it down for the hour (owner, 2026-12-10: "no i like this")."""
+    """True when the buy line refuses this price each (pricing.over_line). lows: Store.lows' answer. No other
+    offer in the last hour: False (the line refuses nothing; owner, 2026-12-09). No floor: an order the line refuses keeps
+    its offer in the low, so asks falling in steps smaller than the line's 10% walk it down for the hour (as the owner wants
+    it, 2026-12-10)."""
     return pricing.over_line(price, low_of(lows))
 
 
@@ -135,7 +132,7 @@ class Store:
             self.scans.append(t)
             self._since_sweep += 1
             if self._since_sweep >= SWEEP_EVERY:
-                self._sweep(max(self.scans) if self.scans else t)
+                self._sweep(max(self.scans))
         return n
 
     def take(self, t, seller_id, seller, key, price):
@@ -169,20 +166,20 @@ class Store:
             best = self._lows(key, at, ex)
         return {name: (b if b[1] else None) for (name, _), b in zip(WINDOWS, best)}
 
-    def credible(self, key, at, above, window_min=None):
-        """The credible low of this key as of at (pricing.credible_low): each other seller's cheapest offer read in
-        the last window_min minutes (pricing.OFFERS_MIN; at most KEEP_MS), not read sold since, not taken by one
-        of our orders, an expiring copy of a lasting item left out, over above (pricing.bargain); None: no such pair."""
-        return pricing.credible_low(self._sellers(key, at, window_min).values(), above)
+    def credible(self, key, at, above):
+        """The credible low of this key as of at (pricing.credible_low): each seller's cheapest offer read in
+        the last pricing.OFFERS_MIN minutes (at most KEEP_MS), not read sold since, not taken by one of our orders, an
+        expiring copy of a lasting item left out, over above (pricing.bargain); None: no such pair."""
+        return pricing.credible_low(self._sellers(key, at).values(), above)
 
-    def cheapest(self, key, at, above, window_min=None):
+    def cheapest(self, key, at, above):
         """The cheapest of those offers (credible's) over above, or None (central_server.feed_cl: step 2's blend, the
         60-minute low of the offers that are no bargain)."""
-        return min((p for p in self._sellers(key, at, window_min).values() if p > above), default=None)
+        return min((p for p in self._sellers(key, at).values() if p > above), default=None)
 
-    def _sellers(self, key, at, window_min=None):
+    def _sellers(self, key, at):
         """{seller: their cheapest offer of this key} as credible counts them."""
-        w = min(window_min or pricing.OFFERS_MIN, KEEP_MS // MIN) * MIN
+        w = min(pricing.OFFERS_MIN, KEEP_MS // MIN) * MIN
         best = {}
         with self.lock:
             q = self.by.get(key)

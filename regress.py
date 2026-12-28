@@ -1,5 +1,5 @@
 """Regression checks: run the readers on saved screenshots and compare with the last accepted results
-(tests/baseline.json), then check the sales rules and that no sale is counted twice.
+(tests/baseline.json), after checking the sales rules and that no sale is counted twice.
 
     python regress.py                     # quick (the default): at most 5 minutes, see below
     python regress.py rows                # quick, one part (shops, sellers, tooltips, tooltip_frames, rows, titles, sales)
@@ -15,7 +15,7 @@ Quick runs have a hard limit of 5 minutes (REGRESS_LIMIT_S) and only test what a
   - Within a part, the most telling screenshots go first (the hand-picked samples/ and failure
     screenshots, then the newest captures), and what passed under the current code is remembered
     (tests/regress_state.json), so a run cut short by the limit carries on from there next time.
-  - Changes to code no part uses (room_mover, channel, review_server...) need live tests, not these.
+  - Changes to code no part uses (room_mover, channel, review_server...) need their own tests, not these.
 OCR results are cached by image (ocr_cache.db), so only screenshots never seen before cost OCR time.
 Differences are printed per screenshot; after confirming they're improvements, run with --accept.
 """
@@ -48,7 +48,7 @@ BASELINE = os.path.join(ROOT, "tests", "baseline.json")
 STATE = os.path.join(ROOT, "tests", "regress_state.json")
 # Full screenshots with a tooltip open, and where the cursor was (the tooltip is found near it), and
 # for some the same screen without the tooltip (cursor parked: what a scan has), which finds it exactly.
-LAB = "captures/tooltip_lab/20261009_234617/"   # room 8: tooltips over the stone floor (tests/tooltip_lab_live.py)
+LAB = "captures/tooltip_lab/20261009_234617/"   # room 8: tooltips over the stone floor
 TOOLTIP_FRAMES = {"captures/2026-10-08/failed/072529_tooltip_Roadkill_Juno.png": (490, 538),
                   "captures/2026-10-08/failed/070807_tooltip_FMHime_Squishy_Shoes.png": (562, 482),
                   **{LAB + f"s{s}_hover5.png": (525, 523, LAB + f"s{s}_ref.png") for s in range(4)},
@@ -78,7 +78,7 @@ def check_shop(path):
 
 def check_seller(path):
     f = cv2.imread(os.path.join(ROOT, path))
-    if "_seller.png" in path:   # a scan's saved name box
+    if "_seller.png" in path:   # a scan's saved seller line
         text, guessed = fr.read_line(f, sr.FONT, guess=lambda img: "?")
         return [text, guessed == 0]
     _, seller, _, _, checked, _ = sr.read_header(f, sr.find_anchor(f))

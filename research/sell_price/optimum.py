@@ -24,8 +24,7 @@ def curve(g):
 
 def summary(a, f):
     """(median hours, {rho: E[exp(-rho T)]}); past the last age bucket the last buckets' hazard goes on."""
-    h_tail = max(-np.log(max(1 - f[-1], 1e-6)) / a[-1], 1e-4) if len(a) < 3 else \
-        max(-np.log(max((1 - f[-1]) / max(1 - f[-3], 1e-6), 1e-6)) / max(a[-1] - a[-3], 1e-6), 1e-4)
+    h_tail = max(-np.log(max((1 - f[-1]) / max(1 - f[-3], 1e-6), 1e-6)) / max(a[-1] - a[-3], 1e-6), 1e-4)
     if f[-1] >= 0.5:
         k = int(np.argmax(f >= 0.5))
         med = a[0] * 0.5 / f[0] if k == 0 else a[k - 1] + (0.5 - f[k - 1]) / max(f[k] - f[k - 1], 1e-9) * (a[k] - a[k - 1])

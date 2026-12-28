@@ -1,8 +1,6 @@
 """The floor on C at a list price of MM_SELL x fair (default 0.99), for the owner's two cases (2026-12-01):
-  one account    "you have to relist after each buy and you have to close shop each time to go buy and per slot opportunity
-                 cost of selling": floor = the trip (the store down and restarting) + the slot the lot holds
-  two accounts   "two accounts who function as buyer an seller. so they functionally remove the cost of buy trips and store
-                 setup time as cost. but the per slot listing cost is still real and the same": floor = the slot only
+  one account    the store closes for every buy: floor = the trip (the store down and restarting) + the slot the lot holds
+  two accounts   one buys while the other sells, so a trip costs nothing: floor = the slot only
 
     <repo>/.venv-research/bin/python floor_two_cases.py [<the buyer's logs folder>]
 
@@ -12,8 +10,7 @@ market's rows sell at 0.98-0.99 than at 0.97-0.98 (speed_by_price.py: scrolls x 
 as scrolls'), earns MM_SELL / 0.98 of what it got, and the share of the time the store is full comes from replaying the
 real buys with those longer holds (two_stores.py's replay, set to today's 29%).
 """
-import contextlib, io, json, os, runpy, sys
-from datetime import datetime
+import contextlib, io, os, runpy, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))

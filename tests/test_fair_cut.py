@@ -1,6 +1,5 @@
 """One pair of medians for everything, the fair, what we buy by, the chance and the bids: without the sales under the sales median / 1.5
-and the offers over the offer median x 1.5 (owner, 2026-12-25: "cut anything below sales median/1.5 and offer above offer
-median*1.5", "So everywhere the same sales median and offer median outlier logic exist"; OWNER_DECISIONS 330, 331; fair_formula.CUT).
+and the offers over the offer median x 1.5 (owner, 2026-12-25; OWNER_DECISIONS 330, 331; fair_formula.CUT).
 
 Through the server's refresh (research/lean/sales_fair.run) on made-up sales and offers in a temp folder, a cap (sales at 2.1M
 to 2.5M, offers at 2.5M), an ore and a held ring:
@@ -35,6 +34,7 @@ import feed as FEED  # noqa: E402
 import never_sold  # noqa: E402
 import pricing as P  # noqa: E402
 import sales_fair as SF  # noqa: E402
+from conclude import conclude
 
 TMP, lg, checks = tempfile.mkdtemp(), math.log10, []
 near = lambda a, b, tol=0.002: abs(a / b - 1) <= tol   # noqa: E731
@@ -165,10 +165,4 @@ before = st.execute("SELECT key, g FROM grp ORDER BY key").fetchall()
 run()
 checks.append(("... with every fair at its blend, the next run changes nothing", st.execute("SELECT key, g FROM grp ORDER BY key").fetchall() == before, True))
 
-bad = 0
-for name, got, want_ in checks:
-    ok = got == want_
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want_}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

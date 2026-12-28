@@ -45,7 +45,7 @@ sys.path[:0] = [os.path.join(REPO, 'research', 'fairprice'), os.path.join(REPO, 
                 os.path.join(REPO, 'research'), os.path.join(REPO, 'research', 'scrolls'), REPO]
 import fair_simple as FS  # noqa: E402
 import fair_v3  # noqa: E402
-from data import load_events, T_END, QUOTE_EVENTS  # noqa: E402
+from data import load_events, T_END  # noqa: E402
 from scroll_demand import group_of  # noqa: E402
 from buy_rule import store_price  # noqa: E402
 

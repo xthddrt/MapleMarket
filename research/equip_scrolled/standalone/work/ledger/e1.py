@@ -4,11 +4,10 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """Finished copies: SHAPE apart from LEVEL. Each item's ladder level taken from its own other configurations (not the
 identical ones), so what is left is the shape's miss. Then the LEVEL: the fair bet's against the measured one."""
 from sim import *
-import collections, os, pickle
+import collections, pickle
 T, Q = std.load("sales"), std.load("quotes")
 V = vectors(T, Q)
 g = std.groups(T)
@@ -29,7 +28,7 @@ key = np.array([f"{it}|{int(s)}" if np.isfinite(s) else "" for it, s in zip(T.it
 groups_ = collections.defaultdict(list)
 for i in np.where(fin)[0]: groups_[key[i]].append(i)
 groups_ = {k: np.array(v) for k, v in groups_.items() if len(v) >= 3}
-def oracle(E, u0, gr, exclude="identical", linear_top=False):
+def oracle(E, u0, gr, exclude="identical"):
     """log10 price with the item's own level from its other configurations; nan where it has under 2 of them."""
     out = np.full(T.n, np.nan)
     lad = gr ** E - 1

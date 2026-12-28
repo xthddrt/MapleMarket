@@ -1,8 +1,6 @@
-"""Items we don't trade that sold (or were offered) far under fair: is there a trade we're missing? (owner, 2026-12-05:
-"figure out if there are any items that are tradable which i am not that i should be ... in the last 7 days ... all the
-sales or quotes we saw, what were the ones with the largest expect profit if we bought it ... group it by total expected
-profit with the condition it is 20% discount at a minimum vs fair at time of sale and atleast 15k of profit for the
-entire slot").
+"""Items we don't trade that sold (or were offered) far under fair in the last 7 days: is there a trade we're missing?
+Ranked by total expected profit, counting slots at least 20% under the fair of the time with 15k or more of profit for
+the whole slot (owner, 2026-12-05).
 
     python research/untraded_items/untraded.py fetch [DB [traded | equipment]]   the server's Fair tab series of every
                                                          untraded item (or, "traded": of the items we trade; "equipment":

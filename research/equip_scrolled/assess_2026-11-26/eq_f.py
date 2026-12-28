@@ -15,7 +15,7 @@ def base(item, t):
     return float(np.median(Yc[max(0, k - 50):k])) if k >= 3 else np.nan
 g = collections.defaultdict(list)
 for r in S: g[(r[1], r[2])].append(r)
-rows = []
+rows, items = [], []
 for (item, c), rs in g.items():
     if len(rs) < 4: continue
     t = np.array([r[3] for r in rs], float); y = np.log10([r[4] for r in rs]); b = np.array([base(item, x) for x in t])
@@ -26,6 +26,7 @@ for (item, c), rs in g.items():
         w = 0.5 ** (np.arange(len(e))[::-1] / 5); ok = np.isfinite(b[e])
         f = wmed(y[e], w)
         rows.append((r[4], y[i], f, wmed((y[e] - b[e] + b[i])[ok], w[ok]), len(e), t[i], r[10], b[i] - wmed(b[e][ok], w[ok]), f - b[i], b[i]))
+        items.append(item)
 A = np.array(rows); P, Y, F, FD, n, T, seg, move, ratio, B = A.T
 big = F >= math.log10(40000); late = T > np.median(T[big]); thin = n < 10
 d = Y - F
@@ -60,18 +61,7 @@ for lo, hi, nm in RB:
     if m.sum(): print(f"  ratio {nm:10s} {np.mean(np.abs(move[m]) > math.log10(1.1))*100:3.0f}% / {np.mean(np.abs(move[m]) > math.log10(1.25))*100:3.0f}%   middle move {pc(np.median(move[m]))}")
 # the owner's case: Work Gloves
 wg = [i for i, nm in D["names"].items() if nm == "Work Gloves"]
-m = np.zeros(len(A), bool)
-ids = [r_ for r_ in rows]
 print("\nWork Gloves, every copy with 3+ identical sales (all days):")
-items = []
-for (item, c), rs in g.items():
-    if len(rs) < 4: continue
-    t = np.array([r[3] for r in rs], float); y = np.log10([r[4] for r in rs]); b = np.array([base(item, x) for x in t])
-    for i in range(3, len(rs)):
-        r = rs[i]
-        e = np.array([j for j in range(i) if t[j] < t[i] and rs[j][5] != r[5] and not (r[6] and rs[j][6] == r[6])][-20:], int)
-        if len(e) < 3 or not np.isfinite(b[i]) or np.isfinite(b[e]).sum() < 3: continue
-        items.append(item)
 items = np.array(items)
 for lo, hi, nm in RB:
     m = np.isin(items, wg) & (ratio >= lo) & (ratio < hi)

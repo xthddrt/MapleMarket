@@ -1,7 +1,6 @@
-"""No restart while the launcher's download moves, and UPDATE pressed where PLAY should be (mini-10 :6, 2026-12-10
-00:13-00:41: the 12-09 patch downloading after PLAY, 28% and moving, when the 10-s look at the VPN exit said "reached
-nothing": ExitDead, everything restarted, the update cut off; every start after it found UPDATE in PLAY's place, waited
-for PLAY and gave up, ALERT account_fix_stuck; owner: "you shouldnt interrupt it and restart it when its downloading"):
+"""No restart while the launcher's download moves, and UPDATE pressed where PLAY should be (owner, 2026-12-10;
+OWNER_DECISIONS 150, 153). mini-10 :6 that night: a patch at 28% and moving was cut off by a restart because the look at
+the VPN exit said "reached nothing", and every start after it found UPDATE in PLAY's place and gave up:
 - after PLAY, the exit isn't looked at while the % moves, however dead the look says it is: no ExitDead;
 - the % standing still DOWNLOAD_STALL_S: the exit looked at again, dead, ExitDead;
 - a download that keeps moving past UPDATE_MAX_S is still waited for, then PLAY again when it's done;
@@ -14,6 +13,7 @@ Offline: the launcher's words faked from the clock, the clock faked, vpn_dead a 
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -125,13 +125,12 @@ try:
     checks.append(("... the exit not looked at while it moved",
                    state["looks"] <= 1 + (took - moved_until - ar.DOWNLOAD_STALL_S) // ar.VPN_LOOK_S + 1, True))
 
-    # no download at all: the exit dead, ExitDead at its first look as before
     reset(lambda s: BASE + BANNER + [("PLAY", 151, 291)] if s < 3 else BASE + BANNER, dead=True)
     msg, kind, took = play()
     checks.append(("no download, the exit dead: ExitDead at the first look, as before",
                    (kind, took <= ar.VPN_LOOK_S + 5), ("ExitDead", True)))
 
-    # a slow download that keeps moving past UPDATE_MAX_S (1% every 25 s: 2500 s): waited for, then PLAY again, the game
+    # 1% every 25 s: 2500 s in all, over UPDATE_MAX_S
     def slow(s):
         if s < 3:
             return BASE + BANNER + [("PLAY", 151, 291)]
@@ -143,8 +142,7 @@ try:
                    (got, kind, took > ar.UPDATE_MAX_S), (77, None, True)))
     checks.append(("... and said so", any("PLAY again (the update is done)" in m for m in state["log"]), True))
 
-    # UPDATE where PLAY stands before PLAY (an update cut off before), the exit's look saying dead all along: UPDATE
-    # clicked there, the update (3 s a %) waited for, never cut off, then PLAY, the game
+    # an update cut off before, now 3 s a %; the exit's look says dead all along
     def resumed(s):
         u = clicked("UPDATE")
         if not u:
@@ -158,13 +156,11 @@ try:
     checks.append(("... never the banner's or the news card's", any(c[:2] in ((120, 579), (910, 533)) for c in state["clicks"]),
                    False))
 
-    # only the banner's and the news card's "Update": nothing clicked, the PLAY wait runs out as before
     reset(lambda s: BASE + BANNER, dead=False)
     msg, kind, took = play()
     checks.append(("only a banner's and a news card's UPDATE: nothing clicked, Stuck for no PLAY",
                    (kind, state["clicks"], "PLAY button didn't show" in msg), ("Stuck", [], True)))
 
-    # the update stopping before it finished after PLAY: UPDATE again (a PLAY try), then the game
     def stops(s):
         pl, up = clicked("PLAY"), clicked("UPDATE")
         if not pl:
@@ -185,10 +181,4 @@ finally:
         setattr(ar, n, v)
     ar.gio.find_window, ar.gio.activate, ar.gio.list_windows, maintenance.close = saved_find, saved_activate, saved_list, saved_maint
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

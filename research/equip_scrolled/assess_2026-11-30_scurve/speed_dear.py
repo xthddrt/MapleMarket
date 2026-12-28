@@ -1,5 +1,5 @@
 """speed_by_price.py's measure for the dear items: hours to sell a single unit by price / fair, by the row's fair (owner,
-2026-12-01: "show me the stats of hours to sell for different price/fair for the most dear items").
+2026-12-01).
 
     <repo>/.venv-research/bin/python speed_dear.py <repo> <fair_web folder>
 

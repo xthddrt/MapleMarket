@@ -18,11 +18,11 @@ for r in ALL:
     q = r["q_sd"] if not r["q_cut"] else r["q_aft"]
     r["vol"] = max(q if q is not None else 0, r["s_sd"])
 base = lambda r: r["d_fair"] <= 0.75 and r["profit"] >= 60e3
-def line(name, f, S, liv=True):
+def line(name, f, S):
     W, U = sum(r["want"] for r in S), sum(1 - r["want"] for r in S); Wm = sum(r["price"] for r in S if r["want"]) / 1e6; Um = sum(r["price"] for r in S if not r["want"]) / 1e6
     b = [r for r in S if f(r)]; w = sum(r["want"] for r in b); u = len(b) - w; wm = sum(r["price"] for r in b if r["want"]) / 1e6; um = sum(r["price"] for r in b if not r["want"]) / 1e6
     nx = [0.97 * r["next_sale"] - r["price"] for r in b if r["next_sale"]]
-    print(f"{name:40s} want {w:4d} ({w/W:4.0%}) not {u:4d} ({u/U:4.0%}) J {w/W-u/U:.2f} | {wm:4.0f}M ({wm/Wm:4.0%}) vs {um:4.0f}M ({um/Um:4.0%}) Jm {wm/Wm-um/Um:.2f} | lose {np.mean([x < 0 for x in nx]) if nx else 0:.2f} | live kept {sum(1 for r in LIVE if f(r)) if liv else ''}")
+    print(f"{name:40s} want {w:4d} ({w/W:4.0%}) not {u:4d} ({u/U:4.0%}) J {w/W-u/U:.2f} | {wm:4.0f}M ({wm/Wm:4.0%}) vs {um:4.0f}M ({um/Um:4.0%}) Jm {wm/Wm-um/Um:.2f} | lose {np.mean([x < 0 for x in nx]) if nx else 0:.2f} | live kept {sum(1 for r in LIVE if f(r))}")
 for nm, S in (("ALL 2,379 (503 on the later-offers proxy)", R), ("the 1,876 with offers known before", [r for r in R if not r["q_cut"]]), ("the 503 cut-off ones (proxy)", [r for r in R if r["q_cut"]])):
     print("==", nm)
     line("no chance only", lambda r: True, S)

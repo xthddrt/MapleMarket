@@ -1,11 +1,9 @@
 """The browser's hand-back ("Returning to the Launcher") while the owner's sign-in is waited for
 (account_recover_mac._await_owner): the launcher read first (_launcher_page). Signed in (its games page, What's New over
 it, PLAY still loading): the wait is over, play takes it. Its "Please log in on your browser" page: RETURN_STUCK_S, then
-CANCEL and Continue with Google again, as before. Blank (white, or its page empty): everything restarted
-(SigninStalled) RETURN_LOST_S after the hand-back, not 120 s and a CANCEL that isn't there (owner, 2026-11-30:
-"reccommend the single best fix. and then do that one"; of 7 missed hand-backs on linux-home-2, 11-28 to 30, CANCEL was
-there none of the times, and twice the launcher had signed in). Offline: the launcher's words (as OCR read the real
-screens), the browser and the clock faked.
+CANCEL and Continue with Google again. Blank (white, or its page empty): everything restarted (SigninStalled)
+RETURN_LOST_S after the hand-back, since there is no CANCEL to press (none in 7 missed hand-backs on linux-home-2,
+2026-11-28 to 30). Offline: the launcher's words (as OCR read the real screens), the browser and the clock faked.
 
     python tests/test_launcher_handback.py      ends with FAILURES: n
 """
@@ -13,26 +11,28 @@ import os
 import sys
 import time as real_time
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
 
-# What OCR read on the launcher in the runners' own screenshots (missing_CANCEL.png) and on :7 at 23:28, 2026-11-29
+# What OCR read on the launcher in the runners' own screenshots (missing_CANCEL.png) and on :7 at 23:28, 2026-11-29:
+# screen: (what _launcher_page says of it, its words)
 SEEN = {
-    "games page, What's New over it (:8 11-29 14:52)": "NEXON GAMES BUY NX SUPPORT diabolicalldeal #3364 What's New PC "
-                                                     "GA MapleStory Learn more Settings Close Activate Game All Games",
-    "MapleStory page, PLAY loading (:8 11-29 15:03)": "NEXON GAMES BUY NX SUPPORT diabolicalldeal #3364 MapleStory "
-                                                     "Subscribe OFFICIAL WEBSITE COMMUNITY SUPPORT TERMS OF USE",
-    "its browser page (:7 11-29 23:28)": "NEXON Please log in on your browser. You will be headed to your browser to "
-                                         "complete login. CANCEL ©2026 NEXON America Inc. All Rights Reserved. English",
-    "its page empty (:7 11-28 19:50)": "NEXON Global - English NEWSROOM INVESTOR RELATIONS PRIVACY POLICY LEGAL "
-                                       "DOCUMENTATION NEXON ©2026 NEXON America Inc. All Rights Reserved.",
-    "white (:5 11-30 00:11)": "",
+    "games page, What's New over it (:8 11-29 14:52)": (
+        "signed in", "NEXON GAMES BUY NX SUPPORT diabolicalldeal #3364 What's New PC GA MapleStory Learn more Settings Close "
+                     "Activate Game All Games"),
+    "MapleStory page, PLAY loading (:8 11-29 15:03)": (
+        "signed in", "NEXON GAMES BUY NX SUPPORT diabolicalldeal #3364 MapleStory Subscribe OFFICIAL WEBSITE COMMUNITY "
+                     "SUPPORT TERMS OF USE"),
+    "its browser page (:7 11-29 23:28)": (
+        "waiting", "NEXON Please log in on your browser. You will be headed to your browser to complete login. CANCEL ©2026 "
+                   "NEXON America Inc. All Rights Reserved. English"),
+    "its page empty (:7 11-28 19:50)": (
+        "lost", "NEXON Global - English NEWSROOM INVESTOR RELATIONS PRIVACY POLICY LEGAL DOCUMENTATION NEXON ©2026 NEXON "
+                "America Inc. All Rights Reserved."),
+    "white (:5 11-30 00:11)": ("lost", ""),
 }
-WANT = {"games page, What's New over it (:8 11-29 14:52)": "signed in",
-        "MapleStory page, PLAY loading (:8 11-29 15:03)": "signed in",
-        "its browser page (:7 11-29 23:28)": "waiting", "its page empty (:7 11-28 19:50)": "lost",
-        "white (:5 11-30 00:11)": "lost"}
 
 
 class Clock:
@@ -55,7 +55,17 @@ saved_state = dict(ar._state)
 checks = []
 
 
-def wait(pages, wait_s=3600):
+def outcome(log):
+    try:
+        ar._await_owner("a@x", log, "msg", "new_vpn_exit", "on the new exit", "a new VPN exit", 3600, 600)
+        return "returned"
+    except ar.SigninStalled:
+        return "SigninStalled"
+    except ar.Stuck as e:
+        return f"Stuck: {e}"
+
+
+def wait(pages):
     """_await_owner with the browser saying "Returning" all along and the launcher's page going as `pages` says, one
     per look (the last kept). Returns (outcome, seconds after the hand-back, what was clicked, log lines)."""
     clock, clicks, lines, it = Clock(), [], [], iter(pages)
@@ -72,14 +82,7 @@ def wait(pages, wait_s=3600):
     ar._find_and_click = lambda get, test, what, log, **k: clicks.append(what)
     ar.sign_in_with_google = lambda account, log: clicks.append("Continue with Google")
     start = clock.t
-    try:
-        ar._await_owner("a@x", lines.append, "msg", "new_vpn_exit", "on the new exit", "a new VPN exit", wait_s, 600)
-        got = "returned"
-    except ar.SigninStalled:
-        got = "SigninStalled"
-    except ar.Stuck as e:
-        got = f"Stuck: {e}"
-    return got, clock.t - start, clicks, lines
+    return outcome(lines.append), clock.t - start, clicks, lines
 
 
 try:
@@ -88,11 +91,11 @@ try:
     ar._state["email_restarts_left"] = 0
 
     # _launcher_page: each launcher window read by itself (a second, smaller window alongside: its tray helper)
-    for name, words in SEEN.items():
+    for name, (want, words) in SEEN.items():
         ar._launcher_windows = lambda: [{"title": "Nexon Global Launcher"}, {"title": "NexonLauncher"}]
         ar._grab = lambda wins: (wins[0]["title"], 0, 0)
         ar._words = lambda img, w=words: [(x, 0, 0) for x in w.split()] if img == "Nexon Global Launcher" else []
-        checks.append((f"_launcher_page: {name}", saved["_launcher_page"](), WANT[name]))
+        checks.append((f"_launcher_page: {name}", saved["_launcher_page"](), want))
 
     got, took, clicks, lines = wait(["signed in"])
     checks.append(("signed in under What's New / PLAY loading: the wait is over at once (play takes it), nothing clicked",
@@ -146,28 +149,19 @@ try:
     checks.append(("on a new exit, the launcher blank after the hand-back: one full restart on the same exit, then in",
                    (hwnd, restarts, any("restart 1 of 5" in x for x in lines)), ("game window", [False], True)))
 
-    # signed in with no hand-back page and no sign-in page, the launcher on its games page with DOWNLOAD (no PLAY: the
-    # game never installed): taken as signed in at once, for play() to download, never Stuck after LAUNCHER_STALL_S
-    # (mini-3 :8, 2026-12-13: three full restarts onto new exits, each asking the owner to sign in again)
-    clock, lines = Clock(), []
-    ar.time = clock
+    # DOWNLOAD and no PLAY: the game never installed. Stuck after LAUNCHER_STALL_S here cost mini-3 :8 three full restarts
+    # onto new exits, each asking the owner to sign in again (2026-12-13)
+    ar.time = clock = Clock()
     ar._browser_says_returning = lambda: False
     ar._signin_page_open = lambda: False
     ar._launcher_shows_play = lambda: False
     ar._launcher_page = lambda: "signed in"
-    try:
-        ar._await_owner("a@x", lines.append, "msg", "new_vpn_exit", "on the new exit", "a new VPN exit", 3600, 600)
-        got = "returned"
-    except ar.Stuck as e:
-        got = f"Stuck: {e}"
+    got = outcome(lines.append)
     checks.append(("signed in, its games page with DOWNLOAD and no sign-in page: returned at once for play()",
                    (got, clock.t - 1000.0 < 10), ("returned", True)))
     ar._launcher_page = lambda: "lost"
-    try:
-        ar._await_owner("a@x", lines.append, "msg", "new_vpn_exit", "on the new exit", "a new VPN exit", 3600, 600)
-        got = "returned"
-    except ar.Stuck as e:
-        got = "Stuck" if "no PLAY and no sign-in page" in str(e) else f"Stuck: {e}"
+    got = outcome(lines.append)
+    got = "Stuck" if "no PLAY and no sign-in page" in got else got
     checks.append(("no games page, no PLAY, no sign-in page: still Stuck after LAUNCHER_STALL_S", got, "Stuck"))
 finally:
     for k, v in saved.items():
@@ -181,10 +175,4 @@ finally:
         sys.modules["alerts"] = saved_alerts
     assert ar.time is real_time
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

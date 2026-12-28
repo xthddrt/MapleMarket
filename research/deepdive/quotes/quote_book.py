@@ -40,17 +40,16 @@ Outcome of a quote observation at the shop's next look
   censored             nothing later ended it before the snapshot: no later complete crawl of the
                        room, or every later one still had the shop (not opened again: read before)
 
-When a reading's shop is still there (valid_until; owner, 2026-11-22: "ok apply the fix")
---------------------------------------------------------------------------------------------
+When a reading's shop is still there (valid_until; owner, 2026-11-22)
+---------------------------------------------------------------------
 A shop read in the last 24 h isn't opened again (room_crawler.KNOWN_HOURS, since 2026-11-15): the
 crawl only sees it in the game server's list of the room's shops (crawls.server_shops: seller id
 and shop number, a new number each time a seller opens a shop). So a reading stays valid while
 the room's complete crawls still list that shop, and ends at the first of: the shop's next look,
 the first complete crawl that no longer lists it (_Rooms.gone_at). A crawl without a list (the
-screen era, before 2026-11-15): it had the shop only if it read the seller. Until 2026-11-22 a
-skipped shop counted as "not opened" and its readings ended at the room's next crawl (half of a
-day's readings, the live book 45,680 asks instead of ~97,000), and any later look at the seller,
-in whatever room, days later, moved that end to the look.
+screen era, before 2026-11-15): it had the shop only if it read the seller. (Numbers from before
+2026-11-22: a skipped shop's readings, half of a day's, ended at the room's next crawl, the live
+book 45,680 asks instead of ~97,000; any later look at the seller, in whatever room, moved that end.)
 
 Carried-forward readings (current_offers' last_visit_unopened) are never observations here: only
 the scan itself is.
@@ -84,8 +83,7 @@ def _sfx(tag=None):
 def store_path(tag=None):
     """The quote events' store (review 2.4: one place; MM_TAG's suffix for another snapshot's): a small index of the
     frozen chunks and the live part (chunk_dir), stamped with its snapshot (mm_paths.stamp_pickle). Read the table with
-    read_events(); readers check the stamp with mm_paths.check_stamp(store_path(), mm_paths.fingerprint()). (Until
-    2026-11-23 the whole table was one file, quote_events.pkl, written whole at every build.)"""
+    read_events(); readers check the stamp with mm_paths.check_stamp(store_path(), mm_paths.fingerprint())."""
     return os.path.join(OUT_DIR, "quote_events.store.pkl" + _sfx(tag))
 
 
@@ -132,14 +130,7 @@ def predecessors(db, scans, workers=1):
     db.row_factory = None
     usable_ids = scans.loc[scans.usable == 1, "scan_id"].tolist()
     if workers > 1 and len(usable_ids) >= 4 * workers:
-        from concurrent.futures import ProcessPoolExecutor
-        n = 4 * workers   # (dealt round-robin: later scans have more history to search, contiguous parts were uneven)
-        with ProcessPoolExecutor(workers) as ex:
-            parts = list(ex.map(_pred_part, [usable_ids[j::n] for j in range(n)]))
-        got = {}
-        for part in parts:
-            got.update(part)
-        return {sid: got[sid] for sid in usable_ids}   # (the serial dict's order)
+        return _pred_parallel(usable_ids, workers)
     return _pred_of(db, usable_ids)
 
 
@@ -155,7 +146,6 @@ def _pred_of(db, ids):
 def _pred_part(ids):
     """A worker's part of predecessors: its own connection to the snapshot (DB_URI)."""
     db = connect()
-    db.row_factory = None
     try:
         return _pred_of(db, ids)
     finally:
@@ -194,10 +184,6 @@ ROWS_SQL = """
         FROM listings l LEFT JOIN game_items g ON g.item_id = +l.item_id"""
 
 
-def load_rows(db):
-    return pd.read_sql(ROWS_SQL, db)
-
-
 class _Row(tuple):
     """One listing row, read by column name like the dict it stands for (r["price"]), in a quarter of the memory."""
     __slots__ = ()
@@ -210,7 +196,7 @@ class _Row(tuple):
 class _ScanRows:
     """{scan_id: its rows in position order} for the usable scans, read from the database when asked for (each scan is
     asked for twice: as itself and as its predecessor's next look) instead of all held at once (memory). Each row is
-    a _Row with load_rows' columns and values as load_rows gives them (a numeric column with a NULL anywhere: floats,
+    a _Row with ROWS_SQL's columns and values as pd.read_sql gives them (a numeric column with a NULL anywhere: floats,
     NULL = NaN); equal texts are one shared string. Iterates like the dict: (scan_id, rows), scan_ids ascending."""
 
     def __init__(self, db, scan_ids, num=None):
@@ -219,7 +205,7 @@ class _ScanRows:
         cols = [d[0] for d in cur.description]
         _Row.FIELDS = {c: i for i, c in enumerate(cols)}
         if num is None:
-            # the columns read_sql makes float: numbers with a NULL somewhere (in any row: load_rows reads every row)
+            # the columns read_sql makes float: numbers with a NULL somewhere (in any scan's row)
             agg = db.execute("SELECT " + ", ".join(f"MAX({c} IS NULL), MAX(typeof({c}) IN ('integer', 'real'))"
                                                    for c in cols) + f" FROM ({ROWS_SQL})").fetchone()
             num = [i for i in range(len(cols)) if agg[2 * i] and agg[2 * i + 1]]
@@ -261,7 +247,6 @@ def _same_item(a, b):
     if not sales._same_text(a["item_name"], b["item_name"], bool(a["name_checked"]) and bool(b["name_checked"])):
         return False
     if a["stats"] and b["stats"] and a["stats_checked"] and b["stats_checked"]:
-        import json
         sa, sb = json.loads(a["stats"]), json.loads(b["stats"])
         if any(sa[k] != sb[k] for k in sa.keys() & sb.keys() if k != "_unread"):
             return False
@@ -399,7 +384,7 @@ def _events_of(ids, by_scan, S, succ, unusable, rooms, failed_spots):
                 continue
             bundle = r["bundle_size"] or 1
             pe = r["price"] / bundle
-            out, nlid, nqty = no_next_outcome, None, None
+            out, nlid = no_next_outcome, None
             if nsc is not None:
                 if same_session:
                     n = nby_pos.get(r["position"])
@@ -407,26 +392,22 @@ def _events_of(ids, by_scan, S, succ, unusable, rooms, failed_spots):
                     if n is None:
                         out = "unmatched"            # should not happen inside a session
                     elif n["sold"]:
-                        out, nqty = "sold", 0
+                        out = "sold"
                     elif n["quantity"] < r["quantity"]:
-                        out, nqty = "partial", n["quantity"]
+                        out = "partial"
                     else:
-                        out, nqty = "still_listed", n["quantity"]
+                        out = "still_listed"
                 else:
                     m = relist.get(r["listing_id"])
                     if m is None:
                         out = "withdrawn"
                     else:
                         nlid, out = m
-                        n = next(x for x in nrows if x["listing_id"] == nlid)
-                        nqty = 0 if n["sold"] else n["quantity"]
-            # Only the columns the shown tabs' steps read (owner, 2026-11-24: "remove all the excess", then "any
-            # calculation work or memory for refresh for any other tabs other than the ones displayed is also not
-            # run"): scanned_at, machine, seller, sign_x/y, item_key, equip_with_stats, stats, stats_checked,
-            # unsold_rows_in_shop, not_liftable_why, next_scan_id and next_moved were read by none (45% of the store);
-            # who, item_name, qty_bundles, liftable (its checks), next_t, next_same_session and next_qty_items only by
-            # the pricing feed and the backtests (backtest/engine.py, fill_check.py, mesos_filter.py), not run since
-            # 2026-11-19. read_events adds the seller from the scans.
+            # Only the columns the shown tabs' steps read (owner, 2026-11-24). Gone since then: scanned_at, machine,
+            # seller, sign_x/y, item_key, equip_with_stats, stats, stats_checked, unsold_rows_in_shop, not_liftable_why,
+            # next_scan_id and next_moved (read by none); who, item_name, qty_bundles, liftable, next_t,
+            # next_same_session and next_qty_items (read only by the pricing feed and the backtests: backtest/engine.py,
+            # fill_check.py, mesos_filter.py, not run since 2026-11-19).
             rec = {
                 "listing_id": r["listing_id"], "scan_id": sid, "t": sc.t,
                 "channel": sc.channel, "room": sc.room,
@@ -495,11 +476,10 @@ def _quote_events(db=None, pred=None, workers=1):
     if not own:
         workers = 1
     succ = successors(scans, pred)
-    # (each scan as a plain tuple read by attribute: a pandas row per scan read ~16 times per listing row was half the
-    # build's time; the same values, as Python scalars)
+    # (each scan as a plain tuple of Python scalars: a pandas row per scan was half the build's time)
     S = {r.scan_id: r for r in scans.itertuples(index=False)}
     usable_ids = set(scans.loc[scans.usable == 1, "scan_id"].tolist())
-    by_scan = _ScanRows(db, usable_ids)   # load_rows' rows of the usable scans, read per scan
+    by_scan = _ScanRows(db, usable_ids)   # the usable scans' rows, read per scan
 
     # later unusable scans of a seller (to tell "unreadable" from "gone")
     unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
@@ -602,26 +582,24 @@ def _derived(ev):
 
 
 # ---------------------------------------------------------------- the store and the incremental build (the refresh)
-# Owner, 2026-10-15: "it should just continue from where it left off ... and maybe a little overlap to be safe"; owner,
-# 2026-11-23: "each time you do one it saves the entire everything done. and each next refresh should be at most say 24h
-# of latest data from previous refresh and all the new data". A scan's readings depend only on the scan, its next look
-# (succ) and, with no next look, the later crawls of its room; its predecessor only on what was scanned before it
-# (sales.previous_scan). So with the data before a cutoff C (the build's snapshot less OVERLAP_H) unchanged, a scan before
-# C whose next look is also before C (with none: whose readings all ended before C) has its readings for good. Each build
-# ends by moving those readings to a frozen chunk (_commit), never read by a build again: the next build checks that
-# nothing before C changed (_part_fp; any change builds it all) and builds every scan not frozen again (nothing new can
-# settle a scan before C), reading neither the chunks nor the live part. read_events() puts the chunks and the live part
-# together: the table a whole build makes, row for row (checked on the 2026-11-22 and -23 snapshots, every column).
+# Each build goes on from the last one, with a little overlap to be safe (owner, 2026-10-15, 2026-11-23).
+# A scan's readings depend only on the scan, its next look (succ) and, with no next look, the later crawls of its room;
+# its predecessor only on what was scanned before it (sales.previous_scan). So with the data before a cutoff C (the
+# build's snapshot less OVERLAP_H) unchanged, a scan before C whose next look is also before C (with none: whose
+# readings all ended before C) has its readings for good. Each build ends by moving those readings to a frozen chunk
+# (_commit), never read by a build again: the next build checks that nothing before C changed (_part_fp; any change
+# builds it all) and builds every scan not frozen again (nothing new can settle a scan before C), reading neither the
+# chunks nor the live part. read_events() puts the chunks and the live part together: the table a whole build makes, row
+# for row (checked on the 2026-11-22 and -23 snapshots, every column).
 # (The scans from before the game's shop lists with no next look stay live: their "shop_not_opened" reads every later
-# crawl of the room, 239,832 readings, as before.)
-OVERLAP_H = 12.0     # (owner, 2026-11-24 "can we shorten it to 12h or 6h"; 24 h from 11-23, 4 h before. In the 14 days to 11-24 three
-                     #  late uploads were 5.4-6.8 h behind the newest scan (6 h would have built it all twice), one 78 h (it all, at any); nothing
-                     #  older than 3 h changed between the 11-22 22:50 and 11-24 02:30 snapshots)
-INC_VERSION = 5      # (4, 5: only the columns read, 2026-11-24) (3: the frozen store, crawls in the checksum, 2026-11-23; a build of another version is built whole)
-STORE_VERSION = 4    # (3, 4: only the columns read, 2026-11-24)
+# crawl of the room.)
+OVERLAP_H = 12.0     # (owner, 2026-11-24: 12 or 6 h. In the 14 days before, three late uploads were 5.4-6.8 h behind the newest
+                     #  scan (6 h would have built it all twice), one 78 h)
+INC_VERSION = 5      # (the state's; after a build of another version it is all built again)
+STORE_VERSION = 4    # (the store's; the same)
 CHUNK_ROWS = 500_000  # (a frozen chunk is written this many readings at a time: the whole build's copy of them, memory)
 _SCAN_FP_SKIP = ("image_path", "title_image", "seller_image",   # (where its screenshots are: not read here)
-                 "session_note")   # (the server's sales redo writes it on old scans, 13 in 15 min on 10-15; read only by
+                 "session_note")   # (the server's sales redo writes it on old scans; read only by
                                    # sales.py's recording, not by the readings nor previous_scan; session_id is checked)
 _ROW_FP = ("id", "scan_id", "position", "item_name", "item_id", "item_id_checked", "name_checked", "price_checked",
            "quantity", "bundle_size", "price", "sold", "stats", "stats_checked")   # (ROWS_SQL's listing columns)
@@ -660,13 +638,12 @@ def _part_fp(db, cut, since=None):
     before cut (the rooms' complete crawls end readings), the game items' categories. Sums of a CRC of each row: any row
     added, removed or changed changes it. since: only the rows from then on (the sums of two stretches add up to the
     whole's: _fp_add). (A crawl's channel_confirmed only as "shown wrong" (= 0), all the readings read of it: the server
-    marks old crawls 2, "confirmed", later on, which built everything again at 2026-11-23 21:58.)"""
+    marks old crawls 2, "confirmed", later on.)"""
     db.create_function("crc", 1, _crc, deterministic=True)
     lo = (-1e18 if since is None else since, cut)
     scols = [r[1] for r in db.execute("PRAGMA table_info(scans)") if r[1] not in _SCAN_FP_SKIP]
     # (the seller's name in any letter case: the server rewrites old scans' names to the shop's usual spelling,
-    # 'CHINATOWN' -> 'Chinatown', 10 in 37 minutes on 10-15; every match ignores case, and read_events gives every
-    # reading the current spelling)
+    # 'CHINATOWN' -> 'Chinatown', and every match ignores case)
     s_expr = " || '|' || ".join([f"quote(lower(s.{c}))" if c == "seller" else f"quote(s.{c})" for c in scols]
                                 + ["quote(c.channel_confirmed IS 0)", "quote(c.finished_all)"])
     l_expr = " || '|' || ".join(f"quote(l.{c})" for c in _ROW_FP)
@@ -698,8 +675,7 @@ def save_state(pred, num, gen, db=None):
     db = db or connect()
     try:
         cut = T_END - OVERLAP_H / 24
-        # (the checksum to the last build's cut is known, _FP_KNOWN: only the rows since are read; all 3.3 M rows
-        #  took 16 s here and 16 s more at the next build's check, of its 80 s, 2026-11-22)
+        # (the checksum to the last build's cut is known, _FP_KNOWN: only the rows since are read; all 3.3 M took 16 s)
         fp = (_fp_add(_FP_KNOWN[1], _part_fp(db, cut, since=_FP_KNOWN[0])) if _FP_KNOWN is not None and _FP_KNOWN[0] <= cut
               else _part_fp(db, cut))
         st = {"version": INC_VERSION, "lean": mm_paths.LEAN, "db": os.path.realpath(mm_paths.DB), "t_end": T_END,
@@ -808,11 +784,11 @@ def _commit(ev, scans, succ, cut, prev, db):
 
 
 def _reopen(store, succ, log=print):
-    """The store with the frozen scans that had no next look and have one now taken out of it, to be built again (a seller
-    seen back days later, after the shop was seen gone: 50,781 readings of 2026-11-22's frozen ones had their next look by
-    the 23rd, the longest 139 h later). Their readings in the chunks are left out from now on (store["drop"]), and what
-    the live part's lineage needs of the frozen ones is added: the lineage of their quotes (roots) and the frozen quotes
-    relisted as one of their listings (links). Reads only the chunks' side files, and only when there are such scans.
+    """The store with the frozen scans that had no next look and have one now taken out of it, to be built again (a
+    seller seen back, up to 139 h later, after the shop was seen gone). Their readings in the chunks are left out from
+    now on (store["drop"]), and what the live part's lineage needs of the frozen ones is added: the lineage of their
+    quotes (roots) and the frozen quotes relisted as one of their listings (links). Reads only the chunks' side files,
+    and only when there are such scans.
     Returns (store, the number of scans reopened)."""
     reopen = np.intersect1d(store["no_next"], np.asarray(list(succ), np.int64))
     if not len(reopen):
@@ -867,8 +843,8 @@ def _cleanup(st):
 
 def read_events(columns=None, tag=None):
     """The quote events (the module docstring's table): the frozen chunks and the live part as one table, row for row
-    the whole build's, in (quote_id, t) order, with obs_n / gap_h / in_test (not under MM_LEAN) and each reading's seller
-    as spelled now. columns: only those (less memory)."""
+    the whole build's, in (quote_id, t) order, with obs_n / gap_h / in_test (not under MM_LEAN). columns: only those
+    (less memory). Without MM_LEAN give columns, none of those three: they need next_t, not stored since 2026-11-24."""
     st = _read_store(tag)
     if st is None:
         raise FileNotFoundError(f"{store_path(tag)}: no quote events built for this snapshot yet (python "
@@ -876,8 +852,6 @@ def read_events(columns=None, tag=None):
     cols, derived = st["cols"], ([] if st["lean"] else ["obs_n", "gap_h", "in_test"])
     want = [c for c in cols[:-1] + derived + cols[-1:] if columns is None or c in columns]
     need = set(want) | {"quote_id", "t"}
-    if "seller" in need:
-        need.add("scan_id")
     if set(derived) & need:
         need.add("next_t")
     need = [c for c in cols if c in need]
@@ -893,13 +867,6 @@ def read_events(columns=None, tag=None):
     ev = pd.DataFrame(index=pd.RangeIndex(sum(len(p["t"]) for p in parts)))
     for c in need:   # (each column typed as the whole build's _combine types it)
         ev[c] = _combine([p.pop(c) for p in parts])
-    if "seller" in need:
-        db = connect()
-        try:
-            now = dict(db.execute("SELECT id, seller FROM scans"))
-        finally:
-            db.close()
-        ev["seller"] = [now[i] for i in ev.scan_id.tolist()]
     ev = _sort(ev)
     if set(derived) & set(want):
         if "lineage_id" not in ev:
@@ -926,7 +893,6 @@ def quote_events_incremental(workers=1, log=print):
     if not cut <= T_END:
         return None, "the snapshot ends before the previous build's"
     db = connect()
-    db.row_factory = None
     try:
         # Nothing before the cutoff may have changed. The fetch has checked that no older row did (_whole_copy_since)
         # and no row was added before the cutoff (the counts): then the checksum is as it was. Else it is worked out.
@@ -976,13 +942,13 @@ def quote_events_incremental(workers=1, log=print):
 
 def _pred_parallel(ids, workers):
     from concurrent.futures import ProcessPoolExecutor
-    n = 4 * workers
+    n = 4 * workers   # (dealt round-robin: later scans have more history to search, contiguous parts were uneven)
     with ProcessPoolExecutor(workers) as ex:
         parts = list(ex.map(_pred_part, [ids[j::n] for j in range(n)]))
     got = {}
     for part in parts:
         got.update(part)
-    return {sid: got[sid] for sid in ids}
+    return {sid: got[sid] for sid in ids}   # (the serial dict's order)
 
 
 def link_sales(db, ev):
@@ -1046,15 +1012,14 @@ if __name__ == "__main__":
     db = connect()
     built, prev = None, None
     if "--incremental" in sys.argv:   # (the refresh: from the last build, only what isn't frozen; see OVERLAP_H)
-        # (MM_WORKERS processes, default 4: the same table; ~3.3 GB was free beside the game on desk1, 2026-10-13)
         built, why = quote_events_incremental(int(os.environ.get("MM_WORKERS", "4")))
         if built is None:
             print(f"incremental build not possible ({why}): building it all", flush=True)
         else:
             *built, prev = built
     if built is None:
-        # (a whole build: one process unless MM_WORKERS says more; four took 1.5 GB each and passed the refresh's 5.6 GB
-        #  cap, 2026-11-23 22:01; one: 345 s, 3.2 GB)
+        # (a whole build: one process unless MM_WORKERS says more: four took 1.5 GB each, over the refresh's 5.6 GB cap,
+        #  2026-11-23; one: 345 s, 3.2 GB)
         built = _quote_events(None, workers=int(os.environ.get("MM_WORKERS", "1")))
     print(f"quote observations: {len(built[0]):,} built in {time.time() - t0:.0f} s")
     ev, pred, num, scans, succ = built

@@ -7,7 +7,7 @@ T = lambda s: datetime.fromisoformat(f"{day}T{s}").timestamp()
 stops = []      # dict per stop
 cur = None
 order_trips = []
-first_t = last_t = None
+first_t = None
 for f in files:
     for line in open(f, errors="replace"):
         m = re.match(r"=== the buyer's patrol, (\d\d:\d\d:\d\d): channel (\d+) rooms \[([^\]]*)\] \((\d+) shops seen being set up (\d+)-(\d+) s ago\)", line)
@@ -31,7 +31,6 @@ for f in files:
         m = re.match(r"=== buy order trip, (\d\d:\d\d:\d\d)", line)
         if m:
             order_trips.append(T(m[1]))
-        m = re.match(r".*?(\d\d:\d\d:\d\d)", line)
 last = stops[-1]
 span = (last["t"] + (last["dur"] or 0) - first_t) / 3600
 done = [s for s in stops if s["dur"] is not None]

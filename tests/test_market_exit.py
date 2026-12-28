@@ -11,6 +11,7 @@ import sys
 import time
 
 import numpy as np
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop  # noqa: E402
@@ -60,8 +61,6 @@ def from_store(ups_to_door=1, ups_to_fm=2, known=False):
             state.update(map=new, at=time.time())
 
     def map_now(since=0.0, wait_s=0.0):
-        if since == 0.0:
-            return state["map"]
         return state["map"] if state["at"] >= since else None
 
     def walk(hwnd, x, log=print, tol=0):
@@ -69,7 +68,7 @@ def from_store(ups_to_door=1, ups_to_fm=2, known=False):
         return True
 
     sr.press_key, packet_shop.map_now, rm.walk_to_map_x = press, map_now, walk
-    packet_shop.position = (lambda wait_s=0.0, since=0.0: (0, 0, 1)) if known else (lambda wait_s=0.0, since=0.0: None)
+    packet_shop.position = lambda wait_s=0.0, since=0.0: (0, 0, 1) if known else None
     try:
         return rm.back_into_market(None, log=lambda *a: None), list(keys), walked
     finally:
@@ -122,10 +121,4 @@ finally:
     (packet_shop.map_now, sr.key_down, sr.key_up, sr.press_key, sr.grab, rm._went_dark, rm.my_dot,
      rm.PORTAL_MAP_S, packet_shop.position, rm.walk_to_map_x, rm.DOOR_WALK_S) = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

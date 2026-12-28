@@ -1,12 +1,10 @@
-"""linux/keep_runner.sh's restart limit (owner, 2026-12-01: "add a fix so you don't stall for 3h again"): on linux-B :6
-the display hung on the GPU about once an hour, every restart worked, and the keeper gave up for good at the 7th hang,
-its 6 restarts used up; the runner stood 3 h on a black display. Now only restarts in a row without a room read count,
-and (mini-8 :5, 2026-12-07: 6 used up in 8 min on a VPN that took 20 min to come back, then a GPU hang and 3.5 h black)
-6 of those no longer end the keeper: it restarts once every SLOW_GAP_MIN after them until rooms are read.
-And a keeper started with no runner up (was tests/test_keeper_stale_stop.py): the newest crawl log is an earlier run's,
-and the "stop_now.txt found" at its end was that run's stop, not a word to this keeper (2026-12-03 13:10: :5 and :6,
-started again on the owner's word, ended at once on their 12-02 stop's line); a stop written by a runner this keeper
-started still ends it.
+"""linux/keep_runner.sh's restart limit: only restarts in a row without a room read count (owner, 2026-12-01: linux-B :6
+stood 3 h on a black display, its keeper gone after 6 restarts that had all worked), and MAX_RESTARTS (6) of those don't
+end the keeper: it restarts once every SLOW_GAP_MIN after them until rooms are read (mini-8 :5, 2026-12-07: 6 used up in
+8 min on a VPN that took 20 min to come back, then a GPU hang and 3.5 h black).
+And a keeper started with no runner up: the newest crawl log is an earlier run's, and the "stop_now.txt found" at its end
+was that run's stop, not a word to this keeper (:5 and :6 ended at once on the day before's, 2026-12-03); a stop written
+by a runner this keeper started still ends it.
 
 The real script runs in a throwaway folder against a fake clock: sleep, date, pgrep, pkill, journalctl and systemd-run
 are stand-ins on PATH, the display hangs (GPU hang, all black) at every look (or, NOX, no display and no runner), and
@@ -14,8 +12,8 @@ each start writes the runner's crawl log, with a room done in it or not, as the 
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATE = shutil.which("date")
@@ -89,7 +87,7 @@ checks.append(("... the first 6 about a minute apart", all(g < 180 for g in gaps
 checks.append(("... after them about 10 min apart (fewer sign-ins while nothing helps)",
                all(600 <= g < 720 for g in gaps[6:]) and len(gaps) > 6, True))
 checks.append(("... its log says so once", log.count("from now on one every 10 min until rooms are read"), 1))
-# 6 that don't work (slow from then on), then one works: back to a restart per hang at the 1-minute gap
+# 7 that don't work (slow after the 6th), then one works: back to a restart per hang at the 1-minute gap
 n, gave_up, log, at = run([0, 0, 0, 0, 0, 0, 0, 1], hours=1)
 checks.append(("6 without, slowed, then one with rooms read: the count back to 0, never given up",
                ("restarts counted from 0 again" in log, gave_up), (True, False)))
@@ -97,7 +95,7 @@ i = 7   # (the 8th start read rooms: the next restart after it is no longer held
 checks.append(("... the restart after the working one comes at the next hang, not 10 min later",
                at[i + 1] - at[i] < 180, True))
 # a buy/sell runner (--orders-only) reads no rooms: its own loop's lines count (Counterfeits :8, 2026-12-09: 6 restarts of
-# the evening for updates, then 10 min with no runner; owner: "fix the keeper wait")
+# the evening for updates, then 10 min with no runner)
 for line, slow in (("=== our store stands: waiting for buy orders in it", False),
                    ("[  23.8s] ADDED  Vaulter 2000 x1 at 405,999: listed as typed", False),
                    ("      BUY bought: Blue Sauna Robe slot 3 (server list): 1 x 29,999", False),
@@ -123,9 +121,4 @@ checks.append(("... at once, not after a minute's wait (owner, 2026-12-27: \"mak
 n, _, log, _ = run(hours=1, nox=True, old_log="Started\nDone: 3 of 21 shops logged\n")
 checks.append(("an earlier run's log without a stop: started", (n >= 1, "stopped on purpose" in log), (True, False)))
 
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

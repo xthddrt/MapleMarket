@@ -1,6 +1,5 @@
 """Each PC's runner log and failure screenshots on the server, and notes between the PCs' Claude sessions (owner,
-2026-10-12: "this claude and the other claude automatically share logs and communicate over the server"; a swap test
-failed on desk2 and its log had to be copied by hand).
+2026-10-12).
 
     start(log_path)   (task_runner.py, every run) a background thread: every SEND_S the run's new log lines to the
                       server (POST /api/pclog), and the new screenshots in captures/<day>/failed/ (as JPEG) to
@@ -20,12 +19,10 @@ From any PC (the server's token in config.local.json):
     python pc_share.py listen [desk1]            every new note to this PC (and to all) from another PC, one line each,
                                                  as it comes; never ends. A Claude session streams it (its Monitor
                                                  tool), so each note wakes it with nothing missed: the last id seen is
-                                                 kept in logs/notes_seen_<pc>.json across restarts (the one-shot wait
-                                                 starts at the newest id, so notes between two waits were missed:
-                                                 the Mac, 2026-10-16, #392-394)
+                                                 kept in logs/notes_seen_<pc>.json across restarts (wait without an
+                                                 after_id starts at the newest id: notes between two waits are missed)
 
-How the PCs' Claude sessions work together: each one runs `wait` in the background; a note from the other ends it, the
-session reads it, acts on its own PC, answers with `note`, and runs `wait` again. Each acts only on its own PC.
+A session answers a note with `note`, and acts only on its own PC.
 """
 import atexit
 import glob
@@ -38,7 +35,6 @@ from datetime import datetime
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SEND_S = 10
-SHOT_MAX_W = 1366
 
 
 def _cfg():
@@ -60,8 +56,7 @@ def _get(path, timeout=30):
 
 def start(log_path):
     """Ship log_path's new lines and new failure screenshots to the server from a background thread, and once more
-    when the run ends (the thread dies with it: desk2's swap 3 tail and screenshots never got there). Returns the
-    send function."""
+    when the run ends (the thread dies with it). Returns the send function."""
     try:
         cfg = _cfg()
     except BaseException:   # noqa: BLE001  (no config: not set up for the server)
@@ -105,14 +100,13 @@ def _new_shots(since, sent):
     out = []
     for p in glob.glob(os.path.join(ROOT, "captures", day, "failed", "*.png")):
         if p not in sent and os.path.getmtime(p) >= since - 5 and "login" not in os.path.basename(p).lower():
-            # (not the login screen's: it shows the login ID, masked or not; desk2's review)
+            # (not the login screen's: it shows the login ID, masked or not)
             out.append(p)
     return sorted(out, key=os.path.getmtime)[-20:]
 
 
 def _send_shot(machine, path, timeout=60):
     import cv2
-    import sync_client
     img = cv2.imread(path)
     if img is None:
         return
@@ -120,8 +114,8 @@ def _send_shot(machine, path, timeout=60):
     if not ok:
         return
     name = os.path.splitext(os.path.basename(path))[0] + ".jpg"
-    sync_client.post(_cfg(), "/api/pcshot", buf.tobytes(), ctype="application/octet-stream",
-                     extra={"X-Machine": machine, "X-Name": name}, timeout=timeout)
+    _post("/api/pcshot", buf.tobytes(), ctype="application/octet-stream",
+          extra={"X-Machine": machine, "X-Name": name}, timeout=timeout)
 
 
 # ---------- reading another PC's (the command line) ----------
@@ -180,7 +174,6 @@ def main(argv):
         for name, size, mtime in _get(f"/api/pcshot?machine={rest[0]}")["files"]:
             print(f"{datetime.fromtimestamp(mtime):%Y-%m-%d %H:%M:%S}  {size // 1024:5d} KB  {name}")
     elif cmd == "shot":
-        import sync_client
         import urllib.request
         machine, name = rest[0], rest[1]
         out = rest[2] if len(rest) > 2 else os.path.join(ROOT, "logs", "remote", f"{machine}_{name}")
@@ -198,7 +191,6 @@ def main(argv):
         for n in all_notes(who):
             print(f"#{n['id']} {n['at']} {n['sender']} -> {n['recipient']}: {n['text']}")
     elif cmd == "wait":
-        # (a Claude session runs this in the background: it ends, and so wakes that session, when a note comes)
         who = rest[0] if rest else _cfg()["machine"]
         after = int(rest[1]) if len(rest) > 1 else max((n["id"] for n in all_notes(who)), default=0)
         for n in wait_notes(who, after):

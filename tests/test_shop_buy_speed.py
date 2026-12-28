@@ -1,9 +1,7 @@
-"""A buy's last steps faster (owner, 2026-12-14: "can we not just press enter enter and get it immdediately from that step",
-"Yes, all three"; OWNER_DECISIONS 218): no look before the double-click on the row just checked, each box's first key
-RUSH_SETTLE_S after it's drawn (was RUSH_LOOK_S), and a stack's number typed over the highlighted 1 the box opens with, no
-Backspace, read back from the box's field before the Enter; not the number: cleared and typed again as before, and another
-number read twice is never bought. Offline: the real quantity box's picture (tests/fixtures/qty_box), the game faked,
-the clock too.
+"""A buy's last steps, fast (owner, 2026-12-14; OWNER_DECISIONS 218): no look before the double-click on the row just checked,
+each box's first key RUSH_SETTLE_S after it's drawn, and a stack's number typed over the highlighted 1 the box opens with,
+no Backspace, read back from the box's field before the Enter; not the number: cleared and typed again, and another number
+read twice is never bought. Offline: the real quantity box's picture (tests/fixtures/qty_box), the game and the clock faked.
 
     python tests/test_shop_buy_speed.py      ends with FAILURES: n
 """
@@ -11,6 +9,7 @@ import base64
 import os
 import sys
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2  # noqa: E402
@@ -72,7 +71,7 @@ checks.append(("a picture too small for the field: not a number", buyer._typed_n
 
 # ---------- the buy itself, on a faked game ----------
 class Game:
-    """A shop's buy: the double-click opens the quantity box (two_boxes) or the confirmation; keys go to the box.
+    """A shop's buy: the double-click opens the quantity box, its Enter the total price; keys go to the box.
     replaces: typing replaces the highlighted 1 (else it's added after it, or stuck at wrong)."""
 
     def __init__(self, replaces=True, wrong=None):
@@ -168,8 +167,8 @@ out, keys, _f = buy(g, 2)
 checks.append(("another number both times: no Enter, the box cancelled",
                (out, "enter" in keys, g.cancelled), ("message: the quantity box reads 12, not 2: cancelled", False, 1)))
 
-# ---------- fewer left than the order asks for (order 6018, 2026-12-17: 14 wanted, one sold before the 14 was typed; owner:
-# "I want to make sure we buy whatever there is") ----------
+# ---------- fewer left than the order asks for (order 6018, 2026-12-17: 14 wanted, one sold before the 14 was typed:
+# what's left is bought, owner) ----------
 class Left(buyer.Stock):
     """The server's list as it stands at each asking: as the number is typed, then once it's entered."""
 
@@ -202,9 +201,9 @@ checks += [
 ]
 # the buy's record: what was asked for, not what the order wanted
 logged = []
-keep = {n: getattr(buyer, n) for n in ("buy_row_rush", "_log", "miss_shot", "settings", "_stopped", "feed", "stock_held",
+keep = {n: getattr(buyer, n) for n in ("buy_row_rush", "_log", "miss_shot", "buys_live", "_stopped", "feed", "stock_held",
                                        "_new_trace", "held_recent", "mesos_from_server", "own_store", "_bought")}
-buyer._log, buyer.miss_shot, buyer.settings = lambda p, r: logged.append(r), lambda *a, **k: None, lambda: (True, False)
+buyer._log, buyer.miss_shot, buyer.buys_live = lambda p, r: logged.append(r), lambda *a, **k: None, lambda: True
 buyer._stopped, buyer.feed, buyer.stock_held = lambda: None, lambda: {}, lambda i: 0
 buyer._new_trace, buyer.held_recent, buyer.mesos_from_server = lambda *a, **k: None, lambda i: 0, lambda: True
 buyer.own_store, buyer._bought = lambda s: False, []
@@ -254,9 +253,4 @@ for looked, want in ((False, True), (True, False)):
     checks.append(("... and still rests 0.1 s on the row before the press",
                    next(x for e, x in events if e == "press") - last >= 0.0999, True))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

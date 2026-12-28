@@ -1,8 +1,9 @@
-"""Our store's location factor table (owner, 2026-10-13: "i want nx and scrolls together smoothed table ... save this
-table and use it for store pricing. when we sell"): from location_by_group.py's output (the channel and room premium
-vs fair of NX and stat-scroll sales together, shrunk), the channel effects smoothed by a x exp(-(channel - 1) / tau) + c
-(weighted by sales: location_premium.smooth_channel's form), the room effects as fitted; factor(channel, room) =
-10^(smoothed channel + room). store.sell_price lists at fair x the factor of where the store is (store.location_factor).
+"""Our store's location factor table (owner, 2026-10-13: NX and scrolls together, smoothed, for the store's selling
+prices): from location_by_group.py's output (the channel and room premium vs fair of NX and stat-scroll sales together,
+shrunk), the channel effects smoothed by a x exp(-(channel - 1) / tau) + c (weighted by sales:
+location_premium.smooth_channel's form), the room effects as fitted; factor(channel, room) =
+10^(smoothed channel + room). The store listed at fair x the factor of where it stood until 2026-11-16
+(OWNER_DECISIONS 52).
 
     .venv-research/Scripts/python.exe research/location/smooth_location_grid.py \
         [research/location/results/location_by_group_2026-10-13.txt]

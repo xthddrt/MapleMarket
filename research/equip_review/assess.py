@@ -1,6 +1,5 @@
-"""Equipment buy rules scored on review.py's replay (owner, 2026-12-09: "can we investigate what exact logic is making
-buy logic so unstable and see what we can do to improve it. also make sure whatever you propose is simple and
-generalizes well to all equipments"; then "if we do your point 1 in the proposal can you re plot for me the dashboard").
+"""Equipment buy rules scored on review.py's replay (owner, 2026-12-09: which logic makes the buys so
+unstable, and a simple change that holds for all equipment).
 
   rules   live    the replay's own calls (equip_feed.decide + buy_rule.lot_pays): bid = S(base) x base, base = the
                   lower of our list fair and the cheapest copy read in 3 days and not seen sold, x chance

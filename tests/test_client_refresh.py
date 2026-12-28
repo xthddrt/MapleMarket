@@ -4,6 +4,7 @@ hour. Offline: the client's start time and the restart stubbed."""
 import os
 import sys
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import client_refresh as cr  # noqa: E402
@@ -16,7 +17,6 @@ def check(name, got, want):
     checks.append((name, got, want))
 
 
-saved = (cr.client_started_at, login.restart_or_stop, dict(cr._state))
 cr.client_started_at = lambda: time.time() - 11.9 * 3600
 check("11.9 h: not due", cr.due(), False)
 cr.client_started_at = lambda: time.time() - 12.1 * 3600
@@ -48,12 +48,4 @@ cr._state["failed_at"] = time.time() - 3601
 check("...an hour later: due again", cr.due(), True)
 check("ps etime parsed: 2-03:04:05", cr._etime_s("2-03:04:05"), 2 * 86400 + 3 * 3600 + 4 * 60 + 5)
 
-cr.client_started_at, login.restart_or_stop = saved[0], saved[1]
-cr._state.clear()
-cr._state.update(saved[2])
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

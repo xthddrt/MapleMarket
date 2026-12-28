@@ -1,4 +1,4 @@
-import sys, os, json, math, sqlite3
+import sys, json, math, sqlite3
 import numpy as np, pandas as pd
 REPO = '/Users/sallyliu/MapleMarket'
 sys.path.insert(0, REPO)

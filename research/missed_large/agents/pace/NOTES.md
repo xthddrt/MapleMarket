@@ -11,6 +11,3 @@ Scripts here; data outputs in /home/bob/missed-large-2026-12-13/agents/pace/. Ru
 - p2_share.py: share read unsold before / after, model, days needed
 - p3_days.py: daily swings 12-06..12-13
 - p4_first_seconds.py: gone-at-once evidence
-
-## Numbers so far
-(none yet)

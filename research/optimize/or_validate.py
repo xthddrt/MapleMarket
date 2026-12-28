@@ -27,7 +27,6 @@ class LPPolicy(B.Policy):
         self.default_s = {k: float(np.nanmedian([z['s'] for z in per_item if z['kind'] == k and z['sold_h'] > 1e-6]))
                           for k in ('nx', 'scroll')}
         self.shops_rule = shops_rule
-        self._i = None
 
     def buys_i(self, i, kind, fair, price, M):
         b = self.b.get(i)

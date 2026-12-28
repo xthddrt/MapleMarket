@@ -3,8 +3,8 @@ and the trend smoothing varied. Read-only on the harness events of central/resea
 
     .venv-research/Scripts/python.exe research/scrolls/wf_fairwalk.py
 
-At every whole hour t and for every traded item with >= 10 sales known before t, fair(t) is computed exactly as
-fair_simple (S, A, raw, 15-minute Holt ticks; only data strictly before t; checked against FairModel.predict), and
+At every whole hour t and for every traded item with >= 10 sales known before t, fair(t) is computed as fair_simple did
+until 2026-11-15 (S, A, raw, 15-minute Holt ticks; only data strictly before t; checked against FairModel.predict), and
 compared with each sale of that item that FOLLOWS t within 24 h:
     strict: the sale surely happened after t (sold_after >= t) and is known by t + 24 h (sold, partial, and
             sold_on_first_sight whose shop was seen before);
@@ -45,7 +45,7 @@ def pct(x):
 
 
 def s_and_a(st, times):
-    """S and A (NaN when < MIN_ASKS live asks) at times, exactly as fair_simple.FairModel._fair."""
+    """S and A (NaN when < MIN_ASKS live asks) at times, as fair_simple.FairModel._fair did until 2026-11-19."""
     ts, lp, u = st['ts'], st['lp'], st['u']
     qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
     S, A = np.full(len(times), np.nan), np.full(len(times), np.nan)
@@ -87,7 +87,8 @@ def smoothed(ticks, L, T, times):
 
 
 def item_frames(ev, key):
-    """(grid frame: fair variants at whole hours, sales frame) for one item; None without sales."""
+    """(grid frame: fair variants at whole hours, sales frame, state for variants_at) for one item; None without
+    sales."""
     a, q = ev.sales_arrays(key), ev.quotes_arrays(key)
     if not len(a.get('t_known', ())):
         return None
@@ -105,22 +106,18 @@ def item_frames(ev, key):
     Sg, Ag = s_and_a(st, grid)
     g = pd.DataFrame({'key': key, 't': grid, 'n_before': np.searchsorted(st['ts'], grid, side='left'),
                       'S': Sg, 'A': Ag})
+    lt = {}
     for w in WS:
         rt = blend(St, At, w)
         g[f'w{w:.1f}_raw'] = blend(Sg, Ag, w)
         for lab, beta in (('trend', FS.BETA), ('notrend', 0.0)):
-            L, T = holt(rt, beta)
+            L, T = lt[f'w{w:.1f}_{lab}'] = holt(rt, beta)
             g[f'w{w:.1f}_{lab}'] = smoothed(ticks, L, T, grid)
             if w == FS.ASK_W and lab == 'trend':
                 g['slope_d'] = np.where(np.searchsorted(ticks, grid) > 0,
                                         T[np.maximum(np.searchsorted(ticks, grid) - 1, 0)] / FS.TICK, np.nan)
     s = pd.DataFrame({'key': key, 'sale_id': a['sale_id'].astype(int), 't_known': st['ts'],
                       't_after': a['t_after'].astype(float), 'lp': st['lp'], 'u': st['u'], 'kind': a['kind']})
-    lt = {}
-    for w in WS:
-        rt = blend(St, At, w)
-        for lab, beta in (('trend', FS.BETA), ('notrend', 0.0)):
-            lt[f'w{w:.1f}_{lab}'] = holt(rt, beta)
     return g, s, {'st': st, 'ticks': ticks, 'LT': lt}
 
 
@@ -163,7 +160,7 @@ def pairs(grid, sales, strict):
     return np.concatenate(gi), np.concatenate(si)
 
 
-def stats(e, key=None, ok_store=None):
+def stats(e, key=None):
     e = np.asarray(e, float)
     m = np.isfinite(e)
     e = e[m]
@@ -327,13 +324,12 @@ def main():
 
     # per sale once: fair at the start of its window (sold_after; first-visit SOFS: seen_at - 1 s)
     print('\n===== per sale once: live fair at the moment the sale window opened (sold_after), by speed and stat group')
-    ms = FS.FairModel(groups, None).prepare(ev)
     rows = []
     sales['t_eval'] = np.where(np.isfinite(sales.t_after), sales.t_after, sales.t_known - 1.0 / 86400)
     sales['fair0'] = np.nan
     sales['nb'] = 0
     for key, ss in sales.groupby('key'):
-        f, _ = ms.predict(key, ss.t_eval.values)
+        f, _ = m.predict(key, ss.t_eval.values)
         sales.loc[ss.index, 'fair0'] = f
         sales.loc[ss.index, 'nb'] = np.searchsorted(np.sort(ss.t_known.values), ss.t_eval.values, side='left')
     se = sales[(sales.nb >= 10) & np.isfinite(sales.fair0)]
@@ -354,7 +350,7 @@ def main():
     w_ = se[se.kind.isin(['sold', 'partial']) & se.first_seen.notna()].copy()
     ff = np.full(len(w_), np.nan)
     for key, ss in w_.groupby('key'):
-        f, _ = ms.predict(key, ss.first_seen.values)
+        f, _ = m.predict(key, ss.first_seen.values)
         ff[w_.index.get_indexer(ss.index)] = f
     w_['fair_first'] = ff
     print('\nwatched sales: listing price vs fair when the listing was first seen, by age class')
@@ -367,7 +363,7 @@ def main():
 
     # ================= 5. the owner's reading: past watched sales vs the CURRENT fair
     print('\n===== the owner\'s view: watched sales of each day vs fair at the END of the snapshot (live), scrolls')
-    fe = {k: ms.predict(k, np.array([T_END + 1.0 / 86400]))[0][0] for k in sales.key.unique()}
+    fe = {k: m.predict(k, np.array([T_END + 1.0 / 86400]))[0][0] for k in sales.key.unique()}
     x = sales[sales.kind.isin(['sold', 'partial']) & (sales.grp == FS.SCROLLS)].copy()
     x['e_end'] = x.lp - x.key.map(fe)
     x['day'] = pd.to_datetime((x.t_known - 2440587.5) * 86400 - 6 * 3600, unit='s').dt.strftime('%m-%d')
@@ -383,7 +379,7 @@ def main():
     sell_through(ev, sales, STATE)
 
 
-def room_bounds(sales):
+def room_bounds():
     """For first-visit SOFS: the start of the latest CLEAN crawl (finished, every shop found was logged, none failed)
     of the same channel/room before the sale's crawl: a shop absent then opened after it, so the sale is later."""
     db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
@@ -406,7 +402,7 @@ def room_bounds(sales):
 
 
 def contemporaneous(sales, STATE):
-    rb, sv = room_bounds(sales)
+    rb, sv = room_bounds()
     x = sales.copy()
     fv = (x.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))) & x.t_after.isna()
     x['lo'] = np.where(fv, x.sale_id.map(rb), x.t_after)

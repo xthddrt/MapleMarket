@@ -1,6 +1,6 @@
 """The live S-curves against the proposal (bid for a lot = 0.80 x fair x N / (N + A) - B) on the last 7 days of offers really
-seen: the buys each would make and their expected profit at our list price, 0.97 x 0.98 x fair - price a unit (owner,
-2026-12-01: "what is total profit of last 7 days of each based on buys expected on the quotes that were really seen").
+seen: the buys each would make and their expected profit at our list price, 0.97 x list_price(fair) - price a unit
+(owner, 2026-12-01).
 
     <repo>/.venv-research/bin/python last7.py <repo> <cache dir with all_offers.pkl> <equipment scratch> ["A,B;A,B;A,B;A,B"]
 """

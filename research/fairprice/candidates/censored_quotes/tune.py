@@ -1,6 +1,6 @@
 """Parallel hyperparameter grid on the PRE-TEST window only (pretest_eval.score).
 
-    python tune.py core|trend|outcomes|asks   -> tune_<stage>.csv
+    python tune.py core|trend|sigma|outcomes|asks [BASE_JSON]   -> tune_<stage>.csv
 """
 import itertools
 import json

@@ -1,15 +1,14 @@
 """Every look at a room in the packet recordings: the shops the server listed when our character came in, each with
-its owner's place on the map (x, y), its kind (balloon or booth, by its permit) and its own number (owner, 2026-11-25:
-"check our entire log of packets and history of each fm room with all the x, y location of shops and whether its a
-bubble or stall").
+its owner's place on the map (x, y), its kind (balloon or booth, by its permit) and its own number (owner, 2026-11-25).
 
     python research/spotfind/packet_looks.py OUT.jsonl FOLDER [FOLDER ...]
 
 FOLDER: a checkout's captures/packets (proxy-*.jsonl and .jsonl.gz). One line per map load ("set field") of a Free
 Market room: {"f": the recording, "t": seconds, "ch", "room", "dur": seconds until the next map load, "players": the
 players the server listed, "shops": [[owner's account, x, y, permit, shop number, seconds after the load it was listed,
-seconds after the load its owner left (None: still there), the visitors inside it then]]}. The map's coordinates, not a screen's: the same place is
-the same numbers in every look, on every PC, and nothing is cut off at a screen's edge.
+seconds after the load its owner left (None: still there), the shop's state (1 being set up, 2 open; not a visitor
+count)]]}. The map's coordinates, not a screen's: the same place is the same numbers in every look, on every PC, and
+nothing is cut off at a screen's edge.
 """
 import glob
 import gzip

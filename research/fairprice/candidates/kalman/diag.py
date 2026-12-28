@@ -1,6 +1,6 @@
 """Diagnostics on the pre-test validation window: signed error by segment x kind, for a parameter file."""
 import json, sys
-import numpy as np, pandas as pd
+import pandas as pd
 sys.path.insert(0, '.')
 from validate import V, load_events, T_CUTOFF, ONE_SECOND
 from kalman import KalmanFair

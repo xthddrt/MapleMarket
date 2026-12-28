@@ -1,13 +1,12 @@
 """A new item's list price is cut for the bid by its kind's cut (pricing.new_share, pricing.row_price; owner,
-2026-11-25, NX; 2026-12-09, every kind: "ok lets implement median fits for all items"): NX, scrolls, Use, Etc a fast
-part and a slow part worked out at each check, equipment too ("no i want a nice fit for all, for equipments too so it
-can increment by the hour"), every cut gone 5 days after the item's first sale with no step on the way; an item the
-feed gives no first sight for, stars and bullets decided by the plain list price. One classifier since 2026-12-14
-(pricing.GROUP_KIND, OWNER_DECISIONS 219): a pet, an NX stackable and a row without a group take NX's cut, a Setup item
-Etc's (they took none before).
+2026-11-25, NX; 2026-12-09, every kind, equipment too): a fast part and a slow part worked out at each check, gone 5 days
+after the item's first sale with no step on the way; an item the feed gives no first sight for, stars and bullets decided
+by the plain list price. A pet, an NX stackable and a row without a group take NX's cut, a Setup item Etc's
+(pricing.GROUP_KIND, OWNER_DECISIONS 219).
 Run: python tests/test_new_item_cut.py"""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pricing  # noqa: E402
@@ -35,8 +34,7 @@ checks = [("NX at first sight: 36% off", tf(nx(0)), 128_000),
           ("a scroll at 96 h", tf(st("Scroll", 96)), round(100_000 * two(0.56, 3, 0.13, None, 96, k=2))),
           ("Use at 24 h", tf(st("Use", 24)), round(100_000 * two(0.03, 12, 0.22, 16, 24))),
           ("Etc at 48 h", tf(st("Etc", 48)), round(100_000 * two(0.17, 5, 0.10, 120, 48, k=2))),
-          # (one classifier since 2026-12-14, pricing.GROUP_KIND: a Setup item is priced as Etc, a row without a group and
-          #  a pet as NX; until then none of the three had a cut. Setup items aren't on the buy list)
+          # (Setup items aren't on the buy list)
           ("Setup: priced as Etc, its cut (27% at first sight)", tf(st("Setup", 0)), 73_000),
           ("a stackable without a group (an old feed): NX, its cut", tf({"kind": "stackable", "fair": 9_000, "first_seen_ms": NOW}), 5_760),
           ("an NX stackable (a megaphone, a crate): NX's cut", tf(st("NX", 0)), 64_000),
@@ -54,7 +52,7 @@ checks = [("NX at first sight: 36% off", tf(nx(0)), 128_000),
           ("every group: from 6 h on, under 3 points in any hour, never less cut later, the last hour into 5 days too",
            [g for g, r in pricing.KINDS.items() if r["new_cut"]
             and not all(-1e-12 <= b - a < 0.03 for a, b in zip(hourly(g)[6:], hourly(g)[7:]))], []),
-          # (the numbers as fitted on 2026-12-09, buy_rule.NEW_CUTS until 2026-12-14: the consolidation changed none)
+          # (as fitted on 2026-12-09)
           ("the curves' numbers: NX, Scroll, Use, Etc and Equipment as fitted, Stars none; ended at 5 days",
            ({k: r["new_cut"] for k, r in pricing.KINDS.items()}, pricing.NEW_CUT_END_H),
            ({"NX": (0.20, 2, 0.16, 16, None), "Scroll": (0.56, 3, 0.13, None, 2), "Use": (0.03, 12, 0.22, 16, None),
@@ -74,8 +72,4 @@ checks += [("new: first seen after the data's first 3 days", pricing.first_seen_
            ("the Deviation tab's share for an offer seen 12 h after the item's first sight", round(pricing.new_share("NX", NOW - 12 * H, NOW), 6),
             round(two(0.20, 2, 0.16, 16, 12), 6)),
            ("... for an item that isn't new", pricing.new_share("NX", None, NOW), 1.0)]
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in checks:
-    print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

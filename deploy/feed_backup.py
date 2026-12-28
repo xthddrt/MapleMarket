@@ -1,7 +1,8 @@
-"""Backup for desk1's pricing feed (owner, 2026-10-12: "be a backup point to do that scheduled task if it hasn't been
-done in a certain time"). Run every 15 minutes on another PC (scheduled task "MapleMarketFeedBackup",
-deploy\\setup_feed_backup_task.cmd): if the server's feed (/api/feed meta.generated_ms) is older than --max-age-min
-(30 by default: desk1 builds it every 15), build and push it here with desk1's own command,
+"""Don't run it now (README.md, "The website's tabs"): the server builds the feed itself every 15 minutes
+(deploy/setup_refresh_server.py), and when that is late this puts the model of before 2026-12-06 over it.
+Backup for desk1's pricing feed (owner, 2026-10-12). Run every 15 minutes on another PC (scheduled task
+"MapleMarketFeedBackup", deploy\\setup_feed_backup_task.cmd): if the server's feed (/api/feed meta.generated_ms) is
+older than --max-age-min (30 by default: desk1 built it every 15), build and push it here with desk1's own command,
 research/optimize/refresh_scalp.py --feed --push (same code, same feed; whichever PC pushes last wins). Needs what
 desk1's task needs: the server's SSH key (~/.ssh/maple-lightsail.pem; copied by the owner, never through git) and
 .venv-research. Fresh feed: nothing is done. Log: research/optimize/feed_backup.log.
@@ -48,7 +49,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     age = feed_age_min()
     if age is not None and age <= args.max_age_min:
-        return 0   # (desk1 is keeping it fresh: nothing to do, nothing logged)
+        return 0   # (the server keeps it fresh: nothing to do, nothing logged)
     log(f"the feed is {'unreadable' if age is None else f'{age:.0f} min old'} (over {args.max_age_min:.0f}): "
         f"building it here")
     if not os.path.exists(KEY):

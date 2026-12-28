@@ -1,6 +1,6 @@
-"""linux/pull_main.sh pulls main over the runner's learned portal spots (owner, 2026-11-29: "why is wayland 6 down again.
-and still not restarted"): a checkout whose only local edit is templates/portal_dots_linux.json, with main changing the
-same file, gets main and keeps its counts added onto main's; any other local edit main touches still blocks the pull.
+"""linux/pull_main.sh pulls main over the runner's learned portal spots (:6 stayed on its old code, 2026-11-29): a checkout
+whose only local edit is templates/portal_dots_linux.json, with main changing the same file, gets main and keeps its
+counts added onto main's; any other local edit main touches still blocks the pull.
 Offline, on throwaway git repositories.
 
     python tests/test_pull_learned_dots.py      ends with FAILURES: n
@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 D = "templates/portal_dots_linux.json"
@@ -78,9 +79,4 @@ checks.append(("another edit too: not pulled", (git(b, "rev-parse", "HEAD") == b
 checks.append(("... the spots as they were", json.load(open(os.path.join(b, D))), {"8": {"71.0": [24, 1]}}))
 shutil.rmtree(t)
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,8 +1,6 @@
 """Which C earns most once the store's 18 slots and the time a lot takes to sell are counted, for one account and for two,
-with one A per kind in both (owner, 2026-12-01: "i want it refit where A is the same for all situations and C can vary
-across the one account vs two account scenarios"; "what i care about is max profit considering realistic turnover"; "if
-you actually remove C value in terms of a floor, what the ideal max profit outcome would be and on average at any one
-point in time how many inventory in each account will have").
+with one A per kind in both (owner, 2026-12-01: A the same in every case, C may differ between one account and two; the
+most profit at a realistic turnover; and with no floor on C, the most profit and the stock each account then holds).
 
     MM_SELL=0.99 <repo>/.venv-research/bin/python turnover.py <repo> <cache dir with all_offers.pkl> <equipment scratch> [<the buyer's logs>]
 
@@ -20,7 +18,7 @@ its kind's usual hold first. A lot counts when it sells within 3 days of the win
                  same with every lot on one always-open store: the most two accounts could do.
 The store sells RHO of the clock while up, set so one account replays today's 29% of the time with 18+ lots.
 """
-import contextlib, heapq, io, os, pickle, runpy, sys
+import contextlib, io, os, pickle, runpy, sys
 import numpy as np
 import flat_cost_all_kinds as FC, fit_ab as FA
 

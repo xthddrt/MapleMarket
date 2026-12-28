@@ -1,12 +1,13 @@
-"""new_to_fm on a VPN exit that moves (owner, 2026-11-29: "make new to fm restart on vpn drift too"): in fm the stage is
-stopped, the client restarted on a new exit and fm started again (up to DRIFT_RESTARTS); in create, setup and route
-it stops with how to go on; a stage that stopped by itself is checked for a drift with a look of its own. The stages
-are short scripts here, the drift and the restart stand-ins: no game, no VPN. A stage that stops by itself with no
-drift stops the run for a look, no restart (owner, 2026-12-10: "you can just stop pass it to the claude, let them figure it
-out and save a restart"); one stalled (or a silent server) is restarted, STUCK_RESTARTS times."""
+"""new_to_fm on a VPN exit that moves (owner, 2026-11-29): in fm the stage is stopped, the client restarted on a new exit
+and fm started again (up to DRIFT_RESTARTS); in create, setup and route it stops with how to go on (create before any
+name was taken: with MOVED_UNMADE); a stage that stopped by itself is checked for a drift with a look of its own. A stage
+that stops by itself with no drift stops the run for a look, no restart (owner, 2026-12-10), but route is run again first
+(ROUTE_AGAIN times, then once after a restart); fm stalled (or its server silent) is restarted, STUCK_RESTARTS times.
+The stages are short scripts here, the drift and the restart stand-ins: no game, no VPN."""
 import os
 import sys
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "new-to-fm"))
@@ -23,7 +24,7 @@ nf.log = log.append
 
 
 def scenario(stage, cmds, drifts, restart_ok=True):
-    """Run main() for one stage with stand-in commands; drifts: what drift() answers, in turn (then None)."""
+    """Run main() from this stage on with stand-in commands; drifts: what drift() answers, in turn (then None)."""
     answers = list(drifts)
     calls = {"drift_looks": [], "restarts": 0}
 
@@ -87,7 +88,7 @@ checks.append(("fm fails by itself, no drift: stopped for a look, no restart, sa
                (out.startswith("stopped at fm for a look (exit 1): the game is left as it is"), "--from fm" in out,
                 calls["restarts"]), (True, True, 0)))
 # route fails by itself, no drift: run again from the map it's on ROUTE_AGAIN times, then once after a client restart, then
-# stopped for a look (owner, 2026-12-17: "make the code smarter so it doesn't just stop for no reason")
+# stopped for a look (owner, 2026-12-17)
 out, calls, _ = scenario("route", [FAIL] * (nf.ROUTE_AGAIN + 2), [])
 checks.append((f"route fails, no drift: {nf.ROUTE_AGAIN} runs again, a restart and one more, then stopped for a look",
                (out.startswith("stopped at route for a look"), calls["restarts"]), (True, 1)))
@@ -106,8 +107,4 @@ checks.append((f"the exit moves every time: {nf.DRIFT_RESTARTS} restarts, then s
 out, calls, _ = scenario("fm", [SLOW], [None, D], restart_ok=False)
 checks.append(("the restart couldn't be done: stopped, saying --from fm", "--from fm" in out, True))
 
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

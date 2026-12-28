@@ -1,4 +1,4 @@
-"""linux/sandbox_exit.py: the sandbox follows the LIVE VPN exit (owner, 2026-11-22: "fix the region and time zone to follow the live exit").
+"""linux/sandbox_exit.py: the sandbox follows the LIVE VPN exit (owner, 2026-11-22).
 Offline: canned answers in place of the lookups from inside the VPN namespace.
 
     python tests/test_sandbox_exit.py      ends with FAILURES: n
@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
+from conclude import conclude
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "linux"))
 import sandbox_exit as se  # noqa: E402
@@ -103,10 +104,4 @@ with tempfile.TemporaryDirectory() as t:
     rc, out, err = run(answers(trace=TRACE.replace("38.135.12.34", "24.66.9.9"), geo='{"country":"CA","state":"BC"}'))
     checks.append(("main: the exit moved to British Columbia: its zone and region (Vancouver's clock, a name Wine has)", (rc, out), (0, "America/Los_Angeles CA;BC\n")))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  (got {got!r}, want {want!r})"))
-print(f"FAILURES: {fails}" if fails else f"all {len(checks)} checks pass; FAILURES: 0")
-sys.exit(1 if fails else 0)
+conclude(checks)

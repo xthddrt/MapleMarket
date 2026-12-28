@@ -1,29 +1,21 @@
-"""(d) realized margin of hypothetical buys (deals.pkl, buy-list items) at <= 0.6 / 0.6-0.7 / 0.7-0.8 x fair, resold by
+"""(d) realized margin of hypothetical buys (deals.pkl, traded items) at <= 0.6 / 0.6-0.7 / 0.7-0.8 x fair, resold by
 our store later at OUR price at that later time: 0.97 x store_price(fair(t_sell), 0.94). Compared with the margin expected
 at the buy (fair at the buy). Nominal (market drift included) and deflated by the item group's price index (drift out).
 Also: did the item's real sales after the deal support the fair (fair error / adverse selection)?"""
-import math
-import sys
-
 import numpy as np
 import pandas as pd
 
 import sys; sys.path.insert(0,"/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/demand")
-from common import OUTD, MF, ro, store_price
-sys.path.insert(0,"/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck")
+from common import OUTD, MF, store_price
 import importlib.util
 spec=importlib.util.spec_from_file_location("bc","/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck/common.py"); bc=importlib.util.module_from_spec(spec); spec.loader.exec_module(bc)
 OUT2="/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck"
-
-sys.path.insert(0, "/Users/sallyliu/MapleMarket")
-import trade_items
 
 LOC, FEE, D = 0.94, 0.03, 1.0
 fg = pd.read_pickle(MF + "/fair_grid.pkl")
 grid, FG, IDX, GRP = fg["grid"], fg["fair"], fg["index_grp"], fg["grp_of"]
 T_END = fg["t_end"]
 deals = pd.read_pickle(MF + "/deals.pkl")
-B = trade_items.buy_ids(ro())
 deals = deals[deals.key.astype(str).isin(bc.TRADED)].reset_index(drop=True)
 T0 = pd.Timestamp("2026-10-10 06:00", tz="UTC").value / 1e9 / 86400 + 2440587.5
 deals = deals[deals.t >= T0].reset_index(drop=True)
@@ -109,7 +101,6 @@ S = R[R.n_sales_24h.notna()].groupby(["kind", "band"], observed=True).agg(
 print(S.round(3).to_string())
 S.to_csv(OUT2 + "/s4_fair_support.csv")
 
-# the fair's error at the deal: by the fair's own sigma bucket? (simple: by deal depth only, above) and by regime
 R["day"] = pd.to_datetime((R.t - 2440587.5 - 6 / 24) * 86400, unit="s").dt.strftime("%m-%d")
 print("\n== by day, deflated realized m/p at 12 h vs expected (all bands <= 0.75)")
 q = R[R.band.isin(["<=0.60", "0.60-0.70", "0.70-0.75"]) & R.real_12.notna()]

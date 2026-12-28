@@ -1,7 +1,7 @@
-"""Crawling a room from the game server's messages (owner, 2026-11-15: "the skip screen look and click spots right from
-messages packets ... skip shops by channel seller shop number. and consider them scanned for channel staleness"):
+"""Crawling a room from the game server's messages (owner, 2026-11-15: no screen look, the signs clicked where the server
+puts them, and a shop read before, by channel, seller and shop number, skipped and counted as scanned):
 packet_shop.parse_shop / map_id / room_view, and room_crawler's learn_view, coin_near, packet_look, known_shops and
-the freshness rule. Offline: messages built in the layouts of 2026-11-15's recording, screenshots made up.
+the freshness rule. Offline: messages built in the layouts of 2026-11-15's recording, all screenshots but one made up.
 
     python tests/test_packet_room.py      ends with FAILURES: n
 """
@@ -13,8 +13,10 @@ import tempfile
 import time
 
 import numpy as np
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import channel_age  # noqa: E402
 import packet_shop as ps  # noqa: E402
 import room_crawler as rc  # noqa: E402
 import room_mover as rm  # noqa: E402
@@ -84,20 +86,20 @@ try:
                    ps.room_view(7, wait_s=0.1), None))
     ps.FEED = FakeFeed(ps.FM_MAP + 6, 1.0, {77: {"title": "a"}})
     checks.append(("room_view: still the last room's (or the Entrance's) list: None", ps.room_view(7, wait_s=0.1), None))
-    # room_has_shops: on entering, True as soon as a shop is listed, False once the list settles with none
+    # room_list_state: on entering, "top" as soon as a shop is listed (no top_y: any shop), "empty" once the list settles with none
     f = FakeFeed(ps.FM_MAP + 7, 0.1, {77: {"title": "a"}})
     f.player_at = time.time() * 1e9
     ps.FEED = f
     t = time.time()
-    checks.append(("room_has_shops: a shop listed: True at once, no waiting for the list to settle",
-                   (ps.room_has_shops(7, wait_s=1.0), time.time() - t < 0.2), (True, True)))
+    checks.append(("room_list_state: a shop listed: 'top' at once, no waiting for the list to settle",
+                   (ps.room_list_state(7, wait_s=1.0), time.time() - t < 0.2), ("top", True)))
     ps.FEED = FakeFeed(ps.FM_MAP + 7, 1.5, {})
-    checks.append(("room_has_shops: none, the list settled: False", ps.room_has_shops(7, wait_s=0.1), False))
+    checks.append(("room_list_state: none, the list settled: 'empty'", ps.room_list_state(7, wait_s=0.1), "empty"))
     ps.FEED = FakeFeed(ps.FM_MAP + 7, 0.2, {})
-    checks.append(("room_has_shops: none yet, but only 0.2 s in (more players may come): not False",
-                   ps.room_has_shops(7, wait_s=0.1), None))
+    checks.append(("room_list_state: none yet, but only 0.2 s in (more players may come): not known",
+                   ps.room_list_state(7, wait_s=0.1), None))
     ps.FEED = FakeFeed(ps.FM_MAP, 1.5, {})
-    checks.append(("room_has_shops: still the Entrance's list: None (not known)", ps.room_has_shops(7, wait_s=0.1), None))
+    checks.append(("room_list_state: still the Entrance's list: not known", ps.room_list_state(7, wait_s=0.1), None))
     # room_list_state: an upstairs room's jump only for a shop on its top row (owner y under TOP_ROW_Y)
     ps.FEED = FakeFeed(ps.FM_MAP + 8, 0.1, {1: {"title": "a", "y": 975}, 2: {"title": "b", "y": 1505}})
     checks.append(("room_list_state: a shop on the top row: 'top' at once", ps.room_list_state(8, ps.TOP_ROW_Y, 0.1), "top"))
@@ -146,7 +148,7 @@ checks.append(("... unless they agree with another room's layout (learned from 3
 # offset); 12 px of slack left two signs unmatched, and they were added again from the server's list and opened 3 times
 fm8 = {13: (151 - 591, 1425 + 974), 15: (-565 - 591, 1515 + 974), 18: (-216 - 591, 1515 + 974)}
 checks.append(("_agree: signs 16 px above and 10 px below where the server puts them: each matched to its owner",
-               rc._agree({o: (x, y) for o, (x, y) in fm8.items()}, [(742, 437), (26, 527), (374, 553)], (-591 * 2, 974 * 2)),
+               rc._agree(fm8, [(742, 437), (26, 527), (374, 553)], (-591 * 2, 974 * 2)),
                {(742, 437): 13, (26, 527): 15, (374, 553): 18}))
 # ch40 FM8: RedTomato's sign cut off at the left edge, found at (8, 518), its coins at (-50, 528) by the server
 checks.append(("_agree_inside: an edge sign's stand-in point matched to the owner whose sign starts 58 px left of it; "
@@ -194,9 +196,8 @@ put_coin(top, (243, 15))
 checks.append(("... at the top edge (ch13 FM6: the box would start above the screen): the coins at (243, 15) found from "
                "(245, 35)", rc.coin_near(top, (245, 35)), (243, 15)))
 
-# The Holiday Store Permit's red booth (5140007, since the 2026-12-09 update; owner, 2026-12-12: "there is a red shop now
-# and i don't see you circle the coin"): its coin on the red bar, cut off at the top edge, and a top-row booth that shows
-# only its red brick counter (the crawls' "top row, not seen" for 11 of 233 of them on 12-12 morning)
+# The Holiday Store Permit's red booth (5140007, since the 2026-12-09 update; owner, 2026-12-12): its coin on the
+# red bar, cut off at the top edge, and a top-row booth that shows only its red brick counter
 red = np.full((768, 1366, 3), 60, np.uint8)
 red_coin = rc.COINS[2]
 red[300:315, 500:515] = red_coin
@@ -214,9 +215,15 @@ checks.append(("... and its permit is a booth's (a booth's clicks and its counte
 view2 = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": p[0] + OFF[0], "y": p[1] + OFF[1] + 4}
          for oid, p in exact.items()}
 view2[4] = {"title": "t4", "shop_id": 104, "users": 0, "x": 50 + OFF[0], "y": -500}   # read before; off screen
-rc._views_saved = None
 with open(rc.VIEWS_PATH, "w") as f:
     f.write('{"7": [-306, -456, 4, "now"]}')
+
+
+def with9(title, x, y, **more):
+    """view2 and owner 9's shop, its sign where the screen shows (x, y)."""
+    return {**view2, 9: {"title": title, "shop_id": 9, "users": 0, "x": x + OFF[0], "y": y + OFF[1], **more}}
+
+
 saved = (sr.grab, sr.is_blank, rc.time.sleep)
 shots = []
 sr.grab = lambda hwnd: shots.append(1) or frame
@@ -230,52 +237,45 @@ try:
                    (None, 1, [((406, 56), 1), ((706, 60), 2), ((1006, 168), 3)], [(406, 56), (706, 60), (1006, 168)])))
     checks.append(("... the shop read before is listed (to be skipped), not looked for", 4 in look["ids"].values(), True))
     shots.clear()
-    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "gone", "shop_id": 9, "users": 0,
-                                                 "x": 300 + OFF[0], "y": 500 + OFF[1]}}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("gone", 300, 500), {4: (None, None, "x")})
     checks.append(("... 1 of 4 signs hidden after 3 screenshots: clicked where it stands",
                    (why, len(shots), look["ids"].get((300, 500)) if look else None), (None, 3, 9)))
     look, why = rc.packet_look(None, 7, {o: {"title": f"g{o}", "shop_id": o, "users": 0, "x": 300 + 50 * o + OFF[0],
                                              "y": 500 + OFF[1]} for o in (11, 12, 13)} | {1: view2[1]}, {})
     checks.append(("... 3 of 4 signs not where expected: the screen look, and why",
                    (look, why), (None, "3 of 4 signs not where expected ('g11', 'g12', 'g13')")))
-    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "edge", "shop_id": 9, "users": 0,
-                                                 "x": -300 + OFF[0], "y": 300 + OFF[1]}}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("edge", -300, 300), {4: (None, None, "x")})
     checks.append(("... a sign off the left edge with nothing showing: left out (the screen look couldn't click it either)",
                    (why, look is not None and 9 not in look["ids"].values()), (None, True)))
-    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "top", "shop_id": 9, "users": 0,
-                                                     "x": 300 + OFF[0], "y": 5 + OFF[1]}}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("top", 300, 5), {4: (None, None, "x")})
     checks.append(("... a top-row sign with nothing of it showing: the screen look", (look, why),
                    (None, "'top' is at the screen's edge (top row, not seen)")))
     # a buy order's shop: only it has to be placed (order 124, 2026-11-25: another top-row shop unseen, the fast buy gave up)
-    import packet_shop as ps_
-    saved_rv = ps_.room_view
-    ps_.room_view = lambda room: {**view2, 9: {"title": "top", "shop_id": 9, "users": 0, "x": 300 + OFF[0], "y": 5 + OFF[1]}}
-    got = rc.order_click(None, 7, {"title": "t2"})
+    saved_rv = ps.room_view
+    ps.room_view = lambda room: with9("top", 300, 5)
+    at = lambda got, x, y: got is not None and abs(got[0] - x) < 60 and abs(got[1] - y) < 60   # noqa: E731
     checks.append(("order_click: another shop unseen in the top row: the order's shop still placed by the server's list",
-                   got is not None and abs(got[0] - 706) < 60 and abs(got[1] - 60) < 60, True))
+                   at(rc.order_click(None, 7, {"title": "t2"}), 706, 60), True))
     checks.append(("... the unseen shop's own order: not placed (the slow way)", rc.order_click(None, 7, {"title": "top"}),
                    None))
     # two shops with the order's title ("stuff", order 1655, 2026-12-06): the order's owner account number places it
-    ps_.room_view = lambda room: {**view2, 1: {**view2[1], "title": "stuff"}, 2: {**view2[2], "title": "stuff"}}
-    at = lambda got, x, y: got is not None and abs(got[0] - x) < 60 and abs(got[1] - y) < 60   # noqa: E731
+    ps.room_view = lambda room: {**view2, 1: {**view2[1], "title": "stuff"}, 2: {**view2[2], "title": "stuff"}}
     checks.append(("order_click: two shops titled 'stuff': the one of the order's owner (account 2, then 1)",
                    (at(rc.order_click(None, 7, {"title": "stuff", "seller_id": 2}), 706, 60),
                     at(rc.order_click(None, 7, {"title": "stuff", "seller_id": 1}), 406, 56)), (True, True)))
     checks.append(("... its owner not in the room's list: not placed; no owner number (a screen read): by title, as before",
                    (rc.order_click(None, 7, {"title": "stuff", "seller_id": 77}), rc.order_click(None, 7, {"title": "stuff"}),
                     at(rc.order_click(None, 7, {"title": "t3"}), 1006, 168)), (None, None, True)))
-    ps_.room_view = saved_rv
-    # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 36 px right of its point (42
-    # before the 2026-12-09 update drew the coins 6 px further right)
+    ps.room_view = saved_rv
+    # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 36 px right of its point
     tailed = frame.copy()
     tailed[0:rc.BALLOON_TAIL.shape[0], 320:320 + rc.BALLOON_TAIL.shape[1]] = rc.BALLOON_TAIL   # tip (342, 8)
     sr.grab = lambda hwnd: tailed
-    top9 = {"title": "top", "shop_id": 9, "users": 0, "x": 306 + OFF[0], "y": -1 + OFF[1], "permit": 5140000}
-    look, why = rc.packet_look(None, 7, {**view2, 9: top9}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("top", 306, -1, permit=5140000), {4: (None, None, "x")})
     checks.append(("packet_look: a top-row balloon found by its tail: clicked on the tail, standing for its sign",
                    (why, look["ids"].get((342, 8)) if look else None, look["tail_clicks"].get((342, 8)) if look else None,
                     look["location"].get((342, 8)) if look else None), (None, 9, (342, 1), (306, 3))))
-    look, why = rc.packet_look(None, 7, {**view2, 9: dict(top9, permit=5140005)}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("top", 306, -1, permit=5140005), {4: (None, None, "x")})
     checks.append(("... the same tail for a booth's shop (Special Store Permit): not taken, the screen look",
                    (look, why), (None, "'top' is at the screen's edge (top row, not seen)")))
     sr.grab = lambda hwnd: shots.append(1) or frame
@@ -283,8 +283,7 @@ try:
     right = frame.copy()
     put_coin(right, (1340, 540))
     sr.grab = lambda hwnd: right
-    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "right", "shop_id": 9, "users": 0, "x": 1340 + OFF[0],
-                                                     "y": 544 + OFF[1], "permit": 5140000}}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("right", 1340, 544, permit=5140000), {4: (None, None, "x")})
     checks.append(("packet_look: a sign at the right edge, its coins showing: found, clicked on its coins (board off screen)",
                    (why, look["ids"].get((1340, 540)) if look else None,
                     rc.click_spot((1340, 540), look["board_clicks"].get((1340, 540)), 1366) if look else None),
@@ -298,10 +297,8 @@ try:
     warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
     # edge_click: x 1, its board's height (a balloon by its permit at its board's middle, y - 17; a booth at its roof,
     # y - 37); none when it doesn't reach in, is off the playfield, or (a frame given) is past a balloon's reach with no
-    # booth's roof (warm pixels) showing. A sign cut off at the left edge: ch35 FM2 'cheap slop', click point (-90, 482),
-    # its roof's corner at x 0-25; the same sign's point is (-84, 482) since the 2026-12-09 update drew the coins 6 px
-    # further right (so are the others here): a balloon 92 px off the edge shows nothing and isn't clicked (8 clicks for
-    # nothing each visit to FM1 on 4 channels), one at 88 is
+    # booth's roof (warm pixels) showing. (-84, 482): ch35 FM2's 'cheap slop', its roof's corner at x 0-25. A balloon 92 px
+    # off the edge shows nothing and isn't clicked (it was 8 clicks for nothing each visit to FM1), one at 88 is
     for point, fr, kind, want in (((-84, 482), None, None, (1, 465)), ((-84, 482), frame, None, (1, 465)),
                                   ((-200, 482), None, None, None), ((-50, 30), None, None, None),
                                   ((40, 482), None, None, None), ((-100, 484), None, None, (1, 447)),
@@ -311,8 +308,7 @@ try:
                                   ((-92, 483), None, "balloon", None), ((-88, 486), None, "balloon", (1, 469))):
         checks.append((f"edge_click {point}, {'no frame' if fr is None else 'warm' if fr is warm else 'a frame'}, {kind}",
                        rc.edge_click(point, frame.shape, fr, kind), want))
-    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
-                                                     "x": -84 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
+    look, why = rc.packet_look(None, 7, with9("cheap slop", -84, 482), {4: (None, None, "x")})
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
                    (why, look["board_clicks"].get((-84, 482)) if look else None, (-84, 482) in look["ids"] if look else None),
                    (None, (1, 465), True)))
@@ -323,7 +319,7 @@ try:
     got = rc.not_found_on_screen(own, O, set(), [(742, 437), (9, 549)], frame)
     checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
                    "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
-                   [(q, c, o) for q, c, o in got], [((-84, 300), (1, 283), 16), ((900, 300), (934, 278), 17)]))
+                   got, [((-84, 300), (1, 283), 16), ((900, 300), (934, 278), 17)]))
     own2 = {21: (-18 + O[0], 540 + O[1]), 22: (4 + O[0], 543 + O[1]), 23: (300 + O[0], 540 + O[1])}
     checks.append(("... an edge sign found 58 px right of where the server puts it (ch8 FM17 (-18, 540) vs (40, 549), FM11 "
                    "(4, 543) vs (62, 535)): not added again; a shop 120 px from the nearest sign is",
@@ -340,10 +336,9 @@ try:
 finally:
     sr.grab, sr.is_blank, rc.time.sleep = saved
 
-# The signs after the 2026-12-09 game update, which draws every sign's coins 6 px further right (room_crawler's
-# coin-relative constants moved by 6): a yellow booth, whose coins the coin template misses (0.65), is found once, by its
-# counter, standing for its coins' point (with the old 8 px it stood 6 px left of them, didn't match its owner's place and
-# was opened twice: 27 times on :6, 13:53-14:38)
+# The signs since the 2026-12-09 game update, which draws every sign's coins 6 px further right: a yellow booth, whose coins
+# the first two coin templates miss (0.65), is found once, by its counter, standing for its coins' point (6 px off, it
+# didn't match its owner's place and was opened twice: 27 times on :6 that day)
 import cv2  # noqa: E402
 
 booth_frame = cv2.imread(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures",
@@ -355,14 +350,14 @@ try:
     checks.append(("... standing for its coins' point (77, 43), within a pixel", rc.STANDS_FOR.get((115, 118)), (77, 44)))
 finally:
     rc.COINS[:] = saved_coins
-# (since 2026-12-12 the red booth's coin, on its red bar, also finds the yellow booth's coins on their orange bar (0.79;
-#  the others 0.65 and 0.56): still one shop, at its coins' point, its counter not counted again)
+# (the red booth's coin, on its red bar, also finds the yellow booth's coins on their orange bar (0.79): still one shop, at
+#  its coins' point, its counter not counted again)
 checks.append(("... with the red booth's coin: one shop, at its coins' point (77, 43)", rc.find_shops(booth_frame), [(77, 43)]))
 
 
-# room_crawler.same_shop: two shops read from the game server's data are the same only by the seller's id (2026-11-17
-# 13:16, ch5 FM20: "EastNoLose" and "EastNoLose17", both titled "1", were taken for one shop and EastNoLose's reading was
-# dropped; 15:41, ch4 FM1: "SEXY", "SEXY1" the same). Readings without ids (the screen's) are compared as before.
+# room_crawler.same_shop: two shops read from the game server's data are the same only by the seller's id (2026-11-17:
+# "EastNoLose" and "EastNoLose17", both titled "1", were taken for one shop and EastNoLose's reading was dropped).
+# Readings without ids (the screen's) are compared by name, title and items.
 def read(seller, title, seller_id=None, items=("Red Potion",)):
     return {"seller": seller, "title": title, "seller_id": seller_id, "items": [{"item_name": i} for i in items]}
 
@@ -395,28 +390,29 @@ checks.append(("known_shops: only seller 1 (2: other channel, 3: relisted, 4: 30
                "6: read without a spot)",
                sorted(rc.known_shops(db, 5, v)), [1]))
 
-# freshness: shops read before count as read
-# and shops still full at the end (no PC can get in) are left out of the count (owner, 2026-11-16)
+# freshness: shops read before count as read, and shops still full at the end (no PC can get in) are left out of the count
+# (owner, 2026-11-16)
+FRESH_SQL = channel_age.fresh_sql()
 db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, finished_at, shops_found, shops_logged, shops_known, finished_all)")
 db.executemany("INSERT INTO crawls (id, finished_at, shops_found, shops_logged, shops_known) VALUES (?, 'x', ?, ?, ?)",
                [(1, 10, 3, 5), (2, 10, 3, 4), (3, 10, 8, None), (4, 3, 0, 2), (5, 6, 2, 2), (6, 6, 2, 1), (7, 1, 0, 0)])
 db.execute("CREATE TABLE IF NOT EXISTS crawl_shops (crawl_id, x, y, outcome, scan_id)")
 db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)",
                [(4, "full"), (5, "full"), (5, "full"), (6, "full"), (6, "not_opened"), (7, "full"), (2, "not_opened")])
-checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3 + 4 isn't; 8 opened is; 2 read before "
+checks.append(("channel_age.fresh_sql: 3 opened + 5 read before of 10 is fresh; 3 + 4 isn't; 8 opened is; 2 read before "
                "of 3 with 1 full is; 2 + 2 of 6 with 2 full is; 2 + 1 of 6 with 1 full and 1 not opened isn't; "
                "a room whose only shop is full is",
-               [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls ORDER BY id")], [1, 0, 1, 1, 1, 0, 1]))
+               [r[0] for r in db.execute(f"SELECT {FRESH_SQL} FROM crawls ORDER BY id")], [1, 0, 1, 1, 1, 0, 1]))
 db.execute("INSERT INTO crawls (id, finished_at, shops_found, shops_logged, shops_known) VALUES (8, 'x', 6, 3, 1)")   # (2 of its 6 being set up: 3 + 1 of 4)
 db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)", [(8, "being_set_up"), (8, "being_set_up")])
 checks.append(("... shops being set up (not open yet, not clicked; 2026-11-23) are left out of the count like full ones",
-               db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls WHERE id = 8").fetchone()[0], 1))
+               db.execute(f"SELECT {FRESH_SQL} FROM crawls WHERE id = 8").fetchone()[0], 1))
 
 db.executemany("INSERT INTO crawls (id, finished_at, shops_found, shops_logged, shops_known, finished_all) VALUES "
                "(?, 'x', 0, 0, 0, ?)", [(9, 1), (10, 0), (11, None)])
 checks.append(("... no shops seen: fresh when the visit finished completely (or older rows without the mark), not when it "
                "was cut short (channel 20 room 15, 2026-11-29: 0 of ~18 seen, the room 7.5 h stale and taken as read)",
-               [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls WHERE id >= 9 ORDER BY id")], [1, 0, 1]))
+               [r[0] for r in db.execute(f"SELECT {FRESH_SQL} FROM crawls WHERE id >= 9 ORDER BY id")], [1, 0, 1]))
 
 # an empty room (the server listed no shops): saved as a complete crawl that found none, the room fresh
 db.execute("DROP TABLE crawls")
@@ -429,13 +425,8 @@ try:
     rc.crawl_room(None, db, 9, empty=True)
 finally:
     sr.CHANNEL, store.report_room_spots = saved_ch, saved_report
-checks.append(("crawl_room(empty=True): one complete crawl with no shops, fresh by FRESH_SQL",
-               db.execute(f"SELECT channel, room, shops_found, finished_all, server_shop_count, {rm.FRESH_SQL} "
+checks.append(("crawl_room(empty=True): one complete crawl with no shops, fresh by channel_age.fresh_sql",
+               db.execute(f"SELECT channel, room, shops_found, finished_all, server_shop_count, {FRESH_SQL} "
                           "FROM crawls").fetchall(), [(12, 9, 0, 1, 0, 1)]))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

@@ -155,11 +155,10 @@ def sim(d, key):
     disp = quote_book.displaced_sales(d["sl"], d["ev"], [(b["quote_id"], b["t"], b["units"], b["avail"]) for b in buys])
     lots, eps_out = [], []
     for i, b in enumerate(buys):
-        tl = b["t"] + DELAY
         floor = b["pe"] / (1 - FEE) + 1
         eps = []
-        e = tl
-        while tl < T_END and e < T_END:
+        e = b["t"] + DELAY
+        while e < T_END:
             it.lifted = {x["lineage"] for x in buys if x["t"] < e}
             tg, f, cm, cb = it.target(e, b["ch"])
             ask = math.ceil(max(floor, tg) - 1e-9)

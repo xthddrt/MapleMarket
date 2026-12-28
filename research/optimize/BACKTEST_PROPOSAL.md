@@ -225,13 +225,12 @@ Today's rules hit the 400-h wind-down limit, or nearly, in most folds: they buy 
 10. **Synthetic start stock**, built from the deals today's rule would buy. The real inventory mix may differ.
 11. **Functional forms:** b's form (beta − A·(M/2M)^gamma / fair), s linear in log fair, and the split by stock/X.
     Optimal rules may not have these shapes.
-12. **Data length:** 8.9 days, one market regime; fold 1 fits on only 43 hours.
+12. **Data length:** 8.9 days, one market regime; fold 1 fits on only 43 hours, too few for 11 numbers (it never buys).
 13. **Hourly granularity;** within an hour, selling happens before buying.
 14. **Price drift / adverse selection** is only partly captured: deals are judged at fair 1 s before; sales use each
    hour's fair, so drift after the buy shows up only through the fair path.
 15. **The split may lean on the wind-down:** the fitted rules keep few shops in the window and let the wind-down's
     3 stores do the final selling; with a longer window this would matter less.
-16. **Fold 1 is degenerate** (it never buys): 43 fit hours are too few to fit 11 numbers.
 
 ## 10. How to reproduce
 

@@ -3,7 +3,8 @@ central server hands each PC the first channel in its line no other PC holds (cl
 line itself: tests/test_channel_queue.py), and the mover enters the server's channel, walking the line of its last
 answer by itself when the server can't answer. Temp folder, no game, no network beyond 127.0.0.1. Prints each case and
 ends with "FAILURES: n"."""
-import json, os, sys, tempfile, threading, time, urllib.request
+import json, os, sys, tempfile, threading, time, urllib.error, urllib.request
+from conclude import conclude
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="mm_claims_")
@@ -15,6 +16,8 @@ import central_server as cs   # noqa: E402
 checks = []
 cs.DB = cs.open_db()
 claim = lambda m, cands: cs.claim_channel({"machine": m, "candidates": cands})["channel"]
+def ops(sql):
+    cs.ops().execute(sql); cs.ops().commit()
 
 for m in ("desk1", "desk2", "mac"):   # (7, 3 and 12: tests/test_channel_queue.py checks the first hand-outs)
     claim(m, [7, 3, 12, 1])
@@ -23,53 +26,48 @@ checks.append(("desk1 done with 7 asks for its next (7 not listed: swept this pa
 checks.append(("...so its old channel is free again for another PC", claim("mac", [7, 5]), 7))
 # many PCs at the same moment, in threads: never the same channel twice
 results = []
-lock = threading.Lock()
-def ask(m):
-    ch = claim(m, list(range(1, 19)))
-    with lock:
-        results.append(ch)
-cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
-ts = [threading.Thread(target=ask, args=(f"pc{i}",)) for i in range(12)]
+ops("DELETE FROM channel_claims")
+ts = [threading.Thread(target=lambda m: results.append(claim(m, list(range(1, 19)))), args=(f"pc{i}",)) for i in range(12)]
 for t in ts: t.start()
 for t in ts: t.join()
 checks.append(("12 PCs asking at the same moment: 12 different channels", (len(results), len(set(results))), (12, 12)))
 # a claim older than CLAIM_S no longer holds
-cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
+ops("DELETE FROM channel_claims")
 claim("desk1", [4])
-cs.ops().execute("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes')"); cs.ops().commit()
+ops("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes')")
 checks.append(("a claim older than 30 min (a PC that stopped) no longer holds its channel", claim("desk2", [4, 5]), 4))
 # a PC asking for the same channel again and again without crawling it (linux-B, 2026-11-27: its game wouldn't change
-# channel; it asked for channel 33 every 40 s for 5 h and each renewal kept the claim young): held CLAIM_IDLE_S from its
-# first claim, then free for the others; one that crawled there since keeps it; another channel starts the clock again
-cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
+# channel): held CLAIM_FIRST_S from its first claim, then free for the others; one that crawled there since, and within
+# CLAIM_IDLE_S, keeps it; another channel starts the clock again
+ops("DELETE FROM channel_claims")
 claim("stuck", [33])
-cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')"); cs.ops().commit()
+ops("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')")
 renewed = claim("stuck", [33])
 first = cs.ops().execute("SELECT first_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 minutes') FROM channel_claims").fetchone()[0]
 checks.append(("the same channel asked for again: still its claim, its first time kept", (renewed, first), (33, 1)))
 checks.append(("...9 min after its first claim with no crawl there: another PC gets it", claim("desk1", [33]), 33))
-cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
+ops("DELETE FROM channel_claims")
 claim("busy", [34])
-cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')"); cs.ops().commit()
-cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 34, 1, 3)")
-cs.DB.execute("UPDATE crawls SET machine = 'busy', local_id = 99 WHERE id = ?", (cur.lastrowid,)); cs.DB.commit()
+ops("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')")
+cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found, machine, local_id) VALUES "
+              "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 34, 1, 3, 'busy', 99)"); cs.DB.commit()
 checks.append(("...one that crawled there since its first claim keeps it", claim("desk1", [34, 5]), 5))
-# (owner, 2026-11-29: "channel 17 at 65min how come nobody is scraping that next": linux2 crawled channel 17 once after
-#  claiming it, then its game was lost, and the claim held 30 min): the crawl must be recent, not merely since the claim
+# the crawl must be recent, not merely since the claim (2026-11-29: linux2 crawled a channel once, then its game was lost, and
+# the claim held 30 min)
 cs.DB.execute("UPDATE crawls SET started_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')")
-cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes') WHERE machine = 'busy'")
-cs.DB.commit(); cs.ops().commit()
+cs.DB.commit()
+ops("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes') WHERE machine = 'busy'")
 checks.append(("...but one whose last crawl there is 9 min old (stuck since): another PC gets it", claim("desk2", [34, 5]), 34))
 claim("busy", [35])
 moved = cs.ops().execute("SELECT channel, first_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes') FROM channel_claims "
                          "WHERE machine = 'busy'").fetchone()
 checks.append(("...and a claim of another channel starts its clock again", tuple(moved), (35, 1)))
 cs.DB.execute("DELETE FROM crawls"); cs.DB.commit()
-# a room crawl started in a channel by another PC doesn't make it taken (the channel queue, 2026-12-05: the claim
-# alone decides; a buyer's trip into a channel kept the scrapers off it for 3 min)
-cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
-cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 9, 3, 10)")
-cs.DB.execute("UPDATE crawls SET machine = 'mac', local_id = 1 WHERE id = ?", (cur.lastrowid,)); cs.DB.commit()
+# a room crawl started in a channel by another PC doesn't make it taken: the claim alone decides (2026-12-05: a buyer's trip
+# into a channel kept the scrapers off it for 3 min)
+ops("DELETE FROM channel_claims")
+cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found, machine, local_id) VALUES "
+              "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 9, 3, 10, 'mac', 1)"); cs.DB.commit()
 checks.append(("a channel another PC started a room crawl in 1 min ago, unclaimed: not taken", claim("mac", [9]), 9))
 checks.append(("...claimed by it: taken", claim("desk1", [9, 10]), 10))
 checks.append(("...but not for that PC itself", claim("mac", [9, 10]), 9))
@@ -109,9 +107,7 @@ checks.append(("a claim timed out is asked again (the server had made it: 32), t
                (rm.claim_channel([3, 32, 5]), calls), ((32, None), [[3, 32, 5], [3, 32, 5]])))
 sync_client.post = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out"))
 checks.append(("...twice timed out: unclaimed, with why", rm.claim_channel([3]), (None, "TimeoutError: timed out")))
-sync_client.configured, sync_client.load_config, sync_client.post = saved
 posted = []
-sync_client.configured, sync_client.load_config = (lambda: True), (lambda: {"machine": "linux2"})
 sync_client.post = lambda cfg, path, body, timeout=None: posted.append(body) or {"channel": 7, "line": [9, 3, 7], "n": 4}
 rm.LINE[0] = None
 checks.append(("a claim tells the server the channel just scraped, and keeps its line and its count of PCs",
@@ -123,9 +119,9 @@ rm.claim_channel([5], keep_line=False)
 checks.append(("...a late claim's line (of its one channel) isn't kept", rm.LINE[0], ([9, 3, 7], 4)))
 sync_client.configured, sync_client.load_config, sync_client.post = saved
 logs = []
-claim_fn = rm.claim_channel   # (the real one, for the checks of its tries below)
+real_claim = rm.claim_channel   # (for the checks of its tries below)
 import channel  # noqa: E402
-saved = (channel.change_channel, rm.to_entrance)
+saved_change = (channel.change_channel, rm.to_entrance)
 went = []
 channel.change_channel, rm.to_entrance = (lambda hwnd, ch: went.append(ch) or True), (lambda hwnd: True)
 quiet_late, rm.late_claim = rm.late_claim, lambda ch, log=print, scraped=None: None   # (its own checks below)
@@ -133,16 +129,12 @@ rm.claim_channel = lambda order, **kw: (None, "URLError: down")
 rm.LINE[0] = (list(range(1, 41)), 13)
 for first in ((None, "TimeoutError: timed out"), None):   # (the background claim failed, or the loop's own)
     got = rm.enter_stalest(0, list(range(1, 41)), log=logs.append, first_claim=first)
-channel.change_channel, rm.to_entrance = saved
+channel.change_channel, rm.to_entrance = saved_change
 rm.late_claim = quiet_late
 checks.append(("enter_stalest, the server silent: the line of its last answer walked alone (the 13th, then the 26th), "
                "with a warning", (went, got[0], any("NOT claimed" in x for x in logs)), ([13, 26], 26, True)))
 rm.LINE[0] = None
-# (owner, 2026-12-02: "investigate the scrapers in the last 6 hours and any overlaps ... fix it": the server stalls at
-#  :57-:59 every hour; 03:58 richard-linux-6 and mini-5-6 in channel 5, 04:58 linux-home-2 and -B in channel 36, 05:58
-#  richard-linux-6 and linux-home-2 swapping channels 21 and 3)
-real_claim = claim_fn   # (room_mover.claim_channel itself, kept before the stand-ins above)
-saved = (sync_client.configured, sync_client.load_config, sync_client.post)
+# the server stalling (2026-12-02, at :57-:59 every hour: claims timed out, and PCs met in one channel)
 posts = []
 def timing_out(cfg, path, body, timeout=None):
     posts.append(timeout)
@@ -154,8 +146,7 @@ posts.clear()
 rm._QUIET[0] = 0.0   # (the timeouts above marked the server quiet)
 checks.append(("...the default: CLAIM_WAIT_S, then once more briefly (CLAIM_REASK_S: a slow server may have made it)",
                (real_claim([3])[0], posts[:]), (None, [rm.CLAIM_WAIT_S, rm.CLAIM_REASK_S])))
-# (owner, 2026-12-04: "Yes, fix it here", to "make the runner skip the server right after it times out, instead of
-#  waiting each time": a channel change stood 60 s at 22:56 on mini-4.2, the server stalled, timeouts one after another)
+# (owner, 2026-12-04: a channel change stood 60 s on mini-4.2, the server stalled, timeouts one after another)
 posts.clear()
 checks.append(("...within SERVER_QUIET_S of that timeout: one try of CLAIM_REASK_S",
                (real_claim([3])[0], posts[:]), (None, [rm.CLAIM_REASK_S])))
@@ -169,7 +160,6 @@ checks.append(("...SERVER_QUIET_S on: the default again", posts[:], [rm.CLAIM_WA
 sync_client.post = lambda cfg, path, body, timeout=None: {"channel": 3}
 checks.append(("...the server answers: claimed, and not quiet any more", (real_claim([3]), rm.server_quiet()),
                ((3, None), None)))
-import urllib.error  # noqa: E402
 def http_500(cfg, path, body, timeout=None):
     raise urllib.error.HTTPError("http://x", 500, "Internal Server Error", {}, None)
 sync_client.post = http_500
@@ -177,7 +167,6 @@ checks.append(("...an HTTP error is an answer: not quiet", (real_claim([3], trie
 sync_client.configured, sync_client.load_config, sync_client.post = saved
 rm._QUIET[0] = 0.0
 asked, late, logs = [], [], []
-saved_change = (channel.change_channel, rm.to_entrance)
 channel.change_channel, rm.to_entrance = (lambda hwnd, ch: True), (lambda hwnd: True)
 late_fn, rm.late_claim = rm.late_claim, lambda ch, log=print, scraped=None: late.append((ch, scraped))
 rm.claim_channel = lambda order, **kw: asked.append((order[:], kw)) or (7, None)
@@ -207,38 +196,5 @@ rm.claim_channel = lambda order, **kw: (None, "this PC doesn't upload")
 rm.late_claim(5, msgs.append).result(timeout=5)
 checks.append(("...a PC that doesn't upload: nothing said", msgs, []))
 channel.change_channel, rm.to_entrance = saved_change
-# the server's coverage not answering: its last reading (up to COVERAGE_FALLBACK_S old) stands in, said so
-import time  # noqa: E402
-saved = sync_client.get
-sync_client.get = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out"))
-cached = {"rooms": [[21, 1, "2026-12-02T11:55:00Z", "linux-home-2"]], "active": [[21, "linux-home-2", "2026-12-02T11:55:00Z"]]}
-rm._COVERAGE[:] = [time.time() - 160, cached]
-msgs = []
-checks.append(("coverage: the server times out, its reading of 160 s ago stands in, said so",
-               (rm.coverage({}, msgs.append) is cached, any("stands in" in m for m in msgs)), (True, True)))
-gets = []
-sync_client.get = lambda *a, **k: gets.append(1) or {"rooms": [], "active": []}
-msgs.clear()
-checks.append(("...asked again right after that timeout: not asked (SERVER_QUIET_S), the reading stands in, said so",
-               (rm.coverage({}, msgs.append) is cached, gets[:], any("not asked again" in m and "stands in" in m for m in msgs)),
-               (True, [], True)))
-rm._QUIET[0] = time.time() - rm.SERVER_QUIET_S - 1
-checks.append(("...SERVER_QUIET_S on: asked again, its answer kept, not quiet any more",
-               (rm.coverage({}, msgs.append) is not cached, gets[:], rm.server_quiet()), (True, [1], None)))
-sync_client.get = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out"))
-rm._COVERAGE[:] = [time.time() - rm.COVERAGE_FALLBACK_S - 5, cached]
-try:
-    rm.coverage({}, msgs.append); raised = False
-except TimeoutError:
-    raised = True
-checks.append(("...one older than COVERAGE_FALLBACK_S: the error, as before (this PC's own crawls only)", raised, True))
-rm._COVERAGE[:] = [0.0, None]
-rm._QUIET[0] = 0.0
-sync_client.get = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

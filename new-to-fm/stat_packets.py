@@ -1,6 +1,7 @@
 """Our own character's stats, AP and SP spending, item use and key bindings, read from the game's messages (bodies as
 client-server's proxy-decode gives them: the 2-byte opcode first). From the owner's level 1-9 play on 2026-11-27
-(captures/level15/seg2e-20261127-141154; new-to-fm/docs/LEVEL15_RECORDING.md). Pure functions on bytes.
+(captures/level15/seg2e-20261127-141154; new-to-fm/docs/LEVEL15_RECORDING.md), so the C numbers here are
+the 2026-11-24 build's (AP spend is 0x137 since 2026-12-09: packet_numbers.py). Pure functions on bytes.
 
     python new-to-fm/stat_packets.py      (the self-check, on bodies from that recording)
 """

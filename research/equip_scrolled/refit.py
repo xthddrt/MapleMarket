@@ -41,9 +41,9 @@ def main(db_path):
         print(f"  n0 {n0}:   lam " + "".join(f"{lam:7.1f}" for lam in fu.GRID_LAM))
         for r in fu.GRID_R:
             print(f"    r {r}      " + "".join(f"{D.score(grid[(r, lam, n0)])[1]:6.1f}%" for lam in fu.GRID_LAM))
-    best = check(D, "r, lam, n0", {k: v for k, v in grid.items()})
+    best = check(D, "r, lam, n0", grid)
     gap = ~np.isfinite(L)
-    check(D, "r, lam, n0, the gaps", {k: v for k, v in grid.items()}, gap)
+    check(D, "r, lam, n0, the gaps", grid, gap)
     kept = (fu.R, fu.LAM, fu.N0)
     D.table(f"KEPT r {kept[0]} lam {kept[1]} n0 {kept[2]}", grid[kept])
     if best != kept:

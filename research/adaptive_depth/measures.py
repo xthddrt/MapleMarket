@@ -1,7 +1,7 @@
 """Which spread should set the sales median's depth? Each measure on this glove (through its week), on a made-up tight
 item with one typo sale, on a made-up tight item whose price doubles, and across the non-equipment items of the tape.
 All in log10 (0.041 = 10%, 0.30 = x2). Local research only."""
-import bisect, json, math, sys, time
+import json, math, sys, time
 import numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket/.claude/worktrees/four-fair")
 import fair_formula as F

@@ -1,8 +1,10 @@
-"""buyer._confirm_bought: a buy seen (the row grey, or the stack down) counts only if our mesos changed (owner,
-2026-10-14: orders 329 and 333 were logged bought by both money accounts racing for them; only AMWF paid). Made-up
-frames; nothing in the game. Prints each case and ends with "FAILURES: n"."""
+"""buyer._confirm_bought: a buy seen (the row grey, or the stack down) counts only if the game's own messages have it or,
+when they can't tell, our mesos changed on the screen (owner, 2026-10-14: orders 329 and 333 were logged bought by both
+accounts racing for them, one paid). Made-up frames and saved coin boxes; nothing in the game. Prints each case and ends
+with "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
@@ -16,6 +18,7 @@ paid = blank.copy()
 paid[A[1] + 75:A[1] + 86, A[0]:A[0] + 60] = 20   # (the coin box's digits redrawn: the mesos went down)
 screens, boxes, cancels = [], [], []
 sr.find_anchor = lambda f: A
+sr.grab = lambda hwnd: screens.pop(0) if len(screens) > 1 else screens[0]
 rc.popup_ok_button = lambda f: boxes.pop(0) if boxes else None
 buyer._box_text = lambda f, ok: "This item is not available."
 buyer._cancel = lambda hwnd: cancels.append(1)
@@ -23,11 +26,10 @@ buyer.MESOS_CONFIRM_S = 0.6
 buyer.note = lambda msg: None
 
 
-def run(after_frames, popups=()):
-    screens[:] = list(after_frames)
-    boxes[:] = list(popups)
-    sr.grab = lambda hwnd: screens.pop(0) if len(screens) > 1 else screens[0]
-    return buyer._confirm_bought(None, A, buyer._coin_box(blank, A))
+def run(after_frames, popups=(), since=None, expect=None):
+    screens[:] = after_frames
+    boxes[:] = popups
+    return buyer._confirm_bought(None, buyer._coin_box(blank, A), since, expect)
 
 
 checks = []
@@ -41,7 +43,7 @@ got = run([blank], popups=[(1, 1)])
 checks.append(("a message box first: read, closed, and in the outcome", ("the game said: This item is not available."
                                                                           in got, len(cancels)), (True, 1)))
 checks.append(("no picture from before (not checked): bought as before",
-               buyer._confirm_bought(None, A, None), "bought"))
+               buyer._confirm_bought(None, None), "bought"))
 
 # 2026-12-14 05:39, 11 Snowball orders in omny's shop: the shop closed under Brahma's 4th double-click and Illusionists'
 # 1st (no box); what showed at the shop window's place was read as our mesos spent, and both were logged bought. The
@@ -49,12 +51,9 @@ checks.append(("no picture from before (not checked): bought as before",
 import packet_shop  # noqa: E402
 gone = blank.copy()
 gone[A[1] + 70:A[1] + 90, A[0] - 10:A[0] + 90] = 90   # (the game world where the shop window was)
-anchors = []
-sr.find_anchor = lambda f: anchors.pop(0) if anchors else None
-screens[:] = [gone]
-sr.grab = lambda hwnd: screens[0]
+sr.find_anchor = lambda f: None
 checks.append(("the shop window gone (no recording): what shows at its place isn't our mesos: not bought",
-               buyer._confirm_bought(None, A, buyer._coin_box(blank, A)).startswith("sold before the click"), True))
+               run([gone]).startswith("sold before the click"), True))
 sr.find_anchor = lambda f: A
 
 
@@ -69,11 +68,11 @@ class Feed:   # (the recording as packet_shop follows it: our client's buy reque
         pass
 
 
-saved_feed, saved_sb, saved_wait = packet_shop.FEED, buyer._server_bought, packet_shop.MESOS_ANSWER_S
+saved_sb = buyer._server_bought
 packet_shop.MESOS_ANSWER_S = 0.0
 t0 = 1_000_000.0
 ns = lambda s: (t0 + s) * 1e9
-R = packet_shop.buy_result_since
+offer = {"item_id": 2070008}
 cases = [
     ("no request since the click (Illusionists' Snowball, 5036)", Feed(True, [], [(ns(-9), 45_885_951)]), False),
     ("a request, then our mesos down by its price (2,695 real buys)",
@@ -89,25 +88,21 @@ cases = [
 ]
 for name, feed, want in cases:
     packet_shop.FEED = feed
-    checks.append(("buy_result_since: " + name, R(t0), want))
+    checks.append(("buy_result_since: " + name, packet_shop.buy_result_since(t0), want))
 buyer._server_bought = lambda since, expect, wait_s=0.0: False
 packet_shop.FEED = Feed(True, [], [(ns(-9), 45_885_951)])
-screens[:] = [paid]
-got = buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008})
+got = run([paid], since=t0, expect=offer)
 checks.append(("no buy in the game's messages: not bought, even with the coin box changed (Illusionists' Snowball)",
                got.startswith("sold before the click: the game's messages have no buy of ours"), True))
 packet_shop.FEED = Feed(True, [(ns(1), 0, 1, 23999)], [(ns(-9), 100_000), (ns(1.04), 76_001)])
-screens[:] = [blank]
 checks.append(("a request and our mesos down: bought, whatever the screen (no item message: 327 of the real buys)",
-               buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}), "bought"))
+               run([blank], since=t0, expect=offer), "bought"))
 buyer._server_bought = lambda since, expect, wait_s=0.0: True
 checks.append(("the game's messages have our buy and the item: bought, whatever the screen",
-               buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}), "bought"))
+               run([blank], since=t0, expect=offer), "bought"))
 packet_shop.FEED, buyer._server_bought = None, saved_sb
-screens[:] = [paid]
 checks.append(("no recording: the screen as before (the window there, the coin box changed: bought)",
-               buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}), "bought"))
-packet_shop.FEED, packet_shop.MESOS_ANSWER_S = saved_feed, saved_wait
+               run([paid], since=t0, expect=offer), "bought"))
 
 # desk1's two real buys that the first rule (a mean difference) missed, 2026-10-14 08:44: the coin box before and after
 import cv2  # noqa: E402
@@ -134,9 +129,4 @@ frame[A[1] + 73:A[1] + 88, A[0] - 4:A[0] + 80] = b0.astype(np.uint8)
 checks.append(("... a few pixels changed but the mesos went UP (303,116 -> 308,116): not a spend",
                buyer._digits_down(frame, A, b1), False))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

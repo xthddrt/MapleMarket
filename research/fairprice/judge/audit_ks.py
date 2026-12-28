@@ -30,5 +30,4 @@ for _, r in pick.iterrows():
         full = f.predict(r.key, np.array([tt]))
         g = copy.copy(f); g.prepare(ev.truncate(tt)); tr = g.predict(r.key, np.array([tt]))
         d = max(abs(full[0][0] - tr[0][0]), abs(full[1][0] - tr[1][0])); mx = max(mx, d); fails += d > 1e-9
-f.prepare(ev)
 print('valid_until-edge checks: 30, fails', fails, 'max diff', mx)

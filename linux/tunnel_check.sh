@@ -1,11 +1,10 @@
 #!/bin/bash
-# How lossy this PC's VPN tunnels are, read-only (owner, 2026-11-29: "does other pc's tunnels lose packets? ... make a
-# decision if its unique to you or to all. and if there is a code fix we can do to minimze that"). For every mm<N>
-# namespace (linux/vpn_netns.sh), and this PC's own line for comparison:
+# How lossy this PC's VPN tunnels are, read-only (owner, 2026-11-29). For every mm<N> namespace (linux/vpn_netns.sh), and
+# this PC's own line for comparison:
 #   own line      ping 1.1.1.1 x30; DNS 1.1.1.1 and 8.8.8.8 x20 each (UDP, one try, 2 s)
 #   gateway       ping the tunnel's WireGuard endpoint x30 from this PC, outside the tunnel (the path before the exit)
-#   through it    ping 1.1.1.1 x30; DNS x20 to each resolver; 6 HTTPS requests to accounts.google.com (the first
-#                 connect includes the name lookup); its resolv.conf
+#   through it    ping 1.1.1.1 x30; DNS x20 to each resolver; 6 HTTPS requests to accounts.google.com (each with
+#                 its own name lookup); its resolv.conf
 # Nothing is changed or reconnected. IPs are shown as their first two octets.
 #   sudo linux/tunnel_check.sh            (or: git show origin/main:linux/tunnel_check.sh > /tmp/tc.sh && sudo bash /tmp/tc.sh)
 USERID=${SUDO_UID:-1000}

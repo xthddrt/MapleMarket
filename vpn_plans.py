@@ -1,8 +1,5 @@
-"""Which Mysterium plan each VPN tunnel of this PC is signed in to, for the PCs tab (owner, 2026-12-10: "if you can't find
-from server or logs which is which, then you should build something that our server or website knows this and its in the pc
-tab"; two plans of 10 lines each, and a new display's tunnel goes on the less full one. 2026-12-12: sallyliu 15 and
-richardzhangg 10 connections at once, split 20 to the Minis, 5 to the HOME PCs, none to WORK: central_server.VPN_PLAN_DEFAULTS,
-VPN_BUDGET).
+"""Which Mysterium plan each VPN tunnel of this PC is signed in to, for the PCs tab (owner, 2026-12-10). The plans' names, limits
+and split over the PCs: central_server.VPN_PLAN_DEFAULTS, VPN_BUDGET.
 
 A tunnel's sign-in (/root/mystvpn-mm<N>/mystvpn/credentials/access_token, root's) names its Mysterium account only by an id
 (the token's `sub`; mystvpn has no call that gives the e-mail). Its plan is that id's fingerprint: the first 8 hex digits of
@@ -51,39 +48,29 @@ def parse(lines):
     return out
 
 
-def machines(home=None):
-    """{"mm<N>": machine name} from each display's checkout on this PC (~/MapleMarket-<N>/config.local.json): tunnel mm<N>
-    is display :N's."""
-    out = {}
-    for path in glob.glob(os.path.join(home or os.path.expanduser("~"), "MapleMarket-*", "config.local.json")):
+def _configs(home):
+    """(N, its config) of each display's checkout on this PC (~/MapleMarket-<N>/config.local.json) that can be read."""
+    for path in sorted(glob.glob(os.path.join(home or os.path.expanduser("~"), "MapleMarket-*", "config.local.json"))):
         m = re.fullmatch(r"MapleMarket-(\d{1,2})", os.path.basename(os.path.dirname(path)))
         if not m:   # (MapleMarket-sales-backup-20261205: no display's)
-            continue
-        n = m.group(1)
-        try:
-            machine = json.load(open(path, encoding="utf-8")).get("machine")
-        except (OSError, ValueError):
-            continue
-        if machine:
-            out[f"mm{n}"] = machine
-    return out
-
-
-def own_line(home=None):
-    """Machine names of this PC's displays on its own line, no VPN (home_line.py: a buyer/seller, or a scraper the owner
-    allowed; owner, 2026-12-16: "make sure pc tab reflects it")."""
-    import home_line
-    out = []
-    for path in sorted(glob.glob(os.path.join(home or os.path.expanduser("~"), "MapleMarket-*", "config.local.json"))):
-        if not re.fullmatch(r"MapleMarket-\d{1,2}", os.path.basename(os.path.dirname(path))):
             continue
         try:
             c = json.load(open(path, encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if c.get("machine") and home_line.uses_home_line(c):
-            out.append(c["machine"])
-    return out
+        yield m.group(1), c
+
+
+def machines(home=None):
+    """{"mm<N>": machine name} of this PC's displays: tunnel mm<N> is display :N's."""
+    return {f"mm{n}": c["machine"] for n, c in _configs(home) if c.get("machine")}
+
+
+def own_line(home=None):
+    """Machine names of this PC's displays on its own line, no VPN (home_line.py: a buyer/seller, or a scraper the owner
+    allowed)."""
+    import home_line
+    return [c["machine"] for _, c in _configs(home) if c.get("machine") and home_line.uses_home_line(c)]
 
 
 def read_tunnels():

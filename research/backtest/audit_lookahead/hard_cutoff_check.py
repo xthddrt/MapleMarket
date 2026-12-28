@@ -24,7 +24,6 @@ sys.path.insert(0, "/Users/sallyliu/MapleMarket/research/deepdive/item_identity"
 import engine  # noqa: E402
 import eligibility  # noqa: E402
 
-rng = np.random.default_rng(20261010)
 db = engine.connect()
 
 # ------------------------------------------------------------------ raw tables (read-only)

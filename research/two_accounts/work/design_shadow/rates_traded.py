@@ -1,4 +1,4 @@
-import sys, json, numpy as np, pandas as pd
+import sys, json, pandas as pd
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/optimize'); sys.path.insert(0, '/Users/sallyliu/MapleMarket/research')
 import mesos_filter as MF, traded
 s, n, u, o = traded.traded()

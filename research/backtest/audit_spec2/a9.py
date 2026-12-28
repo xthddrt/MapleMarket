@@ -9,8 +9,6 @@ eq = ev[ev.universe=='equip']
 print('equip ev stats_checked', eq.stats_checked.value_counts(dropna=False).to_dict())
 tr = pd.read_csv('outputs/trades_default.csv', dtype={'key': str})
 b = tr[tr.event=='buy']; f = tr[tr.event=='fill']
-lst = ev.set_index('listing_id')
-qb = ev.set_index('quote_id')
 bl = ev[ev.quote_id.isin(b.quote_id) & ev.scan_id.isin(b.scan_id.astype(int))]
 print('bought rows with stats_checked != 1 (equip):', int(((bl.universe=='equip') & (bl.stats_checked!=1)).sum()))
 sid = s.set_index('id')

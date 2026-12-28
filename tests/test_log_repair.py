@@ -1,4 +1,4 @@
-"""log_repair: NUL runs left by a crash mended in place, every line readable again (order 5266, 2026-12-15)."""
+"""log_repair: NUL runs left by a crash mended in place, every whole line readable again (order 5266, 2026-12-15)."""
 import json
 import os
 import sys

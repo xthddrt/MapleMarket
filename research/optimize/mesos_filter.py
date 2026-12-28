@@ -20,8 +20,8 @@ MEASURED (build): every reading of every listing of the traded items (stat scrol
 look, counting only looks in the SAME shop session (a reopened shop shows a sold row as gone, recorded 'withdrawn': it
 hides ~half the sales; review 2026-10-12), gaps under 12 h: sold (exposure half the gap), partial (units = qty - next
 qty), still listed. Rates at ask = fair from a Poisson fit of purchases (and units) on log(ask / fair), asks 0.85-1.15.
-Our store sells at LOC x fair (owner, 2026-10-12: fair - 6%, from the traded items' location premium; was 10%) and is
-assumed to sell as fast there as a listing at fair does in an average spot.
+Our store sells at LOC x fair (P["loc"]; at the fit fair - 6%, owner, 2026-10-12, from the traded items' location
+premium) and is assumed to sell as fast there as a listing at fair does in an average spot.
 
 FITTED (fit): an event simulation of our store over the real deal flow (each listing's first reading at <= 0.80 x fair,
 in time order, still there with P_AVAIL): it buys by a rule within its slots (stacks up to S_MAX) and mesos, sells at
@@ -60,9 +60,8 @@ MAX_GAP_H = 12.0
 
 P = dict(
     slots=18,          # one store
-    loc=1.0,           # our store sells at LOC x fair (owner, 2026-11-16: 1.0, at fair, no discount; 2026-10-17: 0.92,
-    #                    the room factor ~0.97 x the 5% list
-    #                    discount; was 0.94: fair - 6% on 2026-10-12, before the room table and the list discount)
+    loc=1.0,           # our store sells at LOC x fair (owner: 1.0, at fair, since 2026-11-16; 0.92 from 2026-10-17,
+    #                    the room factor ~0.97 x the 5% list discount; 0.94, fair - 6%, on 2026-10-12)
     fee=0.03,
     D=1.0,             # hours from the buy to the unit being listed
     s_max=9,           # units of one stackable item held (one slot); sale speed measured up to 9

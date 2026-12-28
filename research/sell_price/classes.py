@@ -22,15 +22,15 @@ def median_hours(g):
     c = g.assign(ab=pd.cut(g.age, AB)).groupby("ab", observed=False).sold.agg(["mean", "size"])
     ok = c["size"].to_numpy() >= 40
     if ok.sum() < 3:
-        return np.nan, int(len(g))
+        return np.nan
     f = np.maximum.accumulate(c["mean"].to_numpy()[ok]); a = AMID[ok]
     if f[-1] < 0.5:      # not reached: carried on at the last buckets' rate (a constant hazard from there)
         h = -np.log(max(1 - f[-1], 1e-6)) / a[-1]
-        return float(np.log(2) / h), int(len(g))
+        return float(np.log(2) / h)
     k = int(np.argmax(f >= 0.5))
     if k == 0:
-        return float(a[0] * 0.5 / f[0]), int(len(g))
-    return float(a[k - 1] + (0.5 - f[k - 1]) / max(f[k] - f[k - 1], 1e-9) * (a[k] - a[k - 1])), int(len(g))
+        return float(a[0] * 0.5 / f[0])
+    return float(a[k - 1] + (0.5 - f[k - 1]) / max(f[k] - f[k - 1], 1e-9) * (a[k] - a[k - 1]))
 
 
 def table(name, col, bins, labels=None):
@@ -39,7 +39,7 @@ def table(name, col, bins, labels=None):
     for cls, g in one.groupby("cls", observed=True):
         row = {name: cls, "rows": len(g)}
         for z, lo, hi in ZONES:
-            m, n = median_hours(g[(g.r > lo) & (g.r <= hi)])
+            m = median_hours(g[(g.r > lo) & (g.r <= hi)])
             row[z] = round(m, 1) if m == m else None
         out.append(row)
     t = pd.DataFrame(out)
@@ -50,7 +50,6 @@ def table(name, col, bins, labels=None):
 
 
 table("kind", "kind", None)
-q = it.sold_rows_day[it.sold_rows_day > 0]
 table("item's sold rows a day", "sold_rows_day", [0, 1, 3, 10, 30, 100, 1e9], ["<1", "1-3", "3-10", "10-30", "30-100", "100+"])
 table("fair value", "ref", [0, 1e3, 1e4, 3e4, 1e5, 3e5, 1e6, 1e12], ["<1k", "1k-10k", "10k-30k", "30k-100k", "100k-300k", "300k-1M", "1M+"])
 table("item's sell-through (sold rows / rows)", "sell_through", [0, .05, .1, .2, .3, .5, 1], None)

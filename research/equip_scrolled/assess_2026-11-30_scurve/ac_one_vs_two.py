@@ -1,12 +1,11 @@
-"""Why C comes out the same for one account and two on scrolls, NX and Etc, but not on equipment (owner, 2026-12-01:
-"investigate why its the same for stat scrolls, nx and etc. and see if logically it should also just be the same for
-equipments"). With A held at the refit's (30, 4, 0, 5), per kind: every C's trips and gained, and what each step down
-in C gains per extra trip, for one account (18 slots), two accounts (18 each), and one account given 36 slots (to see
-whether the store's slots are what moves equipment's C). Then equipment's C swapped between the two setups.
+"""Why C comes out the same for one account and two on scrolls, NX and Etc, but not on equipment, and whether it should be
+the same there too (owner, 2026-12-01). With A held at the refit's (30, 4, 0, 5), per kind: every C's trips and gained,
+and what each step down in C gains per extra trip, for one account (18 slots), two accounts (18 each), and one account
+given 36 slots (to see whether the store's slots are what moves equipment's C). Then equipment's C swapped between the
+two setups.
 
     TTS_FILE=sale_time.json MM_SELL=0.99 EQ_ROWS=rows_now.pkl WIN_ALL=1 TAIL_DAYS=3 <repo>/.venv-research/bin/python ac_one_vs_two.py <repo> <cache> <eq> <lean state>
 """
-import numpy as np
 import refit_proposal as RP
 import tabs_basic as TB
 import flat_cost_all_kinds as FC

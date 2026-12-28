@@ -1,7 +1,7 @@
-"""Each VPN exit's quality by IP, and the unreliable ones skipped (owner, 2026-12-04: "can we log quality of vpn by ip
-address and record the ones that are unreliable so we skip them. add that as a feature in our database"): vpn_quality's
-rule and record, exit_watch noting starts and moves once, the server's table (central_server.put_vpn_exits, vpn_exits),
-and linux/vpn_netns.sh's is_bad on the list. Temp folders, no game, no network.
+"""Each VPN exit's quality by IP and the list of unreliable ones (owner, 2026-12-04): vpn_quality's rule and record,
+exit_watch noting a move once, the server's table (central_server.put_vpn_exits, vpn_exits), and linux/vpn_netns.sh's
+is_bad on the list, which passes them over only with BAD_SKIP=1 (off since 2026-12-07, owner). Temp folders, no game, no
+network.
 
     python tests/test_vpn_quality.py      ends with FAILURES: n
 """
@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -59,7 +60,7 @@ try:
                    (vq.note_drop("8", "moved", ip="70.31.31.146"), vq.note_drop("5", "moved", ip="70.31.31.146"),
                     len(sent)), (None, None, 2)))
 
-    # -- exit_watch: a move noted once however many looks see it, the start before it
+    # -- exit_watch: a move noted once however many looks see it
     import exit_watch
     notes = []
     real_up, real_drop, real_refresh = vq.note_up, vq.note_drop, vq.refresh
@@ -114,14 +115,7 @@ def is_bad(switch):
 
 
 checks.append(("vpn_netns.sh is_bad, switched on: listed ones only, whole lines", is_bad("BAD_SKIP=1"), ["y", "y", "n", "n"]))
-# (owner, 2026-12-07: "lets remove the unreliable exit list. i think thats stale. just toggle it off")
 checks.append(("vpn_netns.sh is_bad as the script has it (BAD_SKIP=0): none passed over",
                is_bad(next(line for line in src.splitlines() if line.startswith("BAD_SKIP="))), ["n", "n", "n", "n"]))
 
-bad = 0
-for name, got_, want in checks:
-    good = got_ == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got_}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

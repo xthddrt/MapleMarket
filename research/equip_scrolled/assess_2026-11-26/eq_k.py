@@ -1,5 +1,5 @@
 """Our own equipment buys (the :8 buyer's buys.jsonl): each copy's stats from the shop's reading, subpar or not, and when it sold."""
-import json, math, sqlite3, sys, statistics
+import json, sqlite3, sys, statistics
 from datetime import datetime
 sys.path.insert(0, "/home/bob/MapleMarket"); sys.path.insert(0, "/home/bob/MapleMarket/research/equip_scrolled/assess_2026-11-26")
 import equip_feed as EF

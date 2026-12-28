@@ -1,5 +1,5 @@
 """Supplementary check (reporting only, nothing is tuned here): test-window sales of THIN keys, i.e. keys
-with 1-9 non-fat-finger sales known before the sale (the harness scores only keys with >= 10). Compares the
+with 0-9 non-fat-finger sales known before the sale (the harness scores only keys with >= 10). Compares the
 pooled model (hier2 defaults) with the same model without item pooling / hedonic term, without quotes,
 and with a simple median of all the key's known sales (B1-like, no pooling).
 
@@ -25,7 +25,7 @@ def main():
     s['n_known'] = 0
     for k, g in s.groupby('key'):
         s.loc[g.index, 'n_known'] = ev.n_known_sales(k, g.t.values)
-    thin = s[(s.n_known >= 0) & (s.n_known < 10)].copy()
+    thin = s[s.n_known < 10].copy()
     models = {'pooled (main)': Hier2Forecaster(),
               'no pooling / hedonic': Hier2Forecaster(pool_items=False, hedonic=False),
               'no quotes': Hier2Forecaster(use_quotes=False)}
@@ -50,7 +50,9 @@ def main():
     cols = list(models) + ['median of known sales']
     rows = []
     thin['nb'] = pd.cut(thin.n_known, [-1, 0, 4, 9], labels=['0', '1-4', '5-9'])
-    for (seg, nb), g in thin.groupby(['segment', 'nb'], observed=True):
+    groups = [*thin.groupby(['segment', 'nb'], observed=True),
+              *((('ALL', nb), g) for nb, g in thin.groupby('nb', observed=True))]
+    for (seg, nb), g in groups:
         r = {'segment': seg, 'n_known': nb, 'n_sales': len(g)}
         both = g[cols].notna().all(axis=1)
         r['n_all_models'] = int(both.sum())
@@ -59,17 +61,6 @@ def main():
             r[f'medAE% {c}'] = round(100 * (10 ** e.abs().median() - 1), 1) if both.any() else np.nan
             r[f'coverage% {c}'] = round(100 * g[c].notna().mean(), 1)
             own = (g.lp - g[c]).dropna()        # on the model's own coverage (keys with no sales yet)
-            r[f'medAE_own% {c}'] = round(100 * (10 ** own.abs().median() - 1), 1) if len(own) else np.nan
-        rows.append(r)
-    for nb, g in thin.groupby('nb', observed=True):
-        r = {'segment': 'ALL', 'n_known': nb, 'n_sales': len(g)}
-        both = g[cols].notna().all(axis=1)
-        r['n_all_models'] = int(both.sum())
-        for c in cols:
-            e = (g.lp - g[c])[both]
-            r[f'medAE% {c}'] = round(100 * (10 ** e.abs().median() - 1), 1) if both.any() else np.nan
-            r[f'coverage% {c}'] = round(100 * g[c].notna().mean(), 1)
-            own = (g.lp - g[c]).dropna()
             r[f'medAE_own% {c}'] = round(100 * (10 ** own.abs().median() - 1), 1) if len(own) else np.nan
         rows.append(r)
     R = pd.DataFrame(rows)

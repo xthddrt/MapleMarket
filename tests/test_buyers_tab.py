@@ -1,10 +1,7 @@
-"""The Buyers tab's accounts, sections and holdings (owner, 2026-12-02: "yes show on buyers tab if a shop is on sell only
-mode", "at very top should be buy orders, then markets edge, markets miss reason, markets biggest trades missed, holdings
-and realized profits. and all of these should be togglable ... by default toggled off except for buy orders and
-holdings", "for holdings, i want another column not just oldest held but also a metric of listed hours"):
-store_policy.save_open_rows logging each opening, buyer_report.listed_spans from the logs, buyers.holdings' listed hours,
-buyers.view's status for an account in shop sell only mode; buyers.py's and buyer_report.py's own selfchecks, an
-order judged into the view, and buyer.miss_shot. Temp folders, no game, no server.
+"""The Buyers tab: the store's openings logged (store_policy.save_open_rows) and the listed hours made from them
+(buyer_report.listed_spans), holdings, flips, storage, the accounts' status (buyers.view), an order judged and raced, the
+no-orders, rule_skips, a trade's chart, buyer.miss_shot; buyers.py's and buyer_report.py's own selfchecks. Temp folders, no
+game, no server.
 
     python tests/test_buyers_tab.py      ends with FAILURES: n
 """
@@ -15,6 +12,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -23,7 +21,7 @@ import buyers  # noqa: E402
 import store_policy  # noqa: E402
 
 checks = []
-T0 = 1_796_000_000.0   # (an hour's start, unix s)
+T0 = 1_796_000_000.0   # (unix s)
 H = 3600
 loc = lambda t: datetime.fromtimestamp(t).isoformat(timespec="seconds")   # (the runner's local times, no zone)
 
@@ -46,8 +44,8 @@ try:
 except OSError as e:
     checks.append(("...a log it can't write: the opening goes on", repr(e), True))
 
-# each copy's serial (owner, 2026-12-09, the Blue Sauna Robe: the Buyers tab took a sale for the wrong copy): the game
-# server's list of our store kept beside the rows when it holds the same listings; a sale's slot gives its copy's serial
+# each copy's serial (2026-12-09: the tab took a sale for the wrong Blue Sauna Robe): the game server's list of our store
+# kept beside the rows when it holds the same listings; a sale's slot gives its copy's serial
 store_policy.STORE_LISTED = os.path.join(tmp, "store_listed2.jsonl")
 robes = [{"item_id": 1050010, "item_name": "Blue Sauna Robe", "price": 115999, "quantity": 1, "sold": False},
          {"item_id": 2040001, "item_name": "Scroll", "price": 20000, "quantity": 3, "sold": False},
@@ -74,8 +72,8 @@ finally:
     packet_shop.FEED, packet_shop.store_slots = _feed, _ss
 checks.append(("fill_slots: an opening without them gets them later", (why, json.load(open(store_policy.OPEN_ROWS)).get("slots")),
                ("kept", [list(x) for x in slots])))
-checks.append(("...packets off: said", store_policy.fill_slots() if False else (store_policy.save_open_rows(robes, T0),
-               store_policy.fill_slots())[1], "packets off"))
+checks.append(("...packets off: said", (store_policy.save_open_rows(robes, T0), store_policy.fill_slots())[1],
+               "packets off"))
 store_policy.save_open_rows(robes, T0, slots=slots)
 store_policy.STORE_SALES = os.path.join(tmp, "store_sales.jsonl")
 store_policy.BUYER_PROFILES = os.path.join(tmp, "buyer_profiles.jsonl")
@@ -162,11 +160,9 @@ checks.append(("holdings: held rows apart, at their PC's fair or the item's, the
                        for r in _h["items"]), _h["worth"], _h["held_worth"]),
                ([("Ink Ring", True, 1, 10, 50, "IN"), ("Scroll B", False, 1, 10, None, None),
                  ("Work Gloves", False, 1, 10, None, None), ("Work Gloves", True, 1, 5000, None, "WG")], 20, 5010)))
-# the held copy's paid (owner, 2026-12-18: "on buyers tab, can you add the purchased price for the work gloves. I'm not sure
-# why that isn't there"): its buy told from the item's other copies by its order's copy key (mark_held_buys), its row's
-# paid from it; the other copy's row keeps its own buy, and no sale is ever matched to the held one
-import sqlite3
-import trade_items
+# the held copy's paid (owner, 2026-12-18): its buy told from the item's other copies by its order's copy key
+# (mark_held_buys), its row's paid from it; the other copy's row keeps its own buy, and no sale is ever matched to the held one
+import trade_items  # noqa: E402
 _held_key = "1082000|" + next(iter(trade_items.HOLD_COPIES[1082000]))
 _odb = sqlite3.connect(":memory:")
 _odb.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, item_id INTEGER, low_key TEXT)")
@@ -182,17 +178,15 @@ buyers.mark_held_buys(_odb, _reps)
 _b = _reps["Brahma"][2]["buys"]
 checks.append(("mark_held_buys: only the buy whose order's copy key is the held copy", [bool(x.get("held")) for x in _b],
                [False, False, True]))
-_inv2 = {"taken_at": iso(T0 - 6 * H), "items": json.dumps([])}
-_h2 = buyers.holdings(dict(_inv2, items=json.dumps([
+_h2 = buyers.holdings({"taken_at": iso(T0 - 2 * H), "items": json.dumps([
     {"where": "storage", "item_id": 1082000, "name": "Work Gloves", "units": 1, "held": True, "fair": 44925599},
-    {"where": "equip", "item_id": 1082000, "name": "Work Gloves", "units": 1}]), taken_at=iso(T0 - 2 * H)),
+    {"where": "equip", "item_id": 1082000, "name": "Work Gloves", "units": 1}])},
     _reps["Brahma"][2], lambda i: 10, now)
 checks.append(("holdings: the held copy's paid is its own buy's (41,999,999); the other copy's its own (2,000, the newest "
                "unsold: the 1,399 one sold)",
                sorted((bool(r.get("held")), r["paid"]) for r in _h2["items"]), [(False, 2000), (True, 41999999)]))
-# a held copy bought since the stock record (owner, 2026-12-21: "why is fair for work gloves 22mil": Illusionists' second
-# copy, bought at 08:13 after its 02:36 record, was valued at the plain Work Gloves' 43,339, the row at their average): at
-# the fair its PC sent for the held copy; none sent: its order's copy now, else its buy's fair; never the plain item's
+# a held copy bought since the stock record (2026-12-21: one was valued at the plain Work Gloves' 43,339): at the fair its PC
+# sent for the held copy; none sent: its order's copy now, else its buy's fair, else the plain item's
 _wg = {"where": "storage", "item_id": 1082000, "name": "Work Gloves", "units": 1, "held": True, "fair": 44443820}
 _wgb = lambda h, oid, fair: {"at": iso(T0 - h * H), "item_id": 1082000, "name": "Work Gloves", "units": 1,   # noqa: E731
                              "price_each": 40999999, "fair": fair, "order_id": oid, "held": True}
@@ -216,9 +210,9 @@ _db.execute("INSERT INTO storage_state VALUES ('a', 'm', 'x', 50, 'packets', ?)"
 _st = buyers.storage_of(_db, "a")
 checks.append(("storage_of: the hold list's by short name (a copy as its PC marked it, the ring by its id), every one shown",
                (_st["held"], _st["held_units"]), ({"WG": 1, "IN": 1, "CS": 0, "GFA": 3}, {1082000: 1, 1112223: 1, 2040801: 3})))
-# ... and the summary's Held count: wherever they are, the Deco tab's too, which no storage takes (owner, 2026-12-17: "so it
-# still shows how many we have"): 4 rings in the bag and none stored (Brahma that morning); a copy stored since the last
-# stock record by what storage said; the stored ones never counted twice; no record or no storage yet: what's known
+# ... and the summary's Held count: wherever they are (owner, 2026-12-17), the Deco tab's too, which no storage takes; a copy
+# stored since the last stock record by what storage said; the stored ones never counted twice; no record or no storage yet:
+# what's known
 _bag = {"items": [{"item_id": 1112223, "held": True, "units": 4}, {"item_id": 1082000, "units": 3}]}
 _no = {"WG": 0, "IN": 0, "CS": 0, "GFA": 0, "Others": 0}
 checks.append(("held_counts: the bag's and the stored, each once", [
@@ -227,11 +221,9 @@ checks.append(("held_counts: the bag's and the stored, each once", [
     buyers.held_counts(None, None)],
     [dict(_no, IN=4), dict(_no, IN=4, WG=1), dict(_no, WG=1, IN=1), dict(_no, WG=1), _no]))
 
-# Paid each and Listed, each unit's own (owner, 2026-12-09: "listing time and price paid should reflect the number of units
-# and per unit what it was", "listing time shouldn't just be total listing time for all of those while you have one"):
-# X: one bought at -1 h for 100, in the store from the opening at 0 to +2 h; a second bought at +1 h for 300 while the
-# store stood open, so in the store only from the next opening, +3 h to +4 h (both listed, 2 units). Y: 3 bought at -1 h,
-# 1 of them listed at the first opening, none at the second.
+# Paid each and Listed, each unit's own (owner, 2026-12-09). X: one bought at -1 h for 100, in the store from the opening at 0
+# to +2 h; a second bought at +1 h for 300 while the store stood open, so in the store only from the next opening, +3 h to
+# +4 h (both listed, 2 units). Y: 3 bought at -1 h, 1 of them listed at the first opening, none at the second.
 X, Y = 21, 22
 repu = {"buys": [{"at": iso(T0 - H), "item_id": X, "name": "X", "units": 1, "price_each": 100, "fair": 500},
                  {"at": iso(T0 + H), "item_id": X, "name": "X", "units": 1, "price_each": 300, "fair": 500},
@@ -257,8 +249,7 @@ fl, held = buyers.lots_of(repu["buys"], [{"at": iso(T0 + 3.5 * H), "item_id": X,
                           (), buyers.opens_of(repu))
 checks.append(("flips: each unit sold with its own hours in the store (the second not the first one's opening)",
                [(f["paid"], f["listed_s"] / H, f["held_h"]) for f in fl], [(100.0, 2.5, 4.5), (300.0, 0.75, 2.8)]))
-# a sale's timed cuts (owner, 2026-12-15: "in realized sales tab ... add a column for cut number and cut % for all the
-# sales", "like it would be 35% (5)"): its row in the newest set-up before it that listed it at the price it sold for
+# a sale's timed cuts (owner, 2026-12-15): its row in the newest set-up before it that listed it at the price it sold for
 cr = os.path.join(tmp, "cuts")
 os.makedirs(os.path.join(cr, "logs"))
 lr = lambda price, cuts, serial=None, iid=X: {"item_id": iid, "price": price, "at_fair": 1000, "cuts": cuts, "serial": serial}   # noqa: E731
@@ -303,8 +294,8 @@ checks.append(("listed_spans, units asked for: each span with its units in the s
                sorted([s[0], s[1], (s[2] - T0) / H, s[4]] for s in spu if s[1] in ("Scroll A", "Scroll C")),
                [[7, "Scroll A", 0.0, 2], [11, "Scroll C", 3.0, 3], [11, "Scroll C", 5.0, 3]]))
 
-# holdings' Fair for equipment: each copy at the buy rule's fair for its stats (owner, 2026-12-02: Serpent's Tongue shown at
-# 125,229, the item's fair over every stat version, though that copy, WATK 71 and 7 slots, was valued 482,744)
+# holdings' Fair for equipment: each copy at the buy rule's fair for its stats (2026-12-02: a Serpent's Tongue valued 482,744
+# shown at 125,229, the item's fair over every stat version)
 kinds = {1432006: "equipment", 2040001: "stat scroll", 1302000: "equipment"}.get
 inv2 = {"taken_at": iso(T0), "items": json.dumps([{"item_id": 1432006, "name": "Serpent's Tongue", "units": 1, "where": "equip"},
                                                   {"item_id": 2040001, "name": "Scroll", "units": 2, "where": "use"},
@@ -329,8 +320,7 @@ rep3 = {"buys": [{"at": iso(T0 - H), "item_id": 1302000, "name": "Sword", "units
 r3 = buyers.holdings(inv3, rep3, fairs, T0 + H, kinds)["items"][0]
 checks.append(("...a unit without a buy record: at the item's fair beside the copy's",
                (r3["units"], r3["worth"], r3["fair"], r3["fair_of"]), (2, 800, 400.0, "copies and item")))
-# a row for each different copy (owner, 2026-12-24: "we have two black napolean cap but in stock it groups them together even
-# though I think they are a separate variant"), and what was got at 5M or more under Held, Others whatever it's worth now
+# a row for each different copy, and what was got at 5M or more under Held, Others whatever it's worth now (owner, 2026-12-24)
 _BN = 1102008
 _k = lambda luk, left: f'{_BN}|[[["ACC", 4], ["LUK", {luk}], ["WDEF", 22]], {left}]'   # noqa: E731
 _ord = {1: (_k(4, 5), 2_501_471), 2: (_k(14, 0), None), 3: (_k(4, 5), 5_100_000), 4: (_k(4, 5), 2_400_000)}
@@ -351,7 +341,7 @@ checks.append(("holdings: two different copies of one cap, a row each with its s
 _oks = lambda *rows: [r[5:] for r in _bn(_bni(2), dict(_bnr, sell_ok=list(rows)))[1]]   # noqa: E731
 checks.append(("... with the owner's OK in the account's report: in Stock again; an OK on another copy or on the bare item doesn't",
                [_oks([_BN, "2" * 10, T0]), _oks([_BN, "1" * 10, T0]), _oks([_BN, None, T0])], [[(False, False)] * 2] + [[(True, True), (False, False)]] * 2))
-_CS, _S = 1702326, __import__("trade_items").SELL_OK_FROM
+_CS, _S = 1702326, trade_items.SELL_OK_FROM
 _csh = lambda ok: buyers.holdings({"taken_at": iso(_S), "items": "[]"}, {"sales": [], "sell_ok": ok, "buys": [   # noqa: E731
     {"at": iso(_S + 60), "item_id": _CS, "name": "Cat Soul", "units": 1, "price_each": 888_888, "fair": 5_454_545}]}, lambda i: 5e6,
     _S + H, lambda i: "NX", order_of=_ord.get)["items"][0].get("others")
@@ -370,8 +360,7 @@ checks.append(("...a buy without its fair: the item's fair, as before", (r4["fai
                (100, 200, "item")))
 
 # buyers.view: the dot and status of an account taking orders, one in shop sell only mode, one not taking orders, one down
-db = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "ops.db"))
-db.executescript("""
+TABLES = """
     CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT, channel INTEGER,
         room INTEGER, seller TEXT, title TEXT, slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER,
         bundle_size INTEGER, units INTEGER, buy_limit REAL, fair REAL, expected_profit REAL, status TEXT, claimed_by TEXT,
@@ -380,15 +369,16 @@ db.executescript("""
         in_game INTEGER, slots INTEGER, store_open INTEGER, held INTEGER, note TEXT);
     CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, items TEXT,
         received_at TEXT);
-""")
+"""
+db = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "ops.db"))
+db.executescript(TABLES)
 db.executescript(buyers.SCHEMA)
-fresh = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-db.execute(f"INSERT INTO traders VALUES ('Brahma', 'pc1', {fresh}, 5, 1, 1, 18, 1, 0, NULL)")
-db.execute(f"INSERT INTO traders VALUES ('Counterfeits', 'pc2', {fresh}, 5, 0, 1, 12, 1, 0, "
+ago = lambda t="0 hours": f"strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{t}')"   # noqa: E731  (SQL)
+db.execute(f"INSERT INTO traders VALUES ('Brahma', 'pc1', {ago()}, 5, 1, 1, 18, 1, 0, NULL)")
+db.execute(f"INSERT INTO traders VALUES ('Counterfeits', 'pc2', {ago()}, 5, 0, 1, 12, 1, 0, "
            "'shop sell only mode until 2026-12-02 11:46')")
-db.execute(f"INSERT INTO traders VALUES ('Third', 'pc3', {fresh}, 5, 0, 0, 18, 0, 0, NULL)")
-db.execute("INSERT INTO traders VALUES ('Gone', 'pc4', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'), 5, 0, 1, 18, 1, "
-           "0, 'shop sell only mode')")
+db.execute(f"INSERT INTO traders VALUES ('Third', 'pc3', {ago()}, 5, 0, 0, 18, 0, 0, NULL)")
+db.execute(f"INSERT INTO traders VALUES ('Gone', 'pc4', {ago('1 hours')}, 5, 0, 1, 18, 1, 0, 'shop sell only mode')")
 db.commit()
 v = buyers.view(db, 12, lambda i: None, lambda i: None)
 got = {a["account"]: (a["live"], a["up"], a["sell_only"], a["status"]) for a in v["accounts"]}
@@ -399,8 +389,7 @@ checks.append(("view: takes orders: live; shop sell only: up, not live, its note
                 "Third": (False, True, False, "logged out · not taking buy orders"),
                 "Gone": (False, False, False, "down")}))
 
-# the report as the server keeps it: the listed spans with it, so the tab's holdings have them (they were dropped at first:
-# buyers.report kept only since/online/active/buys/sales, and the column stayed "—")
+# the report as the server keeps it: the listed spans with it, for the tab's holdings (without them its Listed column stays "—")
 db.execute("INSERT INTO inventory (machine, taken_at, reason, items) VALUES ('pc1', ?, 'store opening', ?)",
            (iso(T0 - 2 * H), json.dumps([{"item_id": 8, "name": "Scroll B", "units": 1}])))
 db.commit()
@@ -414,27 +403,26 @@ checks.append(("report kept with its listed spans; the view's holdings use them"
                 kept.get("listed_units")),
                ([[8, "Scroll B", T0, T0 + 2 * H]], T0, iso(T0), [("Scroll B", 2.0)], [1])))
 
-# the trades table's "missed altogether" (owner, 2026-12-05): every market sale in the window with no buy order of ours,
-# newest first; one an order went for (missed or bought) is that order's row, not this list's
+# the trades table's "no order" (owner, 2026-12-05): every listing the buy rule would take, first seen in the window,
+# with no buy order of ours, newest first; one an order went for (missed or bought) is that order's row
 edge = sqlite3.connect(":memory:")
 edge.executescript(buyers.EDGE_SCHEMA)
 nowt = time.time()
 for n, (seller, iid, ago_h) in enumerate([("Ordered", 7, 1), ("Nobody", 8, 2), ("Nobody", 9, 0.5), ("Old", 10, 30)]):
     sold = iso(nowt - ago_h * H)
     edge.execute("INSERT INTO offers VALUES (?, ?, ?, 'etc', ?, 100, 1, 1000, 1, 2, ?, ?, ?, 1, NULL, NULL)",
-                 (buyers.offer_key(seller, iid, 100 / 1, None), iid, f"Item {iid}", seller, sold, sold, sold))   # (each as edge_update: price / bundle)
+                 (buyers.offer_key(seller, iid, 100.0, None), iid, f"Item {iid}", seller, sold, sold, sold))
 db.execute("INSERT INTO buy_orders (created_at, seller, item_id, item_name, price, bundle_size, units, status, result) "
            "VALUES (?, 'ordered', 7, 'Item 7', 100, 1, 1, 'done', 'gone')", (iso(nowt - 1.2 * H),))
-seen = iso(nowt - 3 * H)   # (a listing never seen sold: still one the buy rule would take; owner, 2026-12-05)
+seen = iso(nowt - 3 * H)   # (a listing never seen sold)
 edge.execute("INSERT INTO offers VALUES (?, 11, 'Item 11', 'etc', 'Up', 100, 4, 1000, 1, 2, ?, ?, NULL, NULL, NULL, NULL)",
-             (buyers.offer_key("Up", 11, 100 / 1, None), seen, seen))
-un = buyers.edge_view(edge, db, 24, lambda i: "etc", now=nowt)["unordered"]
+             (buyers.offer_key("Up", 11, 100.0, None), seen, seen))
+un = buyers.edge_view(edge, db, 24, now=nowt)["unordered"]
 checks.append(("edge: every listing the buy rule would take first seen in the window with no order of ours, sold or not, "
                "newest first, at its whole listing", [(r["item_id"], r["units"]) for r in un], [(9, 1), (8, 1), (11, 4)]))
 
-# the scrapers' "no order" offers, sent with the orders (owner, 2026-12-09: "when we scan a shop it should immediately tell
-# us a buy order or no-order and have them share a path"): kept at once, first reason kept, sold once read sold
-import trade_items  # noqa: E402
+# the scrapers' "no order" offers, sent with the orders (owner, 2026-12-09): kept at once, first reason kept, sold once read
+# sold
 old = sqlite3.connect(":memory:")   # (an edge.db made before 2026-12-09: no why column, added on the first no-order)
 old.execute("CREATE TABLE offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT, each REAL, "
             "units INTEGER, fair REAL, channel INTEGER, room INTEGER, first_seen TEXT, last_seen TEXT, sold_at TEXT, "
@@ -447,27 +435,26 @@ buyers.no_orders(old, [no(t1, False, "stock limit reached (5 of 5 held)"), no(t2
                        no(t2, True, "sold before we read it", seller="Gone", item_id=13, item_name="Item 13"),
                        no(t2, True, "x", item_id=sorted(trade_items.NOT_TRADED)[0] if trade_items.NOT_TRADED else -1),
                        no(None, True, "x", item_id=14), no(t2, True, "x", item_id=15, price="bad")], lambda i: "etc")
-un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, lambda i: "etc", now=nowt)["unordered"]}
+un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, now=nowt)["unordered"]}
 checks.append(("no orders: kept as they come (each = price / bundle), a later sending of the same offer keeps its first "
                "time and reason and marks it sold; not-traded, timeless and bad-price ones left out",
                {i: (r["each"], r["first_seen"], r["sold_at"], r["why"]) for i, r in un.items() if i not in (9, 8, 11)},
                {12: (100.0, t1, t2, "stock limit reached (5 of 5 held)"), 13: (100.0, t2, t2, "sold before we read it")}))
 
 # the low line's numbers at a no-order's first sighting (central_server._judge_no_order), kept and shown: the page leaves
-# one the line refuses out of the market edge (owner, 2026-12-09: "anything that is considered market edge should be
-# things we would trade"); an edge.db made before gets the column
+# one the line refuses out of the market edge (owner, 2026-12-09)
 L1 = {"30": [120.0, 3], "60": [110.0, 5], "each": 100.0, "over": False, "on": True}
 L2 = dict(L1, each=110.0, over=True)
 buyers.no_orders(old, [no(t2, True, "sold before we read it", item_id=16, lows=L1),
                        no(t2, True, "sold before we read it", item_id=16, lows=L2),
                        no(t2, True, "sold before we read it", item_id=17, seller="Over", price=330, lows=L2)], lambda i: "etc")
-un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, lambda i: "etc", now=nowt)["unordered"]}
+un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, now=nowt)["unordered"]}
 checks.append(("no orders: the low line's numbers at the first sending kept and shown; none before them; one sold before "
                "we read it that the line refuses not shown (no real offer: owner, 2026-12-21)",
                ({i: un[i]["lows"] for i in (12, 16)}, 17 in un), ({12: None, 16: L1}, False)))
 
-# items the buyer never buys (owner, 2026-12-09, AP Reset Scroll: "why are we even buy triggering it"): an NX item
-# untradable after a trade by the server's labels or by the scraper's reason, left out as they come and when shown
+# items the buyer never buys (owner, 2026-12-09): an NX item untradable after a trade by the server's labels or by the
+# scraper's reason, left out as they come and when shown
 nb = sqlite3.connect(":memory:")
 buyers.no_orders(nb, [no(t2, True, "sold before we read it", item_id=20),
                       no(t2, False, "an NX item untradable after a transaction (its tooltip): never bought", item_id=21),
@@ -478,12 +465,11 @@ nb.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, f
            "VALUES ('k24', 24, 'Item 24', 'NX', 'Skip', 100, 1, 200, 3, 4, ?, ?)", (t2, t2))   # (kept before the label)
 checks.append(("no orders: an NX item untradable after a trade (the server's label, the scraper's reason) never shown; "
                "one whose tooltip couldn't be read yet and other reasons shown",
-               sorted(r["item_id"] for r in buyers.edge_view(nb, db, 24, lambda i: "NX", now=nowt, untradable={20, 24})["unordered"]),
+               sorted(r["item_id"] for r in buyers.edge_view(nb, db, 24, now=nowt, untradable={20, 24})["unordered"]),
                [22, 23]))
 
-# a Trades row's seconds since its room was visited before (owner, 2026-12-09: "how long ago the room was last scraped";
-# "lets just have that value for all buy orders and no trades"): the end of the room's visit before, any PC's, from the
-# crawls (room visits), not the shop reads (a visit opens only shops it hasn't read: most open none)
+# a Trades row's seconds since its room was visited before (owner, 2026-12-09): the end of the room's visit before, any PC's,
+# from the crawls (room visits), not the shop reads (a visit opens only shops it hasn't read: most open none)
 cs = sqlite3.connect(":memory:")
 cs.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, channel INTEGER, room INTEGER)")
 cs.executemany("INSERT INTO crawls (started_at, finished_at, channel, room) VALUES (?, ?, ?, ?)",
@@ -507,13 +493,12 @@ buyers.room_last_read(cs, od, cache, ident=lambda r: ("order", r["id"]), at=("se
 checks.append(("buy orders too: by when the scraper saw the shop (else when the order was made); cached by order",
                ([r["last_read_s"] for r in od], cache.get(("order", 5))), ([131, 133], 131)))
 
-# a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): the view answers for it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
 checks.append(("a 1 h window: the view answers for it", (isinstance(v1.get("orders"), list), len(v1["orders"]) <= len(v["orders"])),
                (True, True)))
 
-# lots_of by the copy's serial (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999): a
-# 12-01 copy gone with no sale logged pushed every later sale one copy back; a sale with its copy's serial is that copy's
+# lots_of by the copy's serial (2026-12-09, a Blue Sauna Robe): a copy gone with no sale logged pushed every later sale one
+# copy back; a sale with its copy's serial is that copy's
 R, day = 1050010, 86400
 robe = lambda at, each, ser: {"at": iso(at), "item_id": R, "name": "Blue Sauna Robe", "units": 1, "price_each": each,
                               "fair": None, "serial": ser}
@@ -540,8 +525,6 @@ fl, _ = buyers.lots_of(rbuys[4:], [rsales[3]], opens={R: [(T0 + 8 * day + 1.5 * 
 checks.append(("...the store's time follows the copy that sold (the opening's one unit put on the oldest held)",
                [(f["paid"], f["listed_s"]) for f in fl], [(9000, 1800.0)]))
 
-# buyers.py's and buyer_report.py's own checks (flips matched to the oldest unit bought, holdings, the result-text
-# verdicts; input seconds joined into stretches, no-trip verdicts)
 for name, fn in (("buyers.selfcheck", buyers.selfcheck), ("buyer_report.selfcheck", buyer_report.selfcheck)):
     try:
         fn()
@@ -551,22 +534,13 @@ for name, fn in (("buyers.selfcheck", buyers.selfcheck), ("buyer_report.selfchec
 
 # an order judged by a buyer's report: out of its todo, into the view with its verdict, account and loss
 jd = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "ops.db"))
-jd.executescript("""
-    CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT, channel INTEGER,
-        room INTEGER, seller TEXT, title TEXT, slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER,
-        bundle_size INTEGER, units INTEGER, buy_limit REAL, fair REAL, expected_profit REAL, status TEXT, claimed_by TEXT,
-        claimed_at TEXT, result TEXT, done_at TEXT, serial TEXT, lows TEXT);
-    CREATE TABLE traders (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER,
-        in_game INTEGER, slots INTEGER, store_open INTEGER, held INTEGER, note TEXT);
-    CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, items TEXT,
-        received_at TEXT);
-""")
+jd.executescript(TABLES)
 jd.executescript(buyers.SCHEMA)
-jd.execute("INSERT INTO traders VALUES ('Brahma', 'pc1', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 5000, 1, 1, 18, 1, 0, NULL)")
+jd.execute(f"INSERT INTO traders VALUES ('Brahma', 'pc1', {ago()}, 5000, 1, 1, 18, 1, 0, NULL)")
 jd.execute("INSERT INTO buy_orders (id, created_at, seen_at, channel, room, seller, item_id, item_name, price, bundle_size, "
-           "units, fair, expected_profit, status, claimed_by, claimed_at, result, done_at) VALUES (1, strftime('%Y-%m-%dT%H:"
-           "%M:%SZ', 'now', '-1 hours'), NULL, 3, 4, 'S', 7, 'Scroll', 100, 1, 1, 500, 380, 'done', 'pc1', NULL, "
-           "'not bought: sold before the click', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'))")
+           f"units, fair, expected_profit, status, claimed_by, claimed_at, result, done_at) VALUES (1, {ago('1 hours')}, NULL, "
+           "3, 4, 'S', 7, 'Scroll', 100, 1, 1, 500, 380, 'done', 'pc1', NULL, 'not bought: sold before the click', "
+           f"{ago('1 hours')})")
 checks.append(("todo: the order without a verdict", [o["id"] for o in buyers.todo(jd, "pc1", 24)["orders"]], [1]))
 buyers.report(jd, {"machine": "pc1", "account": "Brahma", "verdicts": [
     {"id": 1, "verdict": "sold_inside", "detail": "sold 2.0 s after we came in", "others": ["x"], "sold_after_s": 2.0}],
@@ -577,18 +551,13 @@ checks.append(("view: the verdict, the account and the loss by reason",
                (vj["orders"][0]["verdict"], vj["orders"][0]["account"], vj["missed"], vj["accounts"][0]["online_h"],
                 vj["accounts"][0]["status"]),
                ("sold_inside", "Brahma", {"sold_inside": [1, 380]}, 12.0, "in its store")))
-# a race (owner, 2026-12-11: "buyers tab should just show the total time from first account that went for order to when
-# first account see it or buy it"): the racer judges its own try too; the row's times are the first account's in the shop
-# from the first claim, its verdict and account the claimer's
+# a race (owner, 2026-12-11): the racer judges its own try too; the row's times are the first account's in the shop from the
+# first claim, its verdict and account the claimer's
 jd.execute("ALTER TABLE buy_orders ADD COLUMN raced_by TEXT")
-jd.execute("INSERT INTO traders VALUES ('Illusionists', 'pc2', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 5000, 1, 1, 18, 0, 0, "
-           "NULL)")
+jd.execute(f"INSERT INTO traders VALUES ('Illusionists', 'pc2', {ago()}, 5000, 1, 1, 18, 0, 0, NULL)")
 jd.execute("INSERT INTO buy_orders (id, created_at, channel, room, seller, item_id, item_name, price, bundle_size, units, "
-           "status, claimed_by, claimed_at, result, done_at, raced_by) VALUES (2, '2026-12-11T13:48:19Z', 13, 13, 'C', 7, "
-           "'Scroll', 149999, 1, 1, 'done', 'pc1', '2026-12-11T13:48:19Z', 'not bought: sold before the click', "
-           "strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '[\"pc2\"]')")
-jd.execute("UPDATE buy_orders SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 minutes'), claimed_at = "
-           "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 minutes') WHERE id = 2")
+           f"status, claimed_by, claimed_at, result, done_at, raced_by) VALUES (2, {ago('30 minutes')}, 13, 13, 'C', 7, 'Scroll', "
+           f"149999, 1, 1, 'done', 'pc1', {ago('30 minutes')}, 'not bought: sold before the click', {ago()}, '[\"pc2\"]')")
 t0 = jd.execute("SELECT claimed_at FROM buy_orders WHERE id = 2").fetchone()[0]
 at = lambda s: datetime.fromtimestamp(buyers.utc(t0) + s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # noqa: E731
 checks.append(("todo: the race's claimer and its racer each get it", (
@@ -608,10 +577,9 @@ checks.append(("a race: the first in the shop (Illusionists, 9.1 s after the fir
 # an order the buyer turned down before any trip, judged "no_packets" by a PC on older code (order 5103, 2026-12-14: "not an
 # item we buy"): not tried, never a missed buy (buyers.TURNED_DOWN)
 jd.execute("INSERT INTO buy_orders (id, created_at, channel, room, seller, item_id, item_name, price, bundle_size, units, "
-           "expected_profit, status, claimed_by, claimed_at, result, done_at) VALUES (3, strftime('%Y-%m-%dT%H:%M:%SZ', "
-           "'now', '-20 minutes'), 12, 3, 'DeepAug', 1442013, 'Ascetic Path', 66666, 1, 1, 137033, 'done', 'pc1', "
-           "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes'), 'not an item we buy (trade_items.buy_ids; the sending PC "
-           "hasn''t pulled the list?)', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes'))")
+           f"expected_profit, status, claimed_by, claimed_at, result, done_at) VALUES (3, {ago('20 minutes')}, 12, 3, 'DeepAug', "
+           f"1442013, 'Ascetic Path', 66666, 1, 1, 137033, 'done', 'pc1', {ago('20 minutes')}, 'not an item we buy "
+           f"(trade_items.buy_ids; the sending PC hasn''t pulled the list?)', {ago('20 minutes')})")
 buyers.report(jd, {"machine": "pc1", "account": "Brahma", "verdicts": [{"id": 3, "verdict": "no_packets"}], "online": [],
                    "active": [], "buys": [], "sales": []})
 v3 = buyers.view(jd, 12, lambda i: None, lambda i: "equipment")
@@ -619,8 +587,8 @@ checks.append(("a turned-down order judged no_packets: shown not tried, not coun
                (next(o for o in v3["orders"] if o["id"] == 3)["verdict"], "no_packets" in v3["missed"]),
                ("not_tried", False)))
 
-# a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02: "when we are getting new error or missing trades we are
-# taking screenshot for investigation"): the opening frame and the screen now, once an order, as failure shots
+# a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02): the opening frame and the screen now, once an order, as
+# failure shots
 import numpy as np  # noqa: E402
 import buyer  # noqa: E402
 import shop_reader as sr  # noqa: E402
@@ -675,9 +643,8 @@ try:
 finally:
     central_server.PC_SHOTS = was
 
-# the Trades rows the buy rule as it stands wouldn't take (owner, 2026-12-14: "Yes, filter them"): rule_skips by its
-# kind's minimum profit a unit, and an equipment copy by its identical sales on the buyers' table; view and edge_view leave
-# them out, a bought order stays
+# the Trades rows the buy rule as it stands wouldn't take (owner, 2026-12-14): rule_skips by its kind's minimum profit a unit,
+# and an equipment copy by its identical sales on the buyers' table; view and edge_view leave them out, a bought order stays
 import pricing  # noqa: E402
 sk = lambda c=None, t=None, **k: buyers.rule_skips(dict({"kind": "equipment", "item_id": 1302000, "fair": 200_000,  # noqa: E731
                                                           "each": 50_000, "serial": None, "seller": "S"}, **k), c, t)
@@ -698,42 +665,40 @@ checks.append(("... a star or bullet set (the tab's \"stars\") at equipment's 80
                 sk(kind="etc", item_id=4000000, fair=100_000), sk(kind=None, item_id=4000000, fair=60_000)),
                (True, False, False, True)))
 fk = sqlite3.connect(":memory:")
-fk.executescript(db.execute("SELECT group_concat(sql, ';') FROM sqlite_master WHERE type = 'table' AND name IN "
-                            "('buy_orders', 'traders', 'inventory')").fetchone()[0])
+fk.executescript(TABLES)
 fk.executescript(buyers.SCHEMA)
 for oid, price, result in ((1, 50_000, "not bought: sold before the click"), (2, 150_000, "not bought: sold before the click"),
                            (3, 150_000, "bought 1 at 150000")):
     fk.execute("INSERT INTO buy_orders (id, created_at, seller, item_id, item_name, price, bundle_size, units, fair, status, "
-               "result) VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'), 'S', 1302000, 'Sword', ?, 1, 1, "
-               "200000, 'done', ?)", (oid, price, result))
+               f"result) VALUES (?, {ago('1 hours')}, 'S', 1302000, 'Sword', ?, 1, 1, 200000, 'done', ?)", (oid, price, result))
 fe = sqlite3.connect(":memory:")
 fe.executescript(buyers.EDGE_SCHEMA)
 for seller, each in (("A", 50_000), ("B", 150_000)):
     fe.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, first_seen, last_seen) VALUES "
                "(?, 1302000, 'Sword', 'equipment', ?, ?, 1, 200000, ?, ?)",
                (buyers.offer_key(seller, 1302000, each, None), seller, each, iso(nowt - H), iso(nowt - H)))
-rs = lambda r: buyers.rule_skips(r)  # noqa: E731
+rs = buyers.rule_skips
 checks.append(("view and edge_view with skips: the not-bought order and the no-order under the minimum left out, the "
                "bought one kept; without skips all shown",
                ([o["id"] for o in buyers.view(fk, 12, lambda i: None, lambda i: "equipment", skips=rs)["orders"]],
-                [r["seller"] for r in buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]],
+                [r["seller"] for r in buyers.edge_view(fe, fk, 24, now=nowt, skips=rs)["unordered"]],
                 len(buyers.view(fk, 12, lambda i: None, lambda i: "equipment")["orders"])),
                ([3, 1], ["A"], 3)))
-# (one our rules refused when it came up stays: the tab's Refused table; owner, 2026-12-16: "so it has all the refused orders there")
+# (one our rules refused when it came up stays: the tab's Refused table; owner, 2026-12-16)
 fk.execute("UPDATE buy_orders SET result = 'skipped: not a buy at our list price: a unit brings 44,030' WHERE id = 2")
 fe.execute("UPDATE offers SET lows = ? WHERE seller = 'B'", (json.dumps({"cut": True, "over": False, "on": True}),))
 got_o = buyers.view(fk, 12, lambda i: None, lambda i: "equipment", skips=rs)
-got_e = buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]
+got_e = buyers.edge_view(fe, fk, 24, now=nowt, skips=rs)["unordered"]
 checks.append(("... but one the server refused at the time stays on the tab, order and no-order alike, and is no missed buy",
                ([(o["id"], o["verdict"]) for o in got_o["orders"]], "refused" in got_o["missed"],
                 sorted(r["seller"] for r in got_e)),
                ([(3, "bought"), (2, "refused"), (1, "sold_before")], False, ["A", "B"])))
 fe.execute("UPDATE offers SET lows = ? WHERE seller = 'B'", (json.dumps({"cut": False, "over": True, "on": False}),))
 checks.append(("... over the low line while it was off: not refused, left out as before",
-               [r["seller"] for r in buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]], ["A"]))
+               [r["seller"] for r in buyers.edge_view(fe, fk, 24, now=nowt, skips=rs)["unordered"]], ["A"]))
 
 # a trade's chart: an equipment buy's own copy, by its order's low key, also when its serial's stats aren't in the listings
-# (owner, 2026-12-19: "make sure the graph showing on buyer tab is always the right one for that exact buy"; order 6437)
+# (owner, 2026-12-19; order 6437)
 co = sqlite3.connect(":memory:")
 co.execute("CREATE TABLE buy_orders (id INTEGER, item_id INTEGER, item_name TEXT, serial TEXT, seller TEXT, low_key TEXT, "
            "created_at TEXT DEFAULT '2026-12-18T00:00:00Z')")
@@ -749,8 +714,8 @@ checks.append(("chart: the order's own copy (its low key), no \"weren't read\"; 
                [["variants", LK], False, None, ["fair", "1002146"], None]))
 
 # ... and a row about the past shows the copy as it was then, plot and stats line alike, whatever a later owner has made of
-# it under the same serial (owner, 2026-12-23: "I want this to extend to all items"; Black Napoleon 04eb925f36: sold at
-# 07:57:31 as LUK 3 with 5 slots left, put up by its buyer at 08:16:23 as LUK 13 with none left). Here bought back after
+# it under the same serial (owner, 2026-12-23: a Black Napoleon sold as LUK 3 with 5 slots left, put up by its buyer 19
+# minutes later as LUK 13 with none left). Here bought back after
 cc.execute("CREATE TABLE game_items (item_id INTEGER, upgrade_slots INTEGER, "
            + ", ".join(f"{c} INTEGER" for c in sorted({c for _, _, c in buyers.COPY_STATS})) + ")")
 cc.execute("INSERT INTO game_items (item_id, upgrade_slots, luk) VALUES (1102008, 5, 3)")
@@ -787,9 +752,4 @@ left_out = [sk(cc, many, item_id=1102008, fair=350_000, each=100_000, serial=SER
 checks.append(("rule_skips: a missed plain copy stays on Trades after its buyer scrolled it (judged as it was, not on the "
                "scrolled one's no sales)", left_out, [False, False, True]))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

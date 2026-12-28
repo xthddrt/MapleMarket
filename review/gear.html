@@ -60,9 +60,8 @@
 <main id="main"><p class="muted">Loading…</p></main>
 <script src="/chart.js"></script>
 <script>
-// The dearest set of equipment a class can wear at each level, by our fair (gear.py: GET /api/gear; owner, 2026-12-25: "make
-// a progression chart based on per level what is the set of the best, total stats and each individual pieces stats and total
-// cost and individual piece fairs").
+// The dearest set of equipment a class can wear at each level, by our fair (gear.py: GET /api/gear; owner, 2026-12-25). Off
+// since 2026-12-27: central_server.GEAR_ON says how to bring it back (OWNER_DECISIONS 339).
 const MINS = [1, 2, 3, 4, 5, 10, 20], SLOTS = ["Weapon", "Shield", "Overall", "Top", "Bottom", "Hat", "Earrings", "Gloves", "Shoes", "Cape"];
 const S = {d: null, cls: "Warrior", at: null, min: 1, gen: 0};   // (at: the chosen step's place in the class's steps; min: sales a copy needs)
 const steps = () => S.d.classes[S.cls];

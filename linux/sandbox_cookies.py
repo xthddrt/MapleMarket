@@ -1,31 +1,29 @@
 """Location a browser keeps from an earlier visit, taken out of the sandbox's cookie jars and launcher cache at every start
-(owner, 2026-11-22: "fix the optanonconsent issue. make sure it doesnt happen again in the future").
+(owner, 2026-11-22).
 
-The launcher's and Chrome's OneTrust cookie `OptanonConsent` carried `geolocation=CA;SK`, this PC's real province, under a VPN
-exit that the sandbox says is in Ontario. OneTrust's script asks geolocation.onetrust.com (an IP-based answer
-{"country","state","stateName"}), stores it in that cookie, and the browser caches the answer for days: the launcher's cache held
-the one from 2026-11-04 (this PC's own address) and the 17:02 start used it without asking again. Nothing of this comes from the browser itself.
+OneTrust's script asks geolocation.onetrust.com (an answer by the request's IP: {"country","state","stateName"}) and stores it in
+its cookie `OptanonConsent`, and the browser caches the answer for days. So the launcher and Chrome carried `geolocation=CA;SK`,
+this PC's real province, under a VPN exit in Ontario. Nothing of this comes from the browser itself.
 
     python3 sandbox_cookies.py REGION ZONE [--jar PATH]... [--cache DIR] [--state FILE] [--chrome DIR]
                                [--account ACCOUNT --signed FILE [--launcher DIR]]
 
-Before the browsers start (linux/sandbox.sh, after the VPN check and linux/sandbox_exit.py): REGION is the LIVE VPN exit's `CC;STATE`
-(OneTrust's own form: CA;ON), ZONE the sandbox's time zone. In each jar every cookie whose value names another region (`geolocation=...` not the exit's) or another IANA
-zone is deleted, and so is any OptanonConsent whose value can't be read; a launcher cache that holds a geolocation answer for another
-region is removed whole. A jar or cache that can't be cleaned ends the run with exit status 1 (the start is refused). FILE gets
-what the audit (linux/sandbox_audit.py `cookies`) needs, added to what sandbox_exit.py recorded there. Empty REGION: any geolocation is wrong.
+Before the browsers start (linux/sandbox.sh, after the VPN check and linux/sandbox_exit.py): REGION is the LIVE VPN exit's
+`CC;STATE` (OneTrust's own form: CA;ON; empty: any geolocation is wrong), ZONE the sandbox's time zone. In each jar every cookie
+whose value names another region or another IANA zone is deleted, and so is any OptanonConsent whose value can't be read; a
+launcher cache that holds a geolocation answer for another region is removed whole. A jar or cache that can't be cleaned ends the
+run with exit status 1 (the start is refused). The --state FILE gets what the audit (linux/sandbox_audit.py `cookies`) needs,
+added to what sandbox_exit.py recorded there.
 
-Until the display's account has signed in once (no entry for ACCOUNT in FILE, the checkout's logs/signed_in_exits.json that
-account_recover_mac.note_signed_in keeps), every start also removes the launcher's whole cache and iovation's cookies (its
-io_token_/fp_token_ ones and any of iesnare.com) from every jar (owner, 2026-12-05: "we should always remove old launcher cache in
-any wayland if we have still not successfully signed in yet"). Nexon's Create Your New Account refused mini-5 :10 and mini-4 :10
-with Error 2024/1902 (iovation's device check) try after try; mini-5's went through on the first try after a start that had
-emptied that cache. With --launcher (the prefix's AppData/Roaming/NexonLauncher), all the launcher's browser storage goes too:
-cookies, local and session storage, IndexedDB, HSTS, network state, the Sentry crash queue and every cache (LAUNCHER_WIPE; owner:
-"also clear all launcher tracking cookies or pretty much anything tracking the launcher does"). Its settings stay (install and
+Until the display's account has signed in once (no entry for ACCOUNT in the --signed FILE, the checkout's
+logs/signed_in_exits.json that account_recover_mac.note_signed_in keeps), every start also removes the launcher's whole cache and
+iovation's cookies from every jar (owner, 2026-12-05): Nexon's Create Your New Account refused with Error 2024/1902 (iovation's
+device check) try after try, and went through on the first try after a start that had emptied that cache (mini-5 :10). With
+--launcher (the prefix's AppData/Roaming/NexonLauncher), all the launcher's browser storage goes too (LAUNCHER_WIPE; the owner:
+"pretty much anything tracking the launcher does"), but not while a launcher of that prefix runs. Its settings stay (install and
 download paths, installed games, window place, the key its cookies are encrypted with), and so does anything not named there (a
-game's download). Not while a launcher of that prefix runs. A signed-in launcher keeps all of it: a sign-in that looks like a new
-device at every start is itself a reason for a device check to refuse.
+game's download). A signed-in launcher keeps all of it: a sign-in that looks like a new device at every start is itself a reason
+for a device check to refuse.
 """
 import gzip
 import hashlib
@@ -207,10 +205,10 @@ def signed_in_before(signed_file, account):
 
 
 def strip_profiles(chrome_dir):
-    """The profiles Chrome's `Local State` lists that have no folder here, taken off its list: their names. :5's folder
-    began as a copy of the desktop's Chrome and still listed two of the owner's own Google accounts, e-mail and name,
-    readable inside (code review, 2026-11-22). Chrome's leftover copies of the file (.com.google.Chrome.*) go too. Only
-    with no Chrome of this folder running (linux/sandbox.sh passes --chrome then)."""
+    """The profiles Chrome's `Local State` lists that have no folder here, taken off its list: their names. (:5's folder
+    began as a copy of the desktop's Chrome and still listed two of the owner's own Google accounts, 2026-11-22.) Chrome's
+    leftover copies of the file (.com.google.Chrome.*) go too. Only with no Chrome of this folder running (linux/sandbox.sh
+    passes --chrome then)."""
     path = os.path.join(chrome_dir, "Local State")
     if not os.path.exists(path):
         return []
@@ -237,12 +235,12 @@ def strip_profiles(chrome_dir):
 def main(argv):
     region, zone, *rest = argv
     jars = [rest[i + 1] for i in range(len(rest)) if rest[i] == "--jar"]
-    cache = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--cache"), None)
-    state = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--state"), None)
-    chrome = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--chrome"), None)
-    account = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--account"), None)
-    signed = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--signed"), None)
-    launcher = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--launcher"), None)
+
+    def opt(flag):
+        return next((rest[i + 1] for i in range(len(rest)) if rest[i] == flag), None)
+
+    cache, state, chrome = opt("--cache"), opt("--state"), opt("--chrome")
+    account, signed, launcher = opt("--account"), opt("--signed"), opt("--launcher")
     fresh = bool(signed) and not signed_in_before(signed, account)
     if chrome and os.path.isdir(chrome):
         for name in strip_profiles(chrome):

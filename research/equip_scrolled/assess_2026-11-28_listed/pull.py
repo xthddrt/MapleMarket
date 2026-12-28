@@ -1,5 +1,5 @@
 """Every listing and sale of the equipment items we bought (the central database's copy), and our own store's listings."""
-import json, sqlite3, sys
+import json, sqlite3
 S = "/tmp/claude-1000/-home-bob-MapleMarket/0bce0e9c-bbec-430d-b53f-15173a8f06ba/scratchpad/eq"
 buys = [r for r in map(json.loads, open("/home/bob/MapleMarket-4/logs/buys.jsonl")) if r.get("outcome") == "bought" and r.get("kind") == "equip piece"]
 ids = sorted({r["item_id"] for r in buys})

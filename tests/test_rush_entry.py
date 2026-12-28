@@ -1,12 +1,13 @@
-"""room_mover.enter_room_rush when the rush's fade isn't seen (2026-10-14 02:01, order 327: desk1 was in room 4 by the
-order's shop; the careful way looked for its dot on the Entrance minimap, pressed Up in the room and gave the order
-up). Now the map's name is read first: the room -> go on; the Entrance or unreadable -> the careful way; another room
--> give up without pressing Up. Offline: the game calls are stubbed.
+"""room_mover's rushed ways into a room and between floors. When enter_room_rush doesn't see the rush's fade, it first
+asks where_am_i: the room -> go on; the Entrance or unreadable -> the careful way; another room -> give up without
+pressing Up (order 327, 2026-10-14: in the room already, the careful way pressed Up there and gave the order up). Then
+the jump, enter_room, change_floor, take_portal, map names, pre-aim and settle_box. Offline: the game calls are stubbed.
 
     python tests/test_rush_entry.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm
@@ -22,7 +23,7 @@ def check(name, got, want):
     checks.append((name, got, want))
 
 
-def run(where, careful_ok=True, room=4):
+def run(where, careful_ok=True, room=4, sign=None, press=lambda k: None):
     calls = {"careful": 0}
     rm.set_minimap = lambda h, want: True
     floor = rm.entrance_floor(room)
@@ -34,9 +35,9 @@ def run(where, careful_ok=True, room=4):
         calls["careful"] += 1
         return careful_ok
     rm.go_through_portal = careful
-    sr.press_key = lambda k: None
+    sr.press_key = press
     lines = []
-    ok = rm.enter_room_rush(None, room, sign=None, log=lines.append)
+    ok = rm.enter_room_rush(None, room, sign=sign, log=lines.append)
     return ok, calls["careful"], lines
 
 
@@ -54,21 +55,15 @@ ok, careful, lines = run(7)
 check("another room: not entered", ok, False)
 check("another room: no Up pressed there", careful, 0)
 
-# The buy order's jump (owner, 2026-12-07: the buyer jumped in every upstairs room "without consideration if they even
-# need to"): only for a sign point on the top row, or none known; JUMPED says which view order_click places by.
+# The buy order's jump (owner, 2026-12-07): only for a sign point on the top row, or none known; JUMPED says which view
+# order_click places by.
 import numpy as np  # noqa: E402
+sr.grab = lambda h: np.zeros((720, 1280, 3), np.uint8)
 
 
 def run_jump(room, sign):
     keys = []
-    rm.set_minimap = lambda h, want: True
-    floor = rm.entrance_floor(room)
-    rm.find_dot = lambda h, tries=4: (60.0, floor)
-    rm.rush_through_portal = lambda h, target, arrived, log=print, **k: False
-    rm.where_am_i = lambda h, fresh=False, log=print: room   # (in the room already: the rush's fade unseen)
-    sr.press_key = keys.append
-    sr.grab = lambda h: np.zeros((720, 1280, 3), np.uint8)
-    ok = rm.enter_room_rush(None, room, sign=sign, log=lambda m: None)
+    ok, _, _ = run(room, room=room, sign=sign, press=keys.append)   # (in the room already: the rush's fade unseen)
     return ok, keys.count("shift"), rm.JUMPED.get(room)
 
 
@@ -77,11 +72,10 @@ check("upstairs room, the order's shop lower: no jump", run_jump(8, (500, 205)),
 check("upstairs room, no sign point: jump as before", run_jump(18, None), (True, 1, True))
 check("a ground-layout room: no jump", run_jump(4, (500, 12)), (True, 0, False))
 
-# Every room entry rushed (owner, 2026-10-16: "i hate this shuffle in front of portal"): enter_room's portal, the
-# Entrance's floor portal (change_floor) and a room's own floor portals (take_portal), the careful way only on a miss.
+# Every room entry rushed (owner, 2026-10-16): enter_room's portal, the Entrance's floor portal (change_floor) and a
+# room's own floor portals (take_portal), the careful way only on a miss.
 import importlib  # noqa: E402
 import time  # noqa: E402
-rm = importlib.reload(rm)
 sr.press_key = lambda k: None
 time_sleep = time.sleep
 time.sleep = lambda s: None
@@ -105,24 +99,23 @@ def run_enter(rush_ok, where=None, room=2, keep=True, map_reads=None):
         calls["careful"] += 1
         return True
     rm.go_through_portal = careful
-    lines = []
-    return rm.enter_room(None, room, log=lines.append, keep_minimap=keep), calls, lines
+    return rm.enter_room(None, room, log=lambda m: None, keep_minimap=keep), calls
 
 
-ok, calls, _ = run_enter(True)
+ok, calls = run_enter(True)
 check("enter_room: rushed in", (ok, len(calls["rush"]), calls["careful"]), (True, 1, 0))
-ok, calls, _ = run_enter(False, where="entrance")
+ok, calls = run_enter(False, where="entrance")
 check("enter_room: rush missed in the Entrance -> the careful way", (ok, calls["careful"]), (True, 1))
-ok, calls, _ = run_enter(False, where=2)
+ok, calls = run_enter(False, where=2)
 check("enter_room: rush's fade missed but in the room -> on, no Up", (ok, calls["careful"]), (True, 0))
-ok, calls, _ = run_enter(False, where=5)
+ok, calls = run_enter(False, where=5)
 check("enter_room: another room -> not entered, no Up", (ok, calls["careful"]), (False, 0))
 import packet_shop  # noqa: E402
 packet_shop.FEED = type("F", (), {"fresh": lambda s: False})()
 packet_shop.room_list_state = lambda *a, **k: None   # (no server list: the map's name decides)
-ok, calls, _ = run_enter(False, where=2, keep=False)
+ok, calls = run_enter(False, where=2, keep=False)
 check("enter_room: the name confirms the room -> its arrival spot saved", (ok, calls["saved"]), (True, [2]))
-ok, calls, _ = run_enter(False, where=2, keep=False, map_reads="entrance")
+ok, calls = run_enter(False, where=2, keep=False, map_reads="entrance")
 check("enter_room: the name reads the Entrance -> no spot saved (2026-11-23 room 9)", (ok, calls["saved"]), (False, []))
 
 importlib.reload(rm)
@@ -170,9 +163,9 @@ at["floor"] = rm.FLOORS[2]
 rm._drop_floor = lambda h, to: False
 check("change_floor: a drop that missed -> that floor's down portal",
       (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["keys"][-1], at["floor"]), (True, "down2", rm.UPPER_Y))
-# Just after a channel change the dot read floor 1 at 68.5, then the ground: the rush to up1 stopped "off the portal's
-# floor" and the careful way pressed Up at floor 1's portal spot on the ground 3 times, then restarted the game (2026-11-27,
-# 6 of 9 restarts). Now: planned again from the floor we're really on (up0, up1, up2), the careful way never tried there.
+# Just after a channel change the dot can read floor 1, then the ground (the spawn's fall): planned again from the floor
+# we're really on. The careful way pressed Up at floor 1's portal spot on the ground, then restarted the game (2026-11-27,
+# 6 of 9 restarts).
 at["floor"], got["keys"], careful_before = rm.FLOORS[1], [], got["careful"]
 rm._drop_floor = lambda h, to: False
 
@@ -211,8 +204,8 @@ check("map names: '1' read as 'l' in a room number",
 check("map names: still not a room without the brackets, or past 20",
       [rm.parse_map_name(t) for t in ("Free Market <2006> sale", "FreeMarket2096", "Free Market <25>")], [None, None, None])
 
-# The hand to the order's sign while the order's channel loads (owner, 2026-12-04: "prehover the mouse to where the shop
-# should be"): once, and never onto the pinned minimap (the cursor there would hide our dot from the walk's find_dot)
+# The hand to the order's sign while the order's channel loads (owner, 2026-12-04): once, and never onto the pinned
+# minimap (the cursor there would hide our dot from the walk's find_dot)
 aimed = []
 saved_aim = (rm._pre_aim, rm.sr.client_rect, rm.PINNED)
 rm._pre_aim = lambda hwnd, sign: (aimed.append(sign), rm.PRE_AIM.__setitem__(0, (0, 0) + tuple(sign)))
@@ -240,9 +233,4 @@ check("... a sign past the left edge: the box along that edge (its light columns
 check("... a sign in view: centred on it, as before (columns x-70 to x+70, rows y-50 to y+30)",
       bool((rm.settle_box(frame, (248, 487)) == 0).all()), True)
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

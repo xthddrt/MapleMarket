@@ -1,7 +1,6 @@
 """Slot earnings per hour at our price, capital turnover, store capacity vs deal flow vs market depth.
 Inputs: d_realized.pkl (buy-list deals <= 0.80 x fair, 10-10 on, expected and realized margins), b_store_survival.csv
 (hours to sell at our price by regime), the stack law R(s) = R(1) x s^gamma (gamma measured: live params 0.758)."""
-import numpy as np
 import pandas as pd
 
 from common import OUTD

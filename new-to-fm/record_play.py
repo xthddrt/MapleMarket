@@ -1,6 +1,5 @@
-"""Record the owner playing by hand on a game display, one segment at a time (owner, 2026-11-27: "record me along
-side all the packet data of taking an account from level 1 to level 15 ... we'll do it in segments"; the plan:
-new-to-fm/docs/LEVEL15_RECORDING.md). Presses and clicks nothing.
+"""Record the owner playing by hand on a game display, one segment at a time, beside the packets (owner, 2026-11-27; the
+plan: new-to-fm/docs/LEVEL15_RECORDING.md). Presses and clicks nothing.
 
   - screen.mkv: the whole display as video (GStreamer ximagesrc -> VP8, 15 fps), the wall clock burnt in at the bottom
     right, outside the game window, so a frame lines up with the other files;

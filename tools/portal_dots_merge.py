@@ -1,9 +1,9 @@
-"""Merge a checkout's learned portal-dot counts (templates/portal_dots_linux.json, written by its runner) onto main's, so
-the checkout can pull main without losing them (owner, 2026-11-28: "push and merge everything"; a clashing local edit
-of this file keeps linux/pull_main.sh from pulling, and the runner on old code). Each [seen, missed] pair: main's +
-(the checkout's - the file at its own HEAD), so neither side's counts are lost.
+"""Merge a checkout's learned portal-dot counts (templates/portal_dots_linux.json, written by its runner only with
+MM_LEARN_PORTALS=1 since 2026-11-30) onto main's, so the checkout can pull main without losing them: linux/pull_main.sh
+runs it when its pull fails and this file is the only local edit. Each [seen, missed] pair: main's + (the checkout's - the
+file at its own HEAD), so neither side's counts are lost.
 
-In the checkout, with its runner's learned edit uncommitted (the runner may keep running):
+To push the learned counts to main, in the checkout with them uncommitted (the runner may keep running):
 
     git fetch origin && python3 tools/portal_dots_merge.py          (the file now = origin/main's + this checkout's counts)
     cp templates/portal_dots_linux.json /tmp/dots.json && git checkout -- templates/portal_dots_linux.json

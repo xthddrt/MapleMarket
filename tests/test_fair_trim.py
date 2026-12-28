@@ -1,10 +1,10 @@
-"""The Fair tab's item cut to its range (fair_item.trim / since_for; owner, 2026-12-02: "by default 7 days so less
-history is loaded each time"): rows from the cut kept, the fair line from its last point before it, offers by their
-last sight, the equipment columns aligned with their rows; nothing older. Made-up item. Prints each check and ends
-with "FAILURES: n"."""
+"""The Fair tab's item cut to its range (7 days by default, so less is loaded; owner, 2026-12-02;
+fair_item.trim / since_for): rows from the cut kept, the fair line from its last point before it, offers by their last
+sight, the equipment columns aligned with their rows. Made-up item. Prints each check and ends with "FAILURES: n"."""
 import copy
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import fair_item  # noqa: E402
@@ -54,10 +54,4 @@ with tempfile.TemporaryDirectory() as out:
                     [p[0] for p in fair_item.trim(a, 250)["fair"]]),
                    ([100, 200, 200, 300], [10, 12, 15, 16], [100, 200, 200, 300], [200, 300])))
 
-fails = 0
-for what, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + what + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

@@ -1,12 +1,13 @@
-"""The game's lost-connection box at the login (2026-11-15 13:21: "Unable to connect to the game server." over the login
-screen, after the channel connection was cut): login._login_try clicks its OK and signs in again; the box back more than
-LOST_BOX_OK_TRIES times: the client restarted through the launcher (login.restart_client). The words are what OCR read
-from that screenshot (captures/2026-11-15/failed/132214_open_shop22_fm6.png). Offline: no game, no clicks.
+"""The game's lost-connection box at the login ("Unable to connect to the game server.", 2026-11-15, after the channel
+connection was cut): login._login_try clicks its OK and signs in again; the box up more than LOST_BOX_OK_TRIES times:
+the client restarted through the launcher (login.restart_client). The words are what OCR read from that screenshot
+(captures/2026-11-15/failed/132214_open_shop22_fm6.png). Offline: no game, no clicks.
 
     python tests/test_lost_connection.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np  # noqa: E402
@@ -49,10 +50,9 @@ def run(screens, restart_returns="new-window"):
         import quick_slots
         chat_box.keep_minimized = lambda hwnd, log, **k: None
         quick_slots.keep_hidden = lambda hwnd, log, **k: None
-        try:
-            result = login._login_try("hwnd", log=lambda *a: None)
-        except login.GameRestarted:
-            result = "restarted"
+        result = login._login_try("hwnd", log=lambda *a: None)
+    except login.GameRestarted:
+        result = "restarted"
     finally:
         login.words, login.in_game, sr.grab, sr.click, login.restart_client, login.time.sleep = saved
     return result, clicks, restarts
@@ -78,9 +78,4 @@ check("the restart failing: False", result, False)
 result, clicks, restarts = run(["game-with-ch18"])
 check("a CH.18 shop title in the game is not the channel screen", (result, clicks, restarts), (True, [], []))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

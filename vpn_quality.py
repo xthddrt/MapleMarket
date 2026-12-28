@@ -1,21 +1,17 @@
 """Each VPN exit's record, by its IP: when a display started under it and when it dropped (moved by itself, or reached
-nothing) and how long it had lived; an exit that dropped young is unreliable and linux/vpn_netns.sh's connect passes it
-over (owner, 2026-12-04: "can we log quality of vpn by ip address and record the ones that are unreliable so we skip
-them. add that as a feature in our database").
-
-Mini-5 :8 that day: Quebec 184.144.x.x lived 2 h 20 min and Montreal 144.172.x.x 3 h 51 min, then from 15:35 four
-exits in a row dropped within 5-12 min (70.26, 96.20, 174.115, ...), each a game restart and a new sign-in.
+nothing) and how long it had lived (owner, 2026-12-04). An exit that dropped young is unreliable: linux/vpn_netns.sh's connect
+can pass it over, switched off there since 2026-12-07 (BAD_SKIP, owner).
 
 Kept twice:
 - on this PC, LOCAL (one JSON line an event, every display's), and from it BAD_FILE: the unreliable IPs, one a line, the
-  file linux/vpn_netns.sh (root, through sudo) reads in its connect;
+  file linux/vpn_netns.sh (root, through sudo) reads in its connect with BAD_SKIP=1;
 - in the server's database (POST /api/vpn/exits, table vpn_exit_log), so every PC learns of an exit any PC found bad
   (GET /api/vpn/exits: each IP's sessions, drops, and the bad list; merged into BAD_FILE by refresh()).
 
 Unreliable (bad_from): within BAD_DAYS, a drop at most SHORT_MIN after it started. An exit's later good life doesn't
-clear it: Mysterium has thousands of exits, and a node that moved once moved again (login.py, 2026-11-29: 4 times a day).
+clear it: Mysterium has thousands of exits, and a node that moved once moved again.
 
-    python vpn_quality.py            this PC's record: each exit, its sessions and drops, and which are skipped
+    python vpn_quality.py            this PC's record: each exit, its sessions and drops, and which are unreliable
     python vpn_quality.py refresh    the server's bad list merged into BAD_FILE
 """
 import json
@@ -24,8 +20,9 @@ import sys
 import threading
 import time
 
-SHORT_MIN = 30       # a drop this soon after the exit's start: unreliable
-BAD_DAYS = 7         # ... skipped for this long after that drop
+SHORT_MIN = 30       # a drop this soon after the exit's start: unreliable (Mini-5 :8, 2026-12-04: four in a row dropped
+                     # within 5-12 min, each a game restart and a new sign-in; two before them lived over 2 h)
+BAD_DAYS = 7         # ... for this long after that drop
 STATE_DIR = os.path.expanduser("~/.local/state/maplemarket")
 LOCAL = os.path.join(STATE_DIR, "vpn_exits.jsonl")
 BAD_FILE = os.path.join(STATE_DIR, "vpn_bad_exits.txt")   # (linux/vpn_netns.sh: the same path, under SUDO_USER's home)
@@ -49,15 +46,14 @@ def _events():
         return []
 
 
-def bad_from(events, now=None, short_min=SHORT_MIN, bad_days=BAD_DAYS):
-    """{ip: why} of the unreliable exits among events [{event, ip, at, lived_s, why}]: a drop within short_min of the
-    start, in the last bad_days."""
-    now = time.time() if now is None else now
-    bad = {}
+def bad_from(events):
+    """{ip: why} of the unreliable exits among events [{event, ip, at, lived_s, why}]: a drop within SHORT_MIN of the
+    start, in the last BAD_DAYS."""
+    now, bad = time.time(), {}
     for e in events:
         if e.get("event") != "drop" or not e.get("ip") or e.get("lived_s") is None:
             continue
-        if e["lived_s"] <= short_min * 60 and now - float(e.get("at") or 0) <= bad_days * 86400:
+        if e["lived_s"] <= SHORT_MIN * 60 and now - float(e.get("at") or 0) <= BAD_DAYS * 86400:
             bad[e["ip"]] = f"{e.get('why') or 'dropped'} after {e['lived_s'] / 60:.0f} min"
     return bad
 
@@ -84,31 +80,23 @@ def summary(events):
     return out
 
 
-def _server_list(key):
+def _server_bad():
     try:
         with open(SERVER_BAD, encoding="utf-8") as f:
-            return list(json.load(f).get(key) or [])
+            return list(json.load(f).get("bad") or [])
     except (OSError, ValueError, AttributeError):
         return []
 
 
-def _server_bad():
-    return _server_list("bad")
-
-
-def _write_lines(path, ips):
-    os.makedirs(STATE_DIR, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write("".join(ip + "\n" for ip in ips))
-    os.replace(tmp, path)
-    return ips
-
-
 def write_bad_file(events=None):
     """BAD_FILE from this PC's record and the server's last list. The IPs written."""
-    events = _events() if events is None else events
-    return _write_lines(BAD_FILE, sorted(set(bad_from(events)) | set(_server_bad())))
+    ips = sorted(set(bad_from(_events() if events is None else events)) | set(_server_bad()))
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = BAD_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("".join(ip + "\n" for ip in ips))
+    os.replace(tmp, BAD_FILE)
+    return ips
 
 
 def _post(ev):
@@ -122,13 +110,12 @@ def _post(ev):
         pass
 
 
-def note(event, ip, display=None, lived_s=None, why=None, cc=None, city=None, at=None, started=None, send=True,
-         wait=False):
+def note(event, ip, display=None, lived_s=None, why=None, cc=None, city=None, started=None):
     """One event of the exit ip ("up": a display started under it; "drop": it moved by itself or reached nothing,
-    lived_s after its start): this PC's record, BAD_FILE again, and the server (in the background; wait: for a test)."""
+    lived_s after its start): this PC's record, BAD_FILE again, and the server (in the background)."""
     if not ip:
         return None
-    ev = {"event": event, "ip": ip, "at": time.time() if at is None else at, "display": display,
+    ev = {"event": event, "ip": ip, "at": time.time(), "display": display,
           "lived_s": None if lived_s is None else round(float(lived_s)), "why": why, "cc": cc, "city": city,
           "machine": _machine(), "started": started}
     with _lock:
@@ -139,15 +126,12 @@ def note(event, ip, display=None, lived_s=None, why=None, cc=None, city=None, at
             write_bad_file()
         except OSError:
             pass
-    if send:
-        t = threading.Thread(target=_post, args=(ev,), daemon=True)
-        t.start()
-        if wait:
-            t.join()
+    threading.Thread(target=_post, args=(ev,), daemon=True).start()
     return ev
 
 
-def _record(n):
+def record(n):
+    """What linux/sandbox_exit.py recorded of the exit display :n's sandbox started under, or None (no VPN, or no IP)."""
     try:
         with open(os.path.expanduser(f"~/.config/maple-sandbox-{n}/exit-region.json"), encoding="utf-8") as f:
             rec = json.load(f)
@@ -158,7 +142,7 @@ def _record(n):
 
 def note_up(n):
     """The exit display :n's sandbox started under (linux/sandbox_exit.py's record), noted once a start."""
-    rec = _record(n)
+    rec = record(n)
     if not rec:
         return None
     if any(e.get("event") == "up" and e.get("ip") == rec["ip"] and e.get("started") == rec.get("at")
@@ -169,10 +153,9 @@ def note_up(n):
 
 def note_drop(n, why, ip=None):
     """Display :n's exit dropped (why: "moved" or "reached nothing"): its life from the sandbox's start under it."""
-    rec = _record(n)
+    rec = record(n)
     if not rec or (ip and ip != rec["ip"]):
-        # (only the exit the display's sandbox started under: a test's made-up move, 70.31.x.x on :5 from
-        #  tests/test_exit_drift_restart.py, was written into this PC's record, 2026-12-04 16:38)
+        # (only the exit the display's sandbox started under: a test's made-up move got into this PC's record, 2026-12-04)
         return None
     ip, started = rec["ip"], rec.get("at")
     lived = time.time() - float(started) if started else None

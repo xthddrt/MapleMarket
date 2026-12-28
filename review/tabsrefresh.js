@@ -1,7 +1,7 @@
-// The Deviation and Equipment tabs are made only when asked for (owner, 2026-12-06: "deviations and equipments page we
-// only refresh if i click it and request it"): the button asks (POST /api/tabs/refresh; review_server.ask_tabs), the
-// line beside it shows the job's state (research/lean/refresh.py --tabs, both tabs in one run), and the page loads
-// again when it is done. tabsAge: how old the page's data is, for its "Updated" line.
+// The Deviation and Equipment tabs are made only when asked for (owner, 2026-12-06): the button asks (POST
+// /api/tabs/refresh; review_server.ask_tabs), the line beside it shows the job's state (research/lean/refresh.py --tabs,
+// both tabs in one run), and the page loads again when it is done.
+// tabsAge: how old the page's data is, for its "Updated" line.
 const tabsAge = t => {
   const m = Math.round((Date.now() - new Date(t)) / 60000);
   return isNaN(m) ? "" : ` (${m < 90 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " days"} ago; made only on request)`;

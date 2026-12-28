@@ -1,16 +1,12 @@
-"""NX items that become untradable once bought (owner, 2026-10-13: "it just tried to buy safety charm ... that nx item is
-untradable after transaction. so we can't actually buy any items that is like that or we won't be able to sell it ...
-make sure we have a very accurate way of figuring out what is that. not guess work"; "if you hover the tool tip over that
-nx item it will say that it is untradable after transaction ... hover atleast once to get the data then we don't have to
-hover anymore in the future").
+"""NX items that become untradable once bought: never bought, we couldn't sell them on (owner, 2026-10-13:
+known from the game, never guessed).
 
 The game's item data doesn't say it (only 4 of its 4,958 cash items carry tradeBlock; the Safety Charm isn't one): the
-game shows it in the item's tooltip, an orange line centred just under the name, "Untradable after transaction" (seen
-live 2026-10-13 on Safety Charm and Founder's Mystery Fashion Crate; NX items that stay tradable, e.g. Hearts Tights,
-have no such line: the icon comes straight after the name). So each NX item's tooltip is read once
-(shop_reader hovers an NX item whose status isn't known yet), the answer kept per item id in logs/nx_trade.json, and
-buyer.py never buys an NX item marked untradable (and reads one not read yet at the deal). The labels are shared
-between the PCs through the server (below).
+game shows it in the item's tooltip, an orange line centred just under the name, "Untradable after transaction". NX items
+that stay tradable have no such line: the icon comes straight after the name. So an NX item's tooltip is read once
+(by shop_reader, in a shop read off the screen) and the answer kept per item id in logs/nx_trade.json,
+shared between the PCs through the server. The shop packet's record of the item says it too, without a hover (below).
+buyer.py never buys an NX item either calls untradable, and hovers one neither knows at the deal (nx_ready).
 """
 import json
 import os
@@ -37,10 +33,9 @@ def _load():
     return _data["d"]
 
 
-# Shared between the PCs through the server (owner, 2026-10-13: "share the nx tradable labels between all pcs through
-# the server"): every label learned here is sent (POST /api/nx_trade, in the background; one not sent yet is tried again
-# with the next), and the server's labels (GET /api/nx_trade: untradable if any PC's reading said so) are used for an
-# item this PC hasn't read itself, refreshed every SERVER_EVERY_S.
+# Shared between the PCs through the server (owner, 2026-10-13): every label learned here is sent (POST /api/nx_trade, in
+# the background; one not sent yet is tried again with the next), and the server's labels (GET /api/nx_trade: untradable
+# if any PC's reading said so) count beside this PC's own (status), refreshed every SERVER_EVERY_S.
 SERVER_EVERY_S = 120
 SHARE = True          # (tests turn it off: nothing sent to or read from the server)
 _server = {"labels": None, "at": 0.0, "busy": False}
@@ -71,7 +66,6 @@ def _server_labels():
         _send_unsent()
     elif time.time() - _server["at"] > SERVER_EVERY_S and not _server["busy"]:
         _server["busy"] = True
-        import threading
         threading.Thread(target=_fetch, daemon=True).start()
     return _server["labels"] or {}
 
@@ -98,27 +92,21 @@ def _send_unsent():
                 _save(d)
         except Exception:   # noqa: BLE001  (tried again with the next label learned, or the next start)
             pass
-    import threading
     threading.Thread(target=send, daemon=True).start()
 
 
-# The shop packet's record of the item (owner, 2026-11-26: "can you not also use the packet data to log if an item is nx
-# tradable?"): the game server sends every NX item in one of three records, and over the 383 NX items whose tooltips the
-# PCs had read by then, the record told the answer every time: all 331 NX equipment (record 1) and all 6 pets (3) had no
-# "Untradable" line, all 25 untradable ones were bundles (2: coupons, slot films, boxes), and no bundle read tradable
-# (4 recordings of 2026-11-24..26, 77,000 rows; client-server docs/reference/fields/s-shops.md). The tooltip stays the
-# answer once read; the record decides only an item whose tooltip couldn't be read. Kept per item in RECORD_FILE (this
-# PC's: every PC sees the record itself), not sent to the server's tooltip labels.
+# The shop packet's record of the item (owner, 2026-11-26): the game server sends every NX item in one of three records,
+# and over the 383 NX items whose tooltips had been read by then the record told the answer every time: NX equipment (1)
+# and pets (3) had no "Untradable" line, and no bundle (2: coupons, slot films, boxes) read tradable (client-server
+# docs/reference/fields/s-shops.md). The record decides, unless a tooltip read showed "Untradable" (untradable()). Kept
+# per item in RECORD_FILE, this PC's only: every PC sees the record itself.
 RECORD_FILE = os.path.join(ROOT, "logs", "nx_record.json")
 RECORD_UNTRADABLE = {1: False, 2: True, 3: False}   # record kind -> untradable
-# An equipment record's own flags (packet_shop: the record's second flag word, bit 2's u16) say more (owner, 2026-12-13:
-# "we are suppose to never trade any untradable after a trade item ... how did we even trade it in the first place ...
-# find in the packets of shop list if you can see if its untradable and block it from a packet level"): in every
-# recorded shop list (11-29..12-13, 91,527 NX equipment records) the NX equipment we trade carries 0x210 (376 items,
-# 171 of them resold by our stores) and 16 items carry 0x10 alone: the 8 pet equipment pieces (1802000-1802007) and 8
-# NX clothes (Red Rain Boots, Red Loose Sox, ...), never both; both of those we ever bought (Red Ribbon 12-13 01:12, Sky
-# Blue Laced Cap 12-12 07:32, tooltips read tradable) the game refused to list after ("This item is unavailable to trade
-# with others."). 0x200: can be traded on; NX equipment without it is untradable once bought.
+# An equipment record's own flags (packet_shop: the record's second flag word, bit 2's u16) say more (owner, 2026-12-13):
+# over 91,527 recorded NX equipment records the pieces we trade carry 0x210 (376 items, 171 of them resold by our
+# stores) and 16 items 0x10 alone: the 8 pet equipment pieces (1802000-1802007) and 8 NX clothes (Red Rain Boots, Red
+# Loose Sox, ...). The two of those we ever bought, whose tooltips read tradable, the game refused to list ("This item is
+# unavailable to trade with others."). 0x200: can be traded on; NX equipment without it is untradable once bought.
 FLAG_TRADE_AGAIN = 0x200
 
 
@@ -217,11 +205,11 @@ def tag_line(box):
     m = _orange(box)
     y0, y1 = TAG_ROWS
     rows = m[:y1].sum(axis=1)
-    ys = [y for y in range(y0, min(y1, len(rows))) if rows[y] >= 3]
+    ys = [y for y in range(y0, len(rows)) if rows[y] >= 3]
     if not ys:
         return None
     a = b = ys[0]
-    while b + 1 < min(y1, len(rows)) and rows[b + 1] >= 1:
+    while b + 1 < len(rows) and rows[b + 1] >= 1:
         b += 1
     band = np.where(m[max(0, a - 2):b + 3], 0, 255).astype(np.uint8)
     return sr.ocr_text(cv2.cvtColor(band, cv2.COLOR_GRAY2BGR)) or ""

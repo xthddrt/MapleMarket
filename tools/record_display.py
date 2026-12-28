@@ -1,7 +1,6 @@
-"""Records what happens on the game's own display (linux/own_display.sh) while the owner clicks through it by hand
-(2026-11-12: "record me clicking stuff in xwayland on :5"): every pointer button and key with where the pointer was
-(XRecord), the X focus and the window stack whenever they change, and a screenshot each second. Writes
-logs/recording/events.log and shot-*.png. Run with DISPLAY=:5; stop with Ctrl-C."""
+"""Records what happens on the game's own display (linux/own_display.sh) while the owner clicks through it by hand:
+every pointer button and key with where the pointer was (XRecord), the X focus and the window stack whenever they
+change, and a screenshot each second. Writes logs/recording/events.log and shot-*.png. Run with DISPLAY=:5; stop with Ctrl-C."""
 import threading
 import time
 from pathlib import Path

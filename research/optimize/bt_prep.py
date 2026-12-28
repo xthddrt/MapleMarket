@@ -28,8 +28,7 @@ def main():
     groups = FS.traded_groups()
     m = FS.FairModel(groups, None).prepare(ev)
     names = ev.keys.set_index('key').item_name.to_dict()
-    rows, hours = [], None
-    sts = {}
+    rows, sts = [], {}
     for key, g in groups.items():
         st = m._state(key)
         if st is None:
@@ -45,10 +44,7 @@ def main():
     s = s[~s.ff.astype(bool) & np.isfinite(s.fair) & (s.units > 0)].drop(columns='ff')
     t0, t1 = np.floor(s.t.min() * 24) / 24, np.ceil(s.t.max() * 24) / 24
     hours = np.arange(t0, t1 + 1e-9, 1 / 24)
-    grid = {}
-    for key, st in sts.items():
-        f = 10 ** m._smoothed(st, hours)
-        grid[key] = f.astype(float)
+    grid = {key: (10 ** m._smoothed(st, hours)).astype(float) for key, st in sts.items()}
     s['h'] = np.floor((s.t - t0) * 24).astype(int)
     with open(OUT, 'wb') as fh:
         pickle.dump({'sales': s.reset_index(drop=True), 'hours': hours, 'fair_grid': grid,

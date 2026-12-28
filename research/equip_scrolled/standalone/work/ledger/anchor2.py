@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """Finished copies: the item's own ladder as a LINE (level and growth) through its other finished copies, against the
 level alone; and where the copies without identical ones still miss."""
 from anchor_v3 import *
@@ -43,8 +42,6 @@ for c in (False, True):
 # the copies without identical ones: where the error sits (causal, n0 3)
 A3, cnt = anchored(3.0, True)
 gapm = gp["NC"] & ~idm
-res = np.abs(y - A3)
-err = np.where(gapm, P * res, 0)
 print("\ncopies without identical ones, earlier sales only: by how many earlier other copies of the same kind the item had")
 for lo, hi in ((0, 0), (1, 2), (3, 9), (10, 49), (50, 9999)):
     m = gapm & (cnt >= lo) & (cnt <= hi)

@@ -1,5 +1,5 @@
 """tools/identity_digest.py compare: a value on displays of two PCs is a repeat; one display's own values, and the same
-value twice on one display, are not (owner, 2026-12-20: "check that all Wayland's sandbox is unique and not repeated").
+value twice on one display, are not (owner, 2026-12-20).
 
     python tests/test_identity_digest.py      ends with FAILURES: n
 """
@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import identity_digest as idg  # noqa: E402
@@ -35,10 +36,4 @@ d = idg.digest()
 checks.append(("this PC's digest: its name and a list of displays (read only)",
                (isinstance(d["pc"], str), isinstance(d["displays"], list)), (True, True)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

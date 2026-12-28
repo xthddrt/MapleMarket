@@ -1,13 +1,13 @@
-"""Orders our own trip didn't get to go back to every account, this one too, never closed unseen (owner, 2026-12-06:
-"orders are never just dropped randomly. they should always have someone that went for them before dropped ... after
-the restart the buyer should be going for it"; order 1650 was claimed 3 s before a restart and closed "not seen" at
-the next start). The runner side: orders.resend_unreported at a start (also a result that never reached the server,
-order 257), room_mover._serve_orders when its trip ends in an error or couldn't get there. Fakes, no game, no server. Ends with "FAILURES: n"."""
+"""Orders our own trip didn't get to go back to every account, this one too, never closed unseen (owner, 2026-12-06;
+order 1650 was claimed 3 s before a restart and closed "not seen" at the next start). The runner side:
+orders.resend_unreported at a start (also a result that never reached the server, order 257), room_mover.serve_orders
+when its trip ends in an error or couldn't get there. Fakes, no game, no server. Ends with "FAILURES: n"."""
 import json
 import os
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import buyer  # noqa: E402
@@ -40,7 +40,7 @@ with open(buyer.BUY_LOG, "w") as f:
 orders.resend_unreported(log=lambda *a: None)
 checks.append(("... bought before the stop: reported bought, no retry",
                [(r.startswith("bought 1"), retry) for _, r, retry, _ in sent[-1]], [(True, False)]))
-# ---- a retry is also sent as a release (a server from before retry still opens it, for the other account)
+# ---- a retry is also sent as a release (the server takes it for one after central_server.MAX_RETRIES)
 body = {}
 import sync_client  # noqa: E402
 orders_mod = __import__("importlib").reload(orders)   # (the real report, its post faked)
@@ -51,8 +51,8 @@ orders_mod.report([ORDER], {1650: "open again: x"}, retry=True)
 checks.append(("orders.report(retry=True) posts retry and release", (body["results"][0].get("retry"), body["results"][0].get("release")),
                (True, True)))
 
-# ---- an order whose result never reached the server (audit 2026-11-29: order 257, bought 2026-11-28 04:24:54, its runner
-# gone 30 s later, left "claimed" for good; was tests/test_order_resend.py): its result sent again at the start
+# ---- an order whose result never reached the server (order 257, bought 2026-11-28, its runner gone 30 s later, left
+# "claimed" for good): its result sent again at the start
 posted = []
 sync_client.post = lambda cfg, path, b, **kw: posted.append((path, b)) or {}
 orders_mod.ORDER_LOG, buyer.BUY_LOG = os.path.join(TMP, "orders3.jsonl"), os.path.join(TMP, "buys3.jsonl")
@@ -78,7 +78,7 @@ posted.clear()
 checks.append(("the next start: nothing left to send", orders_mod.resend_unreported(log=lambda m: None), []))
 orders_mod.ORDER_LOG = os.path.join(TMP, "orders2.jsonl")
 
-# ---- room_mover._serve_orders: the trip ends in an error, or can't get there
+# ---- room_mover.serve_orders: the trip ends in an error, or can't get there
 import room_mover  # noqa: E402
 import shop_reader as sr  # noqa: E402
 import traders  # noqa: E402
@@ -112,7 +112,7 @@ def serve(trip):
     room_mover.order_trip = trip
     sent2.clear()
     try:
-        room_mover._serve_orders(1, log=lambda *a: None)
+        room_mover.serve_orders(1, log=lambda *a: None)
         return None
     except Exception as e:   # noqa: BLE001
         return type(e).__name__
@@ -134,10 +134,4 @@ raised = serve(lambda hwnd, batch, log, db: {1650: "not seen: the shop or the of
 checks.append(("the trip looked and the shop wasn't there: reported done as before, no retry",
                [(r.startswith("not seen"), retry) for _, r, retry in sent2[-1]], [(True, False)]))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

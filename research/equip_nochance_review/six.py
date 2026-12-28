@@ -1,5 +1,5 @@
 # The owner's six: discount vs fair, fair, sales N, quote N, volatility of sales, volatility of quotes; each as known before the point.
-import json, math, sys, bisect, numpy as np
+import json, math, sys, numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket/.claude/worktrees/four-fair")
 import fair_formula as F
 D = "/tmp/claude-1000/s/661459137565/scratchpad/nochance/"
@@ -15,7 +15,7 @@ def mad(v):   # a robust spread: 1.48 x the median distance from the median
 for r in ALL:
     t = r["t"]; s = [(x[0], x[1] * math.log(10)) for x in grp[r["key"]] if x[0] < t]; q = [x for x in quotes.get(r["key"], []) if x[0] < t]
     lf = math.log(r["fair"])
-    sl = [x[1] for x in s][-20:]                       # the sales the median reads (20 at least)
+    sl = [x[1] for x in s][-20:]                       # the last 20 sales (the fewest the fair's median looks back over)
     r["sN"] = sum(0.5 ** ((t - x[0]) / HALF) for x in s)             # sales N faded to now
     r["s_sd"] = float(np.std(sl)); r["s_mad"] = mad(sl)
     r["s_rms"] = float(np.sqrt(np.mean([(x - lf) ** 2 for x in sl])))   # spread of the sales around the fair
@@ -26,7 +26,7 @@ for r in ALL:
     r["q_sd"] = float(np.std(qw)) if len(qw) >= 2 else None; r["q_mad"] = mad(qw) if len(qw) >= 3 else None
     r["q_cut"] = len(quotes.get(r["key"], [])) >= 300 and (not q or len(q) < 5)   # the kept 300 offers start after this point
 json.dump(ALL, open(D + "feat5.json", "w"))
-R = [r for r in ALL if not r["live"]]; y = np.array([r["want"] for r in R], float); w = np.array([r["price"] for r in R], float); one = np.ones(len(R))
+R = [r for r in ALL if not r["live"]]
 print("reviewed", len(R), "points whose offers history is cut off before them:", sum(r["q_cut"] for r in R), "; no offers before:", sum(r["qn"] == 0 for r in R))
 def auc(x, yy, wt):
     pos, neg = wt * yy, wt * (1 - yy); ux, idx = np.unique(x, return_inverse=True)

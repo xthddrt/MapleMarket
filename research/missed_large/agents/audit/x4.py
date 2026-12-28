@@ -7,8 +7,8 @@ C = collections.Counter
 tzform = lambda s: "empty" if not s else "Z" if s.endswith("Z") else s[-6:] if re.search(r"[+-]\d\d:\d\d$", s) else "NAIVE/other:" + s[-8:]
 
 SKIP_SCANS = len(sys.argv) > 1
-n = 0; tz = C(); comp = C(); excl = C(); mach = C(); nosid = 0; first_sid = None; nocrawl = 0; dt = C(); last_t = None; unsorted = 0; maxback = 0
-tmin = tmax = None; perday = C(); started_after = 0; dup = C(); lastid = 0; idgaps = 0
+n = 0; tz = C(); comp = C(); excl = C(); nosid = 0; first_sid = None; nocrawl = 0; dt = C(); last_t = None; unsorted = 0; maxback = 0
+tmin = tmax = None; perday = C(); lastid = 0; idgaps = 0
 for r in ([] if SKIP_SCANS else csv.reader(gzip.open(D + "scans_all.csv.gz", "rt", newline=""))):
     n += 1
     if n == 1: print("scan cols", len(r), r)
@@ -35,8 +35,8 @@ if not SKIP_SCANS: print(" read - started", dict(dt))
 if not SKIP_SCANS: print(" per CST day", dict(sorted(perday.items())))
 
 for name in ("crawls_1209", "crawls_25h"):
-    tz = C(); nc = ns = 0; ck = C(); sk = C(); skr = C(); cmin = cmax = None; ntimes = C(); nmis = 0; dur = C(); nserv_none = 0; mach = set()
-    first_lt = 0; ids = set(); dupid = 0; s_first_min = None; nover40 = 0; n_ne = 0; firstne = 0; lastne = 0; noowner = 0
+    tz = C(); nc = ns = 0; sk = C(); skr = C(); cmin = cmax = None; ntimes = C(); nmis = 0; dur = C(); nserv_none = 0; mach = set()
+    ids = set(); dupid = 0; nover40 = 0; firstne = 0; lastne = 0; noowner = 0
     for r in csv.reader(gzip.open(D + name + ".csv.gz", "rt", newline="")):
         if r[0] == "C":
             nc += 1

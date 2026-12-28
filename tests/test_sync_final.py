@@ -6,15 +6,17 @@ Offline: the upload and the parent are faked.
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sync_client as sc  # noqa: E402
 
 checks, rounds = [], []
-saved = (sc.load_config, sc._lock, sc._alive, sc.sync_once, sc.say, sc.time.sleep)
+saved = (sc.load_config, sc._lock, sc._alive, sc.sync_once, sc.say, sc.time.sleep, sc.prune, sc.prune_idle_checkouts)
 try:
     sc.load_config, sc._lock, sc.say = (lambda: {"interval_s": 0}), (lambda parent: object()), (lambda *a: None)
     sc.time.sleep = lambda s: None
+    sc.prune = sc.prune_idle_checkouts = lambda *a: None   # (they clean this PC's real folders, and their subprocess waits by time.sleep)
     alive = iter([True, False])   # one normal round, then the scraper is gone
     sc._alive = lambda pid: next(alive)
     sc.sync_once = lambda cfg, acc: rounds.append("upload")
@@ -44,11 +46,6 @@ try:
     finally:
         signal.signal(signal.SIGTERM, handler)
 finally:
-    sc.load_config, sc._lock, sc._alive, sc.sync_once, sc.say, sc.time.sleep = saved
+    sc.load_config, sc._lock, sc._alive, sc.sync_once, sc.say, sc.time.sleep, sc.prune, sc.prune_idle_checkouts = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

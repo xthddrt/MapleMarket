@@ -1,16 +1,15 @@
 """A map's ground from the game's own map file, and the quickest way across it for a walking, jumping and climbing
-character (owner, 2026-11-27: "to optimally find mobs to attack you should read packet to see where its at and see the
-terrain leading to it and then making an optimal path towards it"; the first maple_island.py).
+character (owner, 2026-11-27).
 
 The map file (Data/Map/Map/Map<first digit>/Map<d>_000.wz, image <map id, 9 digits>.img): footholds (segments joined by
 prev/next; a vertical one is a wall), ladders and ropes (x, top y1, bottom y2), portals, the map's limits. Our move
-messages name the foothold we stand on (the file's ids: y within 0.7 px on all 646 of the owner's Maple Island
-readings); 65520 and up are ladders, ropes and the air, 0 the air.
+messages name the foothold we stand on (the file's ids); 65520 and up are ladders, ropes and the air, 0 the air.
 
 A platform: footholds joined end to end without a wall between. The ways from one to another, each with its time:
-walk along it; walk off an end and fall to what's below; jump up onto a platform at most JUMP_UP px higher that
-overlaps or lies within JUMP_ACROSS px sideways; climb a ladder or rope up or down; drop through (Down + jump). The
-quickest path: Dijkstra over the platforms' ends, the ladders' feet and tops, the jump spots, start and goal.
+walk along it; walk off an end and fall to what's below; jump up onto a platform that overlaps (at most STRAIGHT_UP px
+higher) or lies sideways within the jump's reach (at most JUMP_UP px higher), or off an end onto a lower one further on;
+climb a ladder or rope up or down; jump to a rope in a gap and off it; drop through (Down + jump). The quickest path:
+Dijkstra over the platforms' ends, the ladders' feet and tops, the jump spots, start and goal.
 
     python new-to-fm/terrain.py --show 40            (map 40's platforms, ladders, portals)
 """
@@ -27,22 +26,23 @@ WZ = os.path.join(os.path.dirname(packet_numbers.game_exe()), "Data", "Map", "Ma
 WALK_PX_S = 150       # the owner's walking speed on Maple Island (vx 150 in 894 of their move fragments)
 CLIMB_PX_S = 118      # up or down a ladder or rope (measured on map 40, 2026-11-27)
 JUMP_UP = 70          # highest platform a jump reaches (the game's 555 px/s jump against 2000 px/s2: ~77 px)
-JUMP_ACROSS = 70      # ... and how far sideways past an end it still lands
 FALL_S = 0.5          # a fall or a drop, about
 JUMP_S = 0.8
-GRAB_PX = 12
+GRAB_PX = 12          # a ladder's foot or top: its platform is looked for from this far above that end; a foot more than this
+                      # above the floor is jumped onto
 ROPE_GRAB_PX = 15     # a rope or ladder is caught in the air this near its line (the owner: -287 -> -270 at 10000020)
 LADDER_JUMP_PX = 60  # a ladder's foot up to this far above the floor: jump onto it, Up held (10000012's at x 539 is
-                     # 41 px up, the only way off its bottom; the owner jumped to it, 2026-11-27 20:45)
-TAKE_OFF_PX = 12      # a jump to a step or across a gap leaves this far from the edge
-EDGE_KEEP = 40        # a straight-up jump: at least this far inside both ledges' ends (25: map 40's 12 -> 13 overshot
-                      # to 12 px from the end and the jump carried past it, twice, 2026-11-28)
+                     # 41 px up, the only way off its bottom)
+TAKE_OFF_PX = 12      # a jump to a step or across a gap leaves at least this far from the edge (take_off_px)
+EDGE_KEEP = 40        # a straight-up jump: at least this far inside both ledges' ends, or the middle where there's less
+                      # room (25: map 40's 12 -> 13 overshot to 12 px from the end and the jump carried past it,
+                      # twice, 2026-11-28)
 STRAIGHT_UP = 62      # a straight-up jump's highest rise that lands (map 42's 60 px steps always; map 40's 1 -> 11 at
                       # 63-66 px onto a slope failed 4 of 4, 2026-11-28)
 MAX_DROP_PX = 560     # a drop through (Down + jump) this far down at most (map 40's 14 -> 8, 600 px, and 18 -> 8,
                       # 720 px, never dropped: 5 of 5 failed, 2026-11-28)
 RUN_UP_PX = 45        # a jump that also goes sideways needs this much running first (13 -> 18 on map 40: a few px of
-                      # walking fell short, ~60 px of running landed it, 19:5x)
+                      # walking fell short, ~60 px of running landed it)
 JUMP_V, GRAVITY = 555, 2000   # the game's jump speed (px/s up) and gravity (px/s2)
 
 
@@ -52,13 +52,13 @@ def jump_reach(rise):
     disc = JUMP_V * JUMP_V - 2 * GRAVITY * rise
     if disc < 0:
         return -1
-    return WALK_PX_S * (JUMP_V + disc ** 0.5) / GRAVITY          # a ladder's foot or top: a platform within this of its end
+    return WALK_PX_S * (JUMP_V + disc ** 0.5) / GRAVITY
 
 
 def take_off_px(rise, gap):
     """How far before a ledge's end a running jump onto a higher ledge `gap` px beyond it leaves: far enough from that
     ledge's wall to be over its top by then (5 px spare, 8 px for the key's delay); TAKE_OFF_PX at least. Map 42's steps
-    (60 px up, no gap): 12 px ran into the next step's wall twice, 2026-11-28 18:58."""
+    (60 px up, no gap): 12 px ran into the next step's wall twice, 2026-11-28."""
     disc = JUMP_V * JUMP_V - 2 * GRAVITY * (max(0, rise) + 5)
     up = WALK_PX_S * (JUMP_V - disc ** 0.5) / GRAVITY if disc >= 0 else 0
     return max(TAKE_OFF_PX, up + 8 - max(0, gap))
@@ -67,25 +67,25 @@ def take_off_px(rise, gap):
 _FILES, _CACHE = {}, {}
 
 
-def _image(map_id):
+def _wz_file(map_id):
     from wz_reader import WzFile
-    d = str(map_id).zfill(9)[0]
-    path = os.path.expanduser(WZ.format(d=d))
+    path = os.path.expanduser(WZ.format(d=str(map_id).zfill(9)[0]))
     if path not in _FILES:
         _FILES[path] = WzFile(path)
-    name = f"{map_id:09d}.img"
-    tree = _FILES[path].read_image(name)
+    return _FILES[path]
+
+
+def _image(map_id):
+    wz, name = _wz_file(map_id), f"{map_id:09d}.img"
+    tree = wz.read_image(name)
     return tree.get(name, tree)
 
 
 def has_map(map_id):
     """The map file has this map (a check for a map id read from a message)."""
     try:
-        from wz_reader import WzFile
-        path = os.path.expanduser(WZ.format(d=str(map_id).zfill(9)[0]))
-        if path not in _FILES:
-            _FILES[path] = WzFile(path)
-        return f"{map_id:09d}.img" in _FILES[path].images
+        wz = _wz_file(map_id)
+        return f"{map_id:09d}.img" in wz.images
     except (OSError, ValueError, KeyError):
         return False
 
@@ -144,23 +144,17 @@ class Terrain:
                 best = (pid, gy)
         return best and best[0]
 
-    def platform_of(self, fh, x=None, y=None):
-        if fh in self.plat_of:
-            return self.plat_of[fh]
-        return self.platform_at(x, y) if x is not None else None
-
     # ---- the quickest way ----
     def _edges(self):
         if "edges" in self.__dict__:
             return self.edges
         e = []   # (from (pid, x), to (pid, x), seconds, how, detail)
-        n = len(self.plats)
         for pid, p in enumerate(self.plats):   # walk off each end
             for x, side in ((p["x0"], -1), (p["x1"], 1)):
                 y = self.y_at(pid, x)
                 land_x = x + side * 15
                 below = self.platform_at(land_x, y + 10)   # (lower only: 10000020's 37 -> 18 is a 12 px gap at the same
-                if below is not None and below != pid:        #  height; walked off, it dropped through to 19, 20:55)
+                if below is not None and below != pid:        #  height; walked off, it dropped through to 19)
                     e.append(((pid, x), (below, land_x), FALL_S, "fall", side))
             for x in range(int(p["x0"]) + 20, int(p["x1"]) - 19, 40):   # drop through (Down + jump), every 40 px
                 y = self.y_at(pid, x)
@@ -169,23 +163,20 @@ class Terrain:
                         and not any(abs(lx - x) < 20 and abs(top - y) < 30 for lx, top, _, _ in self.ladders):
                     # (no drop at a ladder's top: Down there takes the ladder; 14 -> 8 at x 1871, its ladder at 1867)
                     e.append(((pid, x), (below, x), FALL_S + 0.3, "drop", 0))
-        for a in range(n):   # jump up: take-off points from the jump's own reach, never just anywhere on the platform
-            pa = self.plats[a]   # (owner, 2026-11-27: "you keep trying a jump but you werent jump near the edge")
-            for b in range(n):
-                pb = self.plats[b]
+        for a, pa in enumerate(self.plats):   # jump up: take-off points from the jump's own reach, never just
+            for b, pb in enumerate(self.plats):   # anywhere on the platform (owner, 2026-11-27)
                 if a == b:
                     continue
                 spots = []
                 lo0, hi0 = max(pa["x0"], pb["x0"]), min(pa["x1"], pb["x1"])
                 # (b over a: straight up through it, only where the rise lands, 8-STRAIGHT_UP px, well inside both
-                #  ledges: one 10 px from a ledge's end was overshot and we fell off, three times, 19:43; owner: "its not
-                #  jumping from the highest ledge it can closest"; and not under a slope's high part: map 40's 11)
+                #  ledges, EDGE_KEEP; and not under a slope's high part: map 40's 11)
                 ok = [xx for xx in range(int(lo0) + 8, int(hi0) - 7, 4)
                       if self.y_at(a, xx) is not None and self.y_at(b, xx) is not None
                       and 8 < self.y_at(a, xx) - self.y_at(b, xx) <= STRAIGHT_UP]
                 if ok:
                     keep = min(EDGE_KEEP, (ok[-1] - ok[0]) / 2)
-                    xs = {ok[0] + keep, ok[-1] - keep, (ok[0] + ok[-1]) / 2}   # (not from a rope's line: 19:47)
+                    xs = {ok[0] + keep, ok[-1] - keep, (ok[0] + ok[-1]) / 2}
                     spots += [(x, x, 0) for x in sorted(xs)]
                 elif pb["x0"] >= pa["x1"] - 2 and pa["x1"] - pa["x0"] >= TAKE_OFF_PX + RUN_UP_PX:
                     off = take_off_px(self.y_at(a, pa["x1"]) - self.y_at(b, pb["x0"]), pb["x0"] - pa["x1"]) \
@@ -208,7 +199,7 @@ class Terrain:
             if foot is None or fy - bottom > LADDER_JUMP_PX:
                 continue
             secs = (bottom - top) / CLIMB_PX_S + 0.6 + (30 if fy - bottom > 40 else 0)   # (a jump onto a high foot: a
-            # last resort only; taken freely, Lith Harbor's 2114/2166 ladders bounced it about for 2 min, 20:51)
+            # last resort only; taken freely, Lith Harbor's 2114/2166 ladders bounced it about for 2 min)
             if head is not None and abs(hy - top) <= 25 and head != foot:
                 e.append(((foot, x), (head, x), secs, "climb", (top, bottom, fy - bottom)))   # (gap: > GRAB_PX, jump onto it)
                 e.append(((head, x), (foot, x), secs, "climb_down", (top, bottom)))
@@ -255,10 +246,10 @@ class Terrain:
         return best
 
     def _jumps_off(self):
-        """A running jump off a ledge's end onto a lower ledge further on: where its arc comes down (owner, 2026-12-04, a
-        higher ledge on the way to a portal: "make sure you jump to get more distance. you aren't jumping"; 10000013's 4,
-        walked off its end, fell past its 90 px ledge 2 to the floor, while a jump off it comes down on 3, the portal's).
-        Only more than 40 px down (up to that, jump edges above), with room for a run-up, landing 15 px inside."""
+        """A running jump off a ledge's end onto a lower ledge further on: where its arc comes down (owner, 2026-12-04;
+        10000013's 4, walked off its end, fell past its 90 px ledge 2 to the floor, while a jump off it comes down on 3,
+        the portal's). Only more than 40 px down (up to that, jump edges above), with room for a run-up, landing 15 px
+        inside."""
         e = []
         for a, pa in enumerate(self.plats):
             if pa["x1"] - pa["x0"] < TAKE_OFF_PX + RUN_UP_PX:
@@ -277,8 +268,8 @@ class Terrain:
 
     def _rope_hops(self):
         """A running jump off a ledge's end onto a rope hanging in a gap (Up held), then off it (arrow + jump) onto the
-        nearest ledge beyond, the owner's way across 10000020's 102 px gap from 35 to 33 by the rope at -270 (segfm,
-        19:25:22). The grab: within ROPE_GRAB_PX of its line at a height on it, by the jump's own arc."""
+        nearest ledge beyond, the owner's way across 10000020's 102 px gap from 35 to 33 by the rope at -270. The
+        grab: within ROPE_GRAB_PX of its line at a height on it, by the jump's own arc."""
         e = []
         for rx, top, bottom, _ in self.ladders:
             for a, pa in enumerate(self.plats):

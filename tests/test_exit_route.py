@@ -1,11 +1,12 @@
-"""The way out of a Free Market room by the game's map and our own moves (room_mover.door_route / to_door; owner,
-2026-11-26: "you don't need down buttons if you are on bottom floor just go right to the portal asap ... all you need
-to do is get to the portal floor"). Offline: keys, walking and the recording faked.
+"""The way out of a Free Market room by the game's map and our own moves (room_mover.door_route / to_door): down
+only as far as the portal's floor, no drop when on it already (owner, 2026-11-26). Offline: keys, walking and the
+recording faked.
 
     python tests/test_exit_route.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -79,10 +80,4 @@ try:
 finally:
     ps.position, ps.portal_since, sr.press_key, sr.grab = saved
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

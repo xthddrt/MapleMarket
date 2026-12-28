@@ -49,9 +49,8 @@ for path in sorted(glob.glob(os.path.join(CK, "logs", "crawl_*.log"))):
             if at < last - timedelta(hours=1):
                 at += timedelta(days=1)
             last = at
-            top_next_used = True
             cur = {"start": at.timestamp(), "ch": int(t.group(4)), "room": int(t.group(5)), "orders": [], "top": top_next,
-                   "store_closed": False, "lines": []}
+                   "lines": []}
             trips.append(cur)
             continue
         if cur is None:
@@ -59,8 +58,6 @@ for path in sorted(glob.glob(os.path.join(CK, "logs", "crawl_*.log"))):
         if line.startswith("=== back to waiting"):
             top_next = False
         if line.startswith("=== ") and "buy order trip" not in line:
-            if "our store closed first" in line and trips and trips[-1] is cur:
-                pass
             cur = None
             continue
         cur["lines"].append(line.rstrip())

@@ -1,25 +1,29 @@
-"""OUR BUY LEVEL: the most we'd pay for one of something, now and at every moment of its past, by the rules that buy for
-us today (owner, 2026-12-15: "create for me a visualization in the fair and variants tab which indicates our buy level. i
-want to be able to actively see what we are buying at at each point in time given our live rules. and see historically
-what it would have been as well"). The Fair tab's item, the Variants tab's copy.
+"""OUR BUY LEVEL: the most we'd pay for one of something by the rules that buy for us today, now and at every moment of its
+past (owner, 2026-12-15): the Fair tab's item, the Variants tab's equipment copy.
 
 No rule lives here: the numbers are pricing.py's (steps 1 to 5) and equip_feed.py's, asked as the buyers ask them.
   item_level     an item now, from its row of the feed (its fair after step 2) and the lowest other offer of the last hour
   copy_level     an equipment copy now, from equip_feed.price's numbers
   feed_row       step 2 on a row of the formula's feed (the server's live feed, central_server.feed_cl, is made with it)
   replay         the past: the sales and offers of the thing in time order (level_store.py reads them), and the level
-                 looked at every 10 minutes on what was known then: the sales and quote medians and their N
+                 looked at every 15 minutes (STEP) on what was known then: the sales and quote medians and their N
                  (fair_formula), the other sellers' offers of the hour (low_offers.Store itself; a copy's credible low: the
                  copies read in the last 24 hours, research/lean/sales_fair.asks_of), a new item's cut as of then. An offer
                  today's rules would have bought is taken out of "the others' offers" when it is read, as the server does
                  when it sends an order (low_offers.take), and so is one we did order
-A level: {"pay": the most we'd pay each (0: we wouldn't buy), "why": what sets it (WHY; an equipment copy of 1 or 2
-identical sales: "cap 1/3", "profit 2/3" and so on, its share of the bid: OWNER_DECISIONS 302), "on": the price it is worked
-out on, "chance": the chance it sells, "fair": the blend of then}. An offer is judged beside the OTHER sellers' offers: the level drawn is the one for a
-seller with nothing else of it on offer.
+A level: {"pay": the most we'd pay each (0: we wouldn't buy), "why": what sets it, "on": the price it is worked out on,
+"chance": the chance it sells, "fair": the blend of then}. why:
+  cap      the kind's cap x price x chance
+  profit   what leaves the minimum profit
+  line     the buy line: pricing.BUY_LINE x the cheapest other offer of the hour
+  sales    too few sales known to buy
+  never    an item we don't trade
+  held     held_level's
+"cap 1/2", "profit 3/4": an equipment copy of 1 or 2 identical sales, with its share of the bid (OWNER_DECISIONS 308).
+An offer is judged beside the OTHER sellers' offers: the level drawn is the one for a seller with nothing else of it on offer.
 
-Not the past's own rules: what we really paid then went by the rules of that day. Two things are as they are today: whether
-we trade the item at all, and the game's item table.
+The past stays as drawn (level_store.py): by the rules, our trade list and the game's item table of the day it was drawn,
+SHARE_FROM aside. What we really paid then went by the rules of the time.
 
     python buy_level.py     its self-check
 Standard library only; times in ms."""
@@ -34,10 +38,8 @@ import pricing as P
 import trade_items
 
 MIN, HOUR, DAY = 60_000, 3_600_000, 86_400_000
-WHY = ("cap", "profit", "line", "sales", "never", "held")   # 0.80 x price x chance; the minimum profit; 12.5% under the cheapest
-#   other offer of the hour; too few sales known to buy; an item we don't trade; a held one (held_level)
 STEP = 15 * MIN    # between two looks at a level back in time (the refresh comes every 15 minutes)
-LINE_ON = True     # the buy line's switch, the server's file low_line_on (central_server, level_store: as it is then)
+LINE_ON = True     # the buy line's switch, the server's file low_line_on (central_server and level_store set it)
 NEAR = 0.003       # a level this close to the line's last point is that point still
 LIVE_H = 6                            # (research/lean/sales_fair.LIVE_H: a copy read this recently is listed now)
 COUPON = 2430045   # (research/lean/feed.PALETTE_COUPON: its fair / 5 is the least an NX piece's fair is)
@@ -68,12 +70,10 @@ def feed_row(r, now_ms, credible, cheapest):
     return r, lf < f
 
 
-def _level(k, list_price, chance, new, fair, bid, low, blend=None, share=1.0, n=None):
-    """The level of a bid (pricing.bid's) beside the buy line on low, the lowest other offer of the hour (None: none; the
-    line refuses only while its switch is on: LINE_ON). blend: THE fair of then, kept beside it for the charts' fair line.
-    share: pricing.sales_share of n sales, the part of the bid paid (an equipment copy of 1 or 2 identical sales: 1/2, 3/4
-    since OWNER_DECISIONS 308, 1/3, 2/3 before), its why "cap 1/2" and so on (the share; the pages read the sales count from
-    it); the buy line after it, as the server judges an order."""
+def _level(k, list_price, chance, new, fair, bid, low, blend=None, share=1.0):
+    """The level of a bid (pricing.bid's) beside the buy line on low, the lowest other offer of the hour (None: none). blend:
+    THE fair of then, for the charts' fair line. share: pricing.sales_share, the part of the bid paid; under 1 the why names it
+    ("cap 1/2": the pages read the number of sales from it). The buy line comes after it, as the server judges an order."""
     on = (P.bid_on(list_price, fair) or 0.0) * new
     why = "cap" if P.KINDS[k]["cap"] * on * chance <= bid + 1e-6 and bid > 0 else "profit"
     if share < 1:
@@ -85,27 +85,25 @@ def _level(k, list_price, chance, new, fair, bid, low, blend=None, share=1.0, n=
 
 def held_level(item_id, blend):
     """What we really pay for a held item (the owner's hold list, trade_items.held_key): pricing.held_bid, its share of the
-    blend alone: no cap, minimum profit, chance, sales count or buy line (OWNER_DECISIONS 291 to 306; as pricing.units and
-    equip_feed.decide_key judge it). why "held", on: the blend. Not the line's (item_level, copy_level: the formula's for
-    every item, the 3 held too; owner, 2026-12-21): the pages' note beside it (central_server.held_now)."""
+    blend alone: no cap, minimum profit, chance, sales count or buy line (as pricing.units and equip_feed.decide_key judge it;
+    OWNER_DECISIONS 291, 344). Not the line's: item_level and copy_level go by the formula for a held one too (owner,
+    2026-12-21; OWNER_DECISIONS 307), and the pages note this beside it (central_server.held_now)."""
     return {"pay": P.held_bid(blend, item_id), "why": "held", "on": blend, "chance": None, "fair": blend}
 
 
 def item_level(row, low=None, at_ms=None):
     """The most we'd pay for one of an item (not equipment), from its feed row after step 2 (feed_row) and the lowest other
-    offer of the last pricing.OFFERS_MIN minutes: pricing.units' answer, over every price at once. A held one's too, by the
-    formula as any item's, never held_level (owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized
-    logic we have for all items. which is the formula. so even the held items list will show that line")."""
+    offer of the last pricing.OFFERS_MIN minutes: pricing.units' answer, over every price at once; a held one's too by the
+    formula, never held_level's."""
     p = P.row_price(row, low, at_ms)
     if row.get("n_sales") is not None and row["n_sales"] < P.KINDS[p["kind"]]["sales"]:
         return {"pay": 0.0, "why": "sales", "on": None, "chance": p["chance"]}
     return _level(p["kind"], p["list"], p["chance"], p["new"], row.get("fair"), p["bid"], low, row.get("blend"))
 
 
-# OWNER_DECISIONS 302's start: an equipment copy of 1 or 2 identical sales by other sellers bought at 1/3 or 2/3 of the bid
-# (owner, 2026-12-19: "lets just implement the 1/3 2/3 discount but allowed buy trigger going forward for equipments
-# variants"), as the server deployed it. Before it, 3 were needed: a line drawn from an earlier first sale keeps the rule of
-# its time there (no level under 3 sales; its fair from the first sale on), no backfill by the new one (owner, 2026-12-15)
+# When the server began to buy equipment copies of 1 or 2 identical sales, at a share of the bid (OWNER_DECISIONS 302). Before
+# it 3 were needed, and a line keeps that rule there (no level under 3 sales, its fair from the first sale on): a new rule
+# doesn't draw the past again (owner, 2026-12-15).
 SHARE_FROM = 1_797_679_500_000   # 2026-12-19 05:25:00 CST, the deploy
 
 
@@ -114,16 +112,15 @@ def copy_sales_min(at_ms=None):
     return EF.BUY_MIN if at_ms is None or at_ms >= SHARE_FROM else EF.IDENT_MIN
 
 
-def copy_level(p, low=None, at_ms=None, first_seen_ms=None, item_id=None, key=None):
-    """The most we'd pay for an equipment copy of equip_feed.price's numbers p (None: no identical sale by another seller;
-    or fewer than copy_sales_min of then: pay 0, "sales", its fair kept): equip_feed.decide_key's answer, over every price
-    at once; 1/3 or 2/3 of the bid with 1 or 2 identical sales (OWNER_DECISIONS 302). item_id, key: the copy's (a held one
-    too by the formula, as item_level; owner, 2026-12-21)."""
+def copy_level(p, low=None, at_ms=None, first_seen_ms=None):
+    """The most we'd pay for an equipment copy of equip_feed.price's numbers p: equip_feed.decide_key's answer, over every
+    price at once, and the buy line. p None (no identical sale by another seller) or of fewer sales than copy_sales_min of
+    then: pay 0, "sales", its fair kept. A held copy too by the formula, never held_level's."""
     at = time.time() * 1000 if at_ms is None else at_ms
     if p is None or p["n"] < copy_sales_min(at):
         return {"pay": 0.0, "why": "sales", "on": None, "chance": None, "fair": p and p.get("blend")}
     p = EF.bid_now(dict(p), first_seen_ms, low, at)
-    return _level(EF.K, p["list"], p["chance"], p["new"], p["fair_formula"], p["bid_full"], low, p.get("blend"), p["share"], p["n"])
+    return _level(EF.K, p["list"], p["chance"], p["new"], p["fair_formula"], p["bid_full"], low, p.get("blend"), p["share"])
 
 
 NEVER = {"pay": 0.0, "why": "never", "on": None, "chance": None}
@@ -141,8 +138,8 @@ class Group:
         self.n = self.v = 0   # (v: another number after every change)
 
     def __setstate__(self, d):
-        """A line saved while our own stores' points counted twice (2026-12-24 07:27 CST on, "two"; OWNER_DECISIONS 318, taken back
-        by 319): each once again, the quotes' mark of ours gone."""
+        """A line saved on 2026-12-24 while our own stores' points counted twice ("two"; OWNER_DECISIONS 318, taken back by 319):
+        each once again, the quotes' mark of ours gone."""
         two = d.pop("two", 1)
         self.__dict__.update(d)
         if two > 1:
@@ -231,9 +228,6 @@ class Item:
 
     def __getstate__(self):   # (no answer worked out by the rules of then: the next ones may be others)
         return {k: v if k not in ("floor", "_top", "_key", "_p") else None for k, v in self.__dict__.items()}
-
-    def __setstate__(self, d):
-        self.__dict__.update(d)
 
     def sale(self, t, price, seller, serial, slot=None):
         self.g.sale(t, price, seller, serial, slot)
@@ -372,8 +366,7 @@ class Copy(Item):
     def level(self, t, seller_id=None, seller=None):
         if self.g.n < copy_sales_min(t):   # (its fair all the same, from the first sale: the Variants tab's fair line)
             return copy_level(self.price(t) if self.g.n else None, None, t)
-        return copy_level(self.price(t), P.low_of(self.lows.lows(self.key, t, seller_id, seller)), t, self.i.get("first_seen_ms"),
-                          self.i["item_id"], self.ck)
+        return copy_level(self.price(t), P.low_of(self.lows.lows(self.key, t, seller_id, seller)), t, self.i.get("first_seen_ms"))
 
     def top(self, t):
         if self.g.n < copy_sales_min(t):
@@ -436,10 +429,9 @@ def due(m, at):
 
 def replay(m, events, until, pts=None, at=None):
     """The level of m (an Item or a Copy) over events, in time order, and on until `until`: (points [t, pay, why, on, chance,
-    fair] (fair: the blend of then, for the Variants tab's fair line; owner, 2026-12-15), each holding until the next, the
-    moment of the next look). A point also where only the fair moved. A look every STEP while something happens and as long as the
-    offers read can grow old (m.memory; hourly after the first hour), and while a new item's cut runs out; a point only
-    where the level is another one (NEAR). pts, at: an earlier call's answer, to go on from."""
+    fair] (fair: the blend of then, the Variants tab's fair line), each holding until the next, the moment of the next look). A
+    point only where the level or the fair is another one (NEAR). step() says when the level is looked at. pts, at: an
+    earlier call's answer, to go on from."""
     pts = [] if pts is None else pts
 
     def look(to):
@@ -492,8 +484,8 @@ def self_check():
     assert all(len(p) == 6 for p in pts) and then(pts, 5.5)[5] == 1_000_000, pts   # (each point's fair: the blend of then)
     n = sum(0.5 ** (i / 24) for i in range(6))
     assert abs(then(pts, 5.5)[1] - K["cap"] * 1e6 * n * 1e6 / (n * 1e6 + P.CHANCE_BAR)) < 2, pts
-    # another seller's lone offer at 800,000: the buy line, 0.90 x it = 720,000, for the hour (under the cap on the cut list
-    # price at the bar of 250,000: OWNER_DECISIONS 308); then the level is back
+    # another seller's lone offer at 800,000: the buy line for the hour (under the cap on the cut list price), then the level
+    # is back
     reads = [(at(6), 2, "read", 5, "c", [li(800_000)])]
     whole, end = replay(Item(info), ev + reads, at(9))
     assert [then(whole, h)[2] for h in (5.9, 6.2, 6.9, 7.2)] == ["cap", "line", "line", "cap"] and then(whole, 6.2)[1] == round(P.BUY_LINE * 800_000), whole
@@ -512,7 +504,7 @@ def self_check():
         g.sale(at(i), 1_000_000.0 + i, "b", None, "1|2|3")
     assert g.n == 1 and abs(g.ns - 1) < 1e-9 and g.s[0][1] == 1_000_002
     # a copy: three identical sales; the level equip_feed.decide_key's. From SHARE_FROM part of the bid with 1 and 2
-    # (pricing.sales_share: 1/2 and 3/4 since OWNER_DECISIONS 308, 1/3 and 2/3 by 302 before); before it nothing under 3
+    # (pricing.sales_share: 1/2 and 3/4); before it nothing under 3
     ck = EF.key_of({"WATK": 7}, 0)
     m = Copy({"item_id": 1, "group": "Equipment", "fair_kind": "Equipment"}, ck)
     pts, _ = replay(m, [(at(i), 0, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(3)], at(2.5))
@@ -527,23 +519,20 @@ def self_check():
         ok, _, q = EF.decide_key(t1, 1, ck, v["pay"] - 1, None, None, at(h))
         assert ok and abs(v["pay"] - q["bid_now"]) < 1e-6 and q["share"] == P.sales_share("Equipment", int(h) + 1)
         assert not EF.decide_key(t1, 1, ck, v["pay"] + 1, None, None, at(h))[0]
-    b = SHARE_FROM - 3 * HOUR   # (the same three sales before the rule: no level under 3, the fair from the first)
+    b = SHARE_FROM - 3 * HOUR   # (two such sales before the rule: no level under 3, the fair from the first)
     m0 = Copy({"item_id": 1, "group": "Equipment", "fair_kind": "Equipment"}, ck)
     old, _ = replay(m0, [(b + i * HOUR, 0, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(2)], SHARE_FROM + HOUR)
     on = lambda u: [p for p in old if p[0] <= u][-1]   # noqa: E731
     assert on(b + 90 * MIN)[1:3] == [0, "sales"] and on(b + 90 * MIN)[5] == 2_000_000 and on(SHARE_FROM - 1)[2] == "sales", old
     assert on(SHARE_FROM)[0] == SHARE_FROM and on(SHARE_FROM)[2] == "cap 3/4", old   # (at its very start, quiet as it is)
-    # a held item (the owner's hold list): the line the formula's, as any item's (owner, 2026-12-21); what we really pay,
-    # held_level: its share of the blend alone, no buy line
+    # a held item (the owner's hold list): the line the formula's, as any item's; what we really pay: held_level
     row = {"item_id": 1702048, "group": "NX", "fair": 20e6, "blend": 25e6, "n_sales": 50, "chance": 0.9}
     hv, ov = item_level(row, low=30e6, at_ms=b), item_level(dict(row, item_id=1702049), low=30e6, at_ms=b)
     assert hv["why"] != "held" and (hv["pay"], hv["why"]) == (ov["pay"], ov["why"]), (hv, ov)
     assert held_level(1702048, 25e6)["why"] == "held" and abs(held_level(1702048, 25e6)["pay"] - P.held_share(1702048) * 25e6) < 1e-6
-    wg = next(iter(trade_items.HOLD_COPIES[1082000]))
     gp = EF.price({"s": [[44_000_000 + 10_000 * i, f"s{i}", f"{i:010d}", b - i * HOUR] for i in range(6)], "a": [], "w": []}, None, None, b)
-    gv, go = copy_level(gp, None, b, None, 1082000, wg), copy_level(gp, None, b, None, 1082000, "[[], 0]")
-    assert gv["why"] != "held" and (gv["pay"], gv["why"]) == (go["pay"], go["why"]), (gv, go)
-    assert copy_level({"n": 0}, None, None, None, 1082000, wg)["why"] == "sales"
+    assert copy_level(gp, None, b)["why"] != "held"
+    assert copy_level({"n": 0})["why"] == "sales"
     assert copy_level(None)["why"] == "sales" and rule_of("Equipment")["least_from"] == SHARE_FROM and rule_of("NX")["least_from"] is None
     # the one-off glove (fair_formula.SALES_HALF_FIXED): a new line and one saved before it (level_store pickles them)
     # both take its half-life; another copy doesn't

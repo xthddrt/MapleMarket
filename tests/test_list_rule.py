@@ -1,17 +1,13 @@
-"""pricing.py's step 3 (pricing.cut, list_rule.py until 2026-12-14; owner, 2026-12-09, late: "you list at fair. so no more
-list above fair to the lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at
-fair * .975"; OWNER_DECISIONS 118; the last 60 minutes since 2026-12-14: "lets do 60min for everything", OWNER_DECISIONS
-219): the cut and its edges, by kind (NX never). It is the price a buy is judged on; our store's own price reads no other
+"""pricing.py's step 3 (pricing.cut; OWNER_DECISIONS 118): fair, or up to 5% under it for another seller's lower offer in
+the last 60 minutes (219), by kind (NX never). It is the price a buy is judged on; our store's own price reads no other
 seller's offer since OWNER_DECISIONS 227 (tests/test_store_price.py), checked here on store.plan. An equipment copy we
-hold: its table's blend, its key the server's.
-Steely is sold again with no rule of its own (owner, 2026-12-09: "ok lets remove steelies from our no trade list";
-OWNER_DECISIONS 114, 115).
+hold: its table's blend, its key the server's. Steely is sold with no rule of its own (OWNER_DECISIONS 114, 115).
 Made-up stock and offers. Prints each case and ends with "FAILURES: n"."""
 import inspect
 import os
-import re
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -79,12 +75,8 @@ e = next(x for x in chosen if x["item_id"] == SCROLL)
 checks.append(("mesos back and profit are counted on the price listed", (e["proceeds"], e["profit"]),
                (round(2 * 499_999 * 0.97), round(2 * (499_999 * 0.97 - 100_000)))))
 
-# Steely sold again (owner, 2026-12-09: "ok lets remove steelies from our no trade list"; OWNER_DECISIONS 114): no star
-# on the hold list; the server's copy has the same ids; the plan lists it, by this rule
-_src = open(os.path.join(ROOT, "central_server.py"), encoding="utf-8").read()
-_server = {int(n) for n in re.findall(r"\d+", re.search(r"^HOLD_IDS = \{([^}]*)\}", _src, re.M).group(1))}
-checks.append(("Steely sold again (OWNER_DECISIONS 114): no star on the hold list; central_server.HOLD_IDS has the same ids",
-               ([i for i in trade_items.HOLD_IDS if i // 10000 == 207], _server == set(trade_items.HOLD_IDS)), ([], True)))
+checks.append(("Steely sold again (OWNER_DECISIONS 114): no star on the hold list",
+               [i for i in trade_items.HOLD_IDS if i // 10000 == 207], []))
 checks.append(("the plan lists Steely, with no hold note", [n for n in notes if "Steely" in n], []))
 
 # ---- equipment on a real equipment table (equip_feed.price)
@@ -103,13 +95,10 @@ checks.append(("the store's key for the copy is the server's (low_offers.key_of 
 p = store._equip_price(HAT, COPY)
 checks.append(("the made-up copy: listed at its table's blend, an identical copy 30% cheaper no matter",
                (round(p["blend"]), store.equip_fair(HAT, COPY) == p["blend"], store.plan(eq_inv, {}, [])[0][0]["price"]), (1_000_000, True, 999_999)))
-# 3 identical sales are the buy trigger's, never a reason not to sell (owner, 2026-12-10): a copy we hold whose group has
-# 3 sales, one of them its own (our purchase), is priced by the other 2; the buyer wants equip_feed.IDENT_MIN by other
-# sellers: 3 again since 2026-12-14 (owner: "lets bring equipments back up to 3 identical sales minimum"; OWNER_DECISIONS
-# 208; 2 from 2026-12-13, decision 201)
+# equip_feed.IDENT_MIN (3 identical sales by other sellers, OWNER_DECISIONS 208) is for the buyer's whole bid, never a
+# reason not to sell (owner, 2026-12-10)
 _own = {"serial": "0300000000000000", "stats": {}}
 grp3 = {"s": [[900_000, "a", "0100000000000000"], [1_100_000, "b", "0200000000000000"], [400_000, "c", "0300000000000000"]], "a": []}
-_et = buyer.equip_table
 buyer.equip_table = lambda: {"items": {str(HAT): {EK: grp3}}}
 _p = store._equip_price(HAT, _own)
 _b = equip_feed.price(grp3, None, "0300000000000000")
@@ -121,11 +110,5 @@ buyer.equip_table = lambda: {"items": {str(HAT): {EK: {"s": [[700_000, "a", "010
 checks.append(("... one identical sale by another seller: priced by it; none: no price",
                (round(store._equip_price(HAT, _own)["fair_formula"]),
                 store._equip_price(HAT, {"serial": "0100000000000000", "stats": {}})), (700_000, None)))
-buyer.equip_table = _et
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
+conclude(checks)

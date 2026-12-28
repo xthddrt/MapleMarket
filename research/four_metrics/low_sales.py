@@ -1,8 +1,8 @@
-"""A quick equipment buy backtest that also buys variants with 1 or 2 identical sales (owner, 2026-12-07: "see if higher
-fair in lower identical sales actually filter out the bad ones and keep the good ones"; "what would be the filters that
-makes the most profit and does the least trades"). The real rule prices every offer (equip_feed.price, IDENT_MIN 1) on a
-group rebuilt from the research points as of the offer: its sales, its quotes of the last 6 h as asks and of the last 3
-days as unsold copies. Offers: the quotes (a shop opening's first read) of the last DAYS days. One buy a copy.
+"""A quick equipment buy backtest that also buys variants with 1 or 2 identical sales (owner, 2026-12-07: does a higher
+fair at few identical sales filter out the bad ones; which filters make the most profit with the fewest trades).
+The real rule prices every offer (equip_feed.price, IDENT_MIN 1) on a group rebuilt from the research points as of the
+offer: its sales, its quotes of the last 6 h as asks and of the last 3 days as unsold copies. Offers: the
+quotes (a shop opening's first read) of the last DAYS days. One buy a copy.
 
     python low_sales.py <central.db> <four_metrics.db> <points.db> <end ms> <out.json>
   profit  0.97 x the lower of our list price and 0.98 x the middle of the next 5 identical sales of other copies, less
@@ -35,7 +35,7 @@ DAYS, SLACK, HD = 14.0, 1.15, F.HALF_D
 END = float(end_ms) / 86_400_000 + 2440587.5
 T0 = END - 40
 ms = lambda jd: int(round((jd - 2440587.5) * 86_400_000))   # noqa: E731
-CAP, LP = EF.CURVE["cap"], math.log10(F.PREMIUM["equipment"])
+CAP = EF.CURVE["cap"]
 
 
 def wmed(lps, half):

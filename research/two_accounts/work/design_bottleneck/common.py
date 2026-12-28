@@ -1,4 +1,4 @@
-import json, os, sys, sqlite3
+import json, os, sys
 import numpy as np, pandas as pd
 ROOT='/Users/sallyliu/MapleMarket'
 sys.path.insert(0, ROOT); sys.path.insert(0, ROOT+'/research/optimize')

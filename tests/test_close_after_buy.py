@@ -1,9 +1,9 @@
-"""A shop the crawl read is closed by Esc and the client's leave, except after a buy in it (owner, 2026-12-09: "when it
-finished buy the esc was pressed or something and a menu in the lower right popped up"): the buy's boxes take the
-keyboard from the shop window, so Esc opened the game's menu; then LEAVE STORE's middle at once
+"""A shop the crawl read is closed by Esc and the client's leave, except after a buy in it (owner, 2026-12-09): the
+buy's boxes take the keyboard from the shop window, so Esc opened the game's menu; then LEAVE STORE's middle at once
 (room_crawler.close_read_shop). Offline, no game input. Run: python tests/test_close_after_buy.py   ends with FAILURES: n"""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_crawler as rc  # noqa: E402
@@ -31,9 +31,4 @@ checks.append(("after a buy: never Esc; leave_shop with the buy flag on (LEAVE S
 checks.append(("after a buy, still open: None (the crawl stops)", run(True, screen_closes=False),
                (None, [("leave_shop", True)])))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {bad}")
+conclude(checks)

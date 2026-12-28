@@ -4,7 +4,6 @@ from s6_lp import *
 import buy_rule
 def run(M,sc_factor,sp,L,slots,haircut=0.0):
     # sc_factor: scraper-hours per clock-hour relative to one full-time scraper (already includes availability)
-    global rate_per_deal
     S.rate_per_deal=sc_factor*UPTIME/H_SCR
     m=(x.m_unit-haircut*x.price_each).values; u=x.units.values; p=x.price_each.values
     slot_cap=slots*L/(L+SWAP_DOWN); acc=np.ones(len(x),bool)

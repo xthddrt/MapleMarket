@@ -5,7 +5,7 @@ validation start, prepare()d on events truncated at T_CUTOFF, and scored like th
 calibration on validation sales (at t_known - 1 s, keys with >= 10 non-fat-finger sales known), smoothness
 on a 10-minute grid, NX tracking by 6 h block.
 
-    $PY tune.py                      # default variant grid
+    $PY tune.py                      # scores the default parameters
 """
 import json
 import os
@@ -20,7 +20,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/fairprice/harness')
 from data import load_events, T_CUTOFF, ONE_SECOND  # noqa: E402
-from hier import HierForecaster  # noqa: E402
 from hier2 import Hier2Forecaster  # noqa: E402
 MODEL = Hier2Forecaster
 
@@ -78,7 +77,7 @@ def score(params, verbose=False, f=None):
     r['nx_err_blocks'] = [round(float(x), 3) for x in nx.e.groupby(blk).mean()]
     # 10-minute grid
     grid = V_START + np.arange(int(VAL_DAYS * 144) + 1) / 144
-    st, sst = [], []
+    st = []
     for k in evp.all_keys():
         n = evp.n_known_sales(k, grid)
         ok = np.flatnonzero(n >= 10)

@@ -68,7 +68,7 @@ over 0.99 (on the cliff's edge) and 3% under 0.95 (as low as 0.91).
 - Prices weren't set at random: this compares what sellers chose. A seller's cheap row may differ in ways the data doesn't show.
 - Store ages are estimates (about an hour either way), which blurs the first hour.
 - Few stores are old when read (5,000 rows from stores over 9 h, of 2.3 million), so anything about waiting a day or more is
-  carried on from the 9-19 h rates. That is what the "above fair pays when waiting is free" result rests on.
+  carried on from the 9-19 h rates.
 - Rows far under fair include players moving items between their own characters. They don't affect the 0.9-1.05 range.
 - Not checked against our own stores: only 2 of our own sales are on record.
 

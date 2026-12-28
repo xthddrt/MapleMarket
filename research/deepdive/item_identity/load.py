@@ -84,11 +84,9 @@ def stat_quality(stats_json, base_row, cols):
             b = v["base"]
         else:
             gb = base_row.get(col) if base_row is not None else None
-            b = val if gb is None or np.isnan(gb) or gb == val else (0 if gb == 0 else val)
             # value shown without a note == its base (tooltip rule); a stat the item lacks (game base 0) came
             # from a scroll: delta = value.
-            if gb is not None and not np.isnan(gb) and gb == 0:
-                b = 0
+            b = 0 if gb == 0 else val
         deltas[col] = deltas.get(col, 0) + (val - b)
     if base_row is not None:
         for col in cols:
@@ -165,7 +163,6 @@ def quotes_df(db=None, quality=False, lean=False, since=None, ids=None):
     db = db or connect()
     recent = "" if since is None else f" AND julianday(s.scanned_at) >= {float(since)!r}"
     if ids is not None:   # (a JSON array read by json_each: any number of them, on a read-only connection)
-        import json
         recent += " AND l.id IN (SELECT value FROM json_each(%s))" % _sql_text(json.dumps([int(i) for i in ids]))
     if lean:
         l = read_sql(f"""
@@ -190,16 +187,3 @@ def quotes_df(db=None, quality=False, lean=False, since=None, ids=None):
     if quality:
         l = _add_quality(l, db)
     return l
-
-
-def robust(x):
-    x = np.asarray(x, dtype=float)
-    x = x[~np.isnan(x)]
-    if len(x) == 0:
-        return dict(n=0)
-    med = np.median(x)
-    lx = np.log(x[x > 0])
-    mad_log = np.median(np.abs(lx - np.median(lx))) * 1.4826 if len(lx) else np.nan
-    q1, q3 = np.percentile(x, [25, 75])
-    return dict(n=len(x), median=med, p10=np.percentile(x, 10), p90=np.percentile(x, 90),
-                iqr_rel=(q3 - q1) / med if med else np.nan, mad_log=mad_log)

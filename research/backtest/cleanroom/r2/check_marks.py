@@ -1,6 +1,6 @@
 """Recompute the alternative marks (qall, S-only, le_cost, liq_capped) for keys with buys, from my own lots."""
-import math, sys, os
-import numpy as np, pandas as pd
+import sys, os
+import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cr2
 R = "/Users/sallyliu/MapleMarket/research/backtest"

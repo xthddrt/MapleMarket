@@ -1,9 +1,7 @@
-"""A new display's runner with an empty market.db (owner, 2026-12-03: "Yes, add it"; mini-4 :8 stopped every pass at "No
-game item data" until the table was built by hand and the runner started again): shop_reader.require_game_data builds
-game_items from this display's own game data (build_game_items.refresh) and reads it in everywhere, so the first pass
-goes on; with no game data to build from, it still refuses; and a shop's item game_items hasn't rebuilds it once
-(packet_shop.refresh_items). Needs the game's data on this PC (config.local.json's
-wine_prefix, or MM_GAME_DATA=<its Data folder>; skipped without).
+"""game_items built from this display's own game data (build_game_items.refresh) and read in everywhere: when market.db is
+empty, as a new display's (owner, 2026-12-03; with no game data shop_reader.require_game_data still refuses), when the
+table is from older game data (2026-12-14), and once for a shop's or an order's item it hasn't (packet_shop.refresh_items).
+Needs the game's data on this PC (config.local.json's wine_prefix, or MM_GAME_DATA=<its Data folder>; skipped without).
 
     python tests/test_game_items_first_build.py      ends with FAILURES: n
 """
@@ -11,6 +9,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import build_game_items as bgi  # noqa: E402
@@ -65,10 +64,9 @@ finally:
     sr.DB_PATH = saved
     sr.reload_game_items()
 
-# a shop holding an item game_items hasn't (a game update's new item; 2026-11-18: 13 of 495 shops read from the screen for 5
-# new items): packet_shop rebuilds game_items (build_game_items.refresh, swapped in one transaction), reads it again
-# everywhere (shop_reader.reload_game_items) and reads the shop from the server's data; once per change of the data files.
-# On a copy of market.db's game_items without Moon and Sun Cape (1107026, new that day).
+# a shop holding an item game_items hasn't (a game update's new item; 2026-11-18): packet_shop rebuilds game_items, once per
+# change of the data files, and reads the shop from the server's data. On a copy of market.db without Moon and Sun Cape
+# (new that day).
 import shutil  # noqa: E402
 import packet_shop as ps  # noqa: E402
 CAPE = 1107026
@@ -119,10 +117,9 @@ finally:
     ps._NAMES.clear()
     shutil.rmtree(tmp2)
 
-# a table built from older game data (2026-12-14: Brahma's 7,581 items, the other displays' 8,463 after the 12-08 patch;
-# order 5103's Ascetic Path turned down as "not an item we buy"): built again before the next pass
-# (shop_reader.game_items_current via require_game_data), the stamp kept; the buy list made again; an order's item
-# game_items hasn't is learned before it is decided (buyer.know_item)
+# a table built from older game data (2026-12-14: Brahma's lacked the 12-08 patch's items, and order 5103's Ascetic Path was
+# turned down as "not an item we buy"): built again before the next pass (shop_reader.game_items_current), and an order's
+# item game_items hasn't is learned before it is decided (buyer.know_item)
 import buyer  # noqa: E402
 PATH = 1442013   # Ascetic Path (the 12-08 patch)
 tmp3 = tempfile.mkdtemp()
@@ -176,10 +173,4 @@ finally:
     ps._NAMES.clear()
     shutil.rmtree(tmp3)
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print("ok  " if ok else "FAIL", name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

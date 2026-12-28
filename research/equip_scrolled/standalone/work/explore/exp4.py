@@ -1,10 +1,4 @@
 # Archived working script (2026-11-17): paths made relative to the repo; see work/README.md. Not maintained.
-import os, sys
-_e = os.path.abspath(__file__)
-while os.path.basename(_e) != "equip_scrolled":
-    _e = os.path.dirname(_e)
-sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 from common import *
 ft = pickle.load(open(S + "/feat.pkl", "rb")); g0 = pickle.load(open(S + "/diag.pkl", "rb"))
 Ea = np.load(S + "/Ea.npy"); Ed = g0["E"]

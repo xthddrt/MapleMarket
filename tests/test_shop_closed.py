@@ -1,20 +1,19 @@
-"""A buy order's shop closing while the scraper is still in its room (owner, 2026-12-13, order 4845, a 1-mesos shop shut
-0.5 s after mini-1.2 opened it: "can we track like the time of shop being close after we visit if we are in the room at
-time of scrape ... so in the buyers tab you can say shop not there. and if you have the info like closed in .5 s"):
-packet_shop.Feed.gone_since, orders.watch_close / report_closes, central_server.order_closes and the Buyers tab's
-order rows. One that closes within a second cancels its orders (owner, 2026-12-15, order 5482): told at once
-(orders.tell_quick_close), cancelled by the server, the buyer's trip turned back (orders.watch_cancel,
-room_mover.order_trip). Offline: a recording written here, the server's post stubbed, an ops.db in a temporary folder.
+"""A buy order's shop closing while the scraper is still in its room, and how long after our visit (owner, 2026-12-13;
+order 4845, a 1-mesos shop shut 0.5 s after mini-1.2 opened it): packet_shop.Feed.gone_since, orders.watch_close /
+report_closes, central_server.order_closes and the Buyers tab's order rows. One that closes within a second cancels its
+orders (owner, 2026-12-15, order 5482): told at once (orders.tell_quick_close), cancelled by the server, the buyer's trip
+turned back (orders.watch_cancel, room_mover.order_trip). Offline: a recording written here, the server's post stubbed,
+an ops.db in a temporary folder.
 
     python tests/test_shop_closed.py      ends with FAILURES: n
 """
 import json
 import os
-import sqlite3
 import struct
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -313,9 +312,4 @@ checks.append(("...for a cancelled one: its own word, not a missed buy; by the b
 checks.append(("the page: 'shop not there', and 'closed N s after seen' beside it",
                ('no_shop: ["shop not there"' in page, "s after seen</span>" in page), (True, True)))
 
-bad = 0
-for name, got_, want in checks:
-    ok = got_ == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got_} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

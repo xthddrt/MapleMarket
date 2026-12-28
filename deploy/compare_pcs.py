@@ -26,7 +26,7 @@ def main():
     args = ap.parse_args()
     query = urllib.parse.urlencode({k: v for k, v in (("since", args.since), ("until", args.until)) if v})
     crawls = sync_client.get(sync_client.load_config(), "/api/crawls" + ("?" + query if query else ""))["crawls"]
-    t = lambda s: datetime.fromisoformat(s)
+    t = datetime.fromisoformat
     for machine in sorted({c["machine"] or "?" for c in crawls}):
         cs = [c for c in crawls if (c["machine"] or "?") == machine and c["finished_at"]]
         if len(cs) < 2:

@@ -1,8 +1,7 @@
-"""linux/net_wait.sh and the unit that uses it (linux/claude-remote-control.service: HOME-1, the Minis): Claude without
-the app starts only once the network answers (owner, 2026-12-17: "push the proper framework to github so other home and mini
-and work pc can reused it"). A stand-in for curl and Claude Code, a home folder of its own.
+"""linux/net_wait.sh and the Minis' unit that uses it (linux/claude-remote-control.service): Claude without the app starts
+only once the network answers (owner, 2026-12-17). A stand-in for curl and Claude Code, a home folder of its own.
 
-    python tests/test_net_wait.py      ends with FAILURES: n   (some 15 s)
+    python tests/test_net_wait.py      ends with FAILURES: n   (some 6 s)
 """
 import os
 import re

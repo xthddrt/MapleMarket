@@ -24,7 +24,6 @@ def main(argv=None):
     ap.add_argument("--db", default=os.path.join(X.CENTRAL, "central.db"))
     args = ap.parse_args(argv)
     d = X.build(args.db, args.hours)
-    C = {c: i for i, c in enumerate(d["cols"])}
     rows = [dict(zip(d["cols"], r)) for r in d["rows"]]
     slot = d["meta"]["slot_charge"]
     print(f"{d['meta']['since']} - {d['meta']['until']}: {len(rows):,} offers; rule: {d['meta']['rule']}")

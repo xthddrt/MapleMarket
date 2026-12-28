@@ -1,9 +1,9 @@
-"""The Fair and Variants tabs' "Equip slot" column (owner, 2026-12-22: "add another column which is the equipment slot the
-item is for. so say weapon, or cape, or nx ... and if its none, just have -"): review/chart.js's slotOf names every
-equipment type as build_game_items does, every weapon type is "Weapon", and both pages have the column. Offline."""
+"""The Fair and Variants tabs' "Equip slot" column (owner, 2026-12-22): review/chart.js's slotOf names every equipment type
+as build_game_items does, every weapon type is "Weapon", and both pages have the column, a dash without a slot. Offline."""
 import os
 import re
 import sys
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -28,8 +28,4 @@ for page, fill in (("fair.html", "withSlots(d.items)"), ("variants.html", "addSt
     checks.append((f"{page}: the rows get their slot", fill in src, True))
 checks.append(("fair.html: the slot is filled in at the first load and at a reload", read("fair.html").count("S.items = withSlots(d.items)"), 2))
 
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in bad:
-    print(f"FAIL {n}: got {got!r}, want {want!r}")
-print(f"{len(checks)} checks, FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

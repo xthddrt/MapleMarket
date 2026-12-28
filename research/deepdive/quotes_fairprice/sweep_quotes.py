@@ -1,4 +1,4 @@
-"""Sweep quote-based predictors (book quantile, age window, weighting, excluding the lifted quote) and
+"""Sweep quote-based predictors (book quantile, age window, weighting, excluding the target's own shop) and
 sales/quote blends; choose on pre-test targets, report on the test window."""
 import sys
 

@@ -1,4 +1,4 @@
-import numpy as np, pandas as pd
+import pandas as pd
 from common import MF
 fg = pd.read_pickle(MF + "/fair_grid.pkl")
 grid = fg["grid"]

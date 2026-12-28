@@ -1,4 +1,4 @@
-# Recovering the Mac after a server-down / login error (to automate later)
+# Recovering the Mac after a server-down / login error
 
 Owner, 2026-10-14: when the game shows a login error after a disconnect ("Unable to connect to the game server.
 Please try again later." or "That ID is already logged in. Please try again later."), the fix on the Mac is:
@@ -38,4 +38,4 @@ at once when the game window is gone (shop_reader), a buyer/seller looks for the
 quit and opened again (account_recover_mac._launch, LAUNCH_TRIES). The popup alone isn't taken for a maintenance (its
 reasons 2 and 3); the launcher's "The game is currently under maintenance" is: the next try is then at :10 or :40, for
 as long as it takes (2026-12-17, OWNER_DECISIONS 272-273). Else 5 tries, then 5 minutes. The Mac's window finder
-never takes a window under 500 x 300 for the game. Windows: not handled by maintenance.py yet (find() is Mac-only).
+never takes a window under 500 x 300 for the game. Windows: not handled by maintenance.py yet (find() returns None there).

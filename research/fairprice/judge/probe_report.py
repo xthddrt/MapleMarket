@@ -19,7 +19,7 @@ g = R[R.probe == 'step'].sort_values(['model','key','h'])
 g['d'] = g.groupby(['model','key']).dfair.diff().abs()
 print('step probe: max 10-min step of the response (log10), median over keys / max:',
       g.groupby('model').apply(lambda x: (round(x.groupby('key').d.max().median(),4), round(x.d.max(),4))).to_dict())
-for kind, sc, lab in [('sale', 1, 'ONE 2x SALE (+0.3 log10)'), ('quotes', 1, 'CHEAP SHOP: 5 new asks at -0.2')]:
+for kind, lab in [('sale', 'ONE 2x SALE (+0.3 log10)'), ('quotes', 'CHEAP SHOP: 5 new asks at -0.2')]:
     g = R[R.probe == kind]
     pk = g.groupby(['model','key']).dfair.apply(lambda x: x.abs().max()).groupby('model')
     at6 = g[(g.h - 6).abs() < 1e-3].groupby('model').dfair.median()

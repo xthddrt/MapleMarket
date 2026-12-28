@@ -1,14 +1,14 @@
-"""Sales per read (owner, 2026-12-06: "i only care about scraping the rooms once. i actually never intend to scrape it twice
-to see if anything has since sold ... can we not just scrap all secondary sales calculation links or any link work
-period"): sales.record_for_scan works a read out from the read alone. A slot the game server says was put up with N and
-has M left sold N - M; a screen reading's greyed row sold; a shop read twice keeps one sale a slot and item, the later
-read's, in whatever order the reads are worked out. Made-up reads in a throwaway database; ends with "FAILURES: n".
+"""Sales per read (owner, 2026-12-06): sales.record_for_scan works a read out from the read alone. A slot the game server
+says was put up with N and has M left sold N - M; a screen reading's greyed row sold; a shop read twice keeps one sale a
+slot and item, the later read's, in whatever order the reads are worked out. Made-up reads in a throwaway database; ends
+with "FAILURES: n".
 
     python tests/test_sales_per_read.py
 """
 import os
 import sqlite3
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sales  # noqa: E402
@@ -53,7 +53,7 @@ def work(db, sid):
 
 
 def held(db):
-    return sorted((k, n, q, s) for k, n, q, s in db.execute("SELECT kind, item_name, quantity, scan_id FROM sales"))
+    return sorted(db.execute("SELECT kind, item_name, quantity, scan_id FROM sales"))
 
 
 checks = []
@@ -94,17 +94,11 @@ checks.append(("a read left out (excluded, or its list not read to the end): no 
 
 # our own buys are never a sale (owner, 2026-12-10): sales.OURS says how many of a sale's units were ours
 db4 = fresh()
-sales.OURS = lambda ev: {"Ore": 35, "Gloves": 1}.get(ev["item_name"], 0) if ev["unit_price"] in (100, 9000) else (
-    4 if ev["unit_price"] == 50 else 0)
+sales.OURS = lambda ev: {100: 35, 50: 4, 9000: 1}.get(ev["unit_price"], 0)
 g = add(db4, [("Ore", 0, 100, 35), ("Ore", 0, 50, 10), ("Ore", 2, 70, 5), ("Gloves", 0, 9000, 1, "aa01")])
 checks.append(("our buys: all 35 Ore at 100 ours: no sale; 4 of 10 at 50 ours: 6 sold; at 70 none ours: 3; the Gloves ours: none",
                (work(db4, g), db4.execute("SELECT mesos FROM sales WHERE unit_price = 50").fetchone()[0]),
                ([("sold_on_first_sight", "Ore", 6, 0), ("partial_on_first_sight", "Ore", 3, 0)], 300)))
 sales.OURS = None
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

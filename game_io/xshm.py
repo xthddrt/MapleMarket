@@ -2,10 +2,8 @@
 into memory shared with us. game_io/linux.py's capture() uses it and falls back to python-xlib's GetImage when it
 gives None.
 
-Why (linux-B, i5-6500T, 2026-11-27): python-xlib reads a 1366 x 768 GetImage reply in Python, 43 ms each, and the
-mover takes one a step while it rushes through a portal, waits for the new map and leaves a room: 45% of the runner's
-main thread in a 4-minute profile (py-spy), and each room's way in and out ~0.5 s slower than on the faster PCs. Here:
-a few ms.
+Why: python-xlib reads a 1366 x 768 GetImage reply in Python, 43 ms each (linux-B, 2026-11-27), and the
+mover takes one a step on its way in and out of a room: 45% of the runner's main thread. Here: a few ms.
 
 XCB, not Xlib: Xlib ends the process when its connection breaks (the display restarted: the keeper does that after a
 GPU hang, own_display.sh when the window was closed); XCB reports it, and this connects again on the next call.
@@ -24,7 +22,7 @@ except ImportError:   # (the copy below without it: numpy, a little slower)
     cv2 = None
 
 _lock = threading.Lock()
-_state = {"conn": None, "display": None, "seg": None, "shmid": None, "addr": None, "size": 0, "off": False}
+_state = {"conn": None, "display": None, "seg": None, "addr": None, "size": 0, "off": False}
 _libs = {}
 
 IPC_PRIVATE, IPC_CREAT, IPC_RMID = 0, 0o1000, 0
@@ -82,7 +80,7 @@ def _close():
         libs["libc"].shmdt(s["addr"])
     if s["conn"]:
         libs["xcb"].xcb_disconnect(s["conn"])
-    s.update(conn=None, display=None, seg=None, shmid=None, addr=None, size=0)
+    s.update(conn=None, display=None, seg=None, addr=None, size=0)
 
 
 def _ready(size):
@@ -121,7 +119,7 @@ def _ready(size):
         libs["libc"].shmdt(addr)
         _close()
         return False
-    s.update(seg=seg, shmid=shmid, addr=addr, size=size)
+    s.update(seg=seg, addr=addr, size=size)
     return True
 
 

@@ -1,10 +1,9 @@
-"""What was offered but never seen sold, on the Fair price and Variants tabs (owner, 2026-12-23: "I want to add all items with
-at least 1 offer and variant to be included on the tabs"; OWNER_DECISIONS 315). The refresh lists what has a sale
-(research/lean/sales_fair.py) and keeps every group's offers in its state either way (its quote table: the unsold listings
-of each shop's first read, a group's last 300); this reads the groups without a sale from there when the server makes the
-two lists. Their fair is the formula's without a sale (owner, the same day: "Make sure you have fair for these items. Which would just
-be based on offer median"): the quote median over the kind's premium (fair_formula.fair). A bid still takes a sale, and they
-are in none of the files the buyers and the stores price by (the feed, equip_feed.json): only in the pages' lists and charts.
+"""What was offered but never seen sold, on the Fair price and Variants tabs (owner, 2026-12-23; OWNER_DECISIONS 315). The
+refresh lists what has a sale (research/lean/sales_fair.py) and keeps every group's offers in its state either way (its
+quote table: the unsold listings of each shop's first read, a group's last 300); this reads the groups without a sale from
+there when the server makes the two lists. Their fair is the formula's without a sale: the quote median over the kind's
+premium (fair_formula.fair). A bid still takes a sale, and they are in none of the files the buyers and the stores price by
+(the feed, equip_feed.json): only in the pages' lists and charts.
 
 Pure Python, read-only on the state (sales_fair.db)."""
 import bisect
@@ -41,7 +40,7 @@ def fair(kind, q, n):
 
 def item_rows(st, sold, info, recs, now_ms):
     """The Fair tab's rows of the items never seen sold (sales_fair.run's columns, nothing where a sale is needed). sold: the
-    keys its table has. An equipment item's fair and quote median are its typical copy's, as for a sold one: without a sale
+    keys its table has. An equipment item's fair (as a sold one's) and quote median are its typical copy's: without a sale
     the one offered most (the newest on a tie). info: {item id: (name, category, is_cash)}; recs: trade_items.item_records."""
     out, most = {}, {}
     for key, q, n, nt, kept, first in read(st, lambda k: k.split("|", 1)[0] in sold):

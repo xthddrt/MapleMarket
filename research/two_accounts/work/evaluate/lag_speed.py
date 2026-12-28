@@ -2,7 +2,7 @@
 whose next look was before H and that were taken in the 24 h before H (x1.2). Writes lag_speed.pkl {hour: (h_nx, h_sc1)}."""
 import sys, os; sys.dont_write_bytecode = True
 import numpy as np, pandas as pd
-from prep import est, physics, jd2ts, O, T0
+from prep import est, physics, jd2ts, O
 E = os.path.dirname(os.path.abspath(__file__))
 P = pd.read_pickle(E + '/prep.pkl')
 sc, nx = set(P['traded']['sc']), set(P['traded']['nx'])

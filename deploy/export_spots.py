@@ -1,8 +1,7 @@
 """The Store spots tab's data: every room look of the store search (store.look_for_space saves each to
 captures/store_space/<HHMMSS>_ch<channel>_fm<room>.png, marked: red = the stores seen, green = the free spots it
 found, magenta = players) from one day, each with what the crawl log said about it, for the owner to mark where a
-store could have opened (owner, 2026-10-13: the search found no space anywhere in an hour; "i will review all the room
-snips you have from tonight and tell you if i think a shop might been able to open there").
+store could have opened (owner, 2026-10-13).
 
 Writes central/spots_web/index.json and central/spots_web/img/<id>.jpg; deploy/push_backtest.py spots copies them to
 the server (the page: review/spots.html, deployed with deploy/push_server.py; the owner's marks are kept on the
@@ -11,7 +10,7 @@ server in review/spot_feedback.json).
     python deploy/export_spots.py [--day 2026-10-13] [--since 00:00] [--until 23:59:59] [--source desk1=<folder>] ...
 Each --source is another PC's copy (its captures/store_space/ and logs/ under <folder>, file times kept); this PC's own
 are always in, as "desk2" (ids unprefixed, as the owner's marks of 2026-10-13 night are keyed), another's ids prefixed
-by its name (owner, 2026-10-13: "get all the snips and have them all for my review").
+by its name.
 """
 import argparse
 import glob
@@ -24,7 +23,6 @@ from datetime import datetime
 import cv2
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SNIPS = os.path.join(ROOT, "captures", "store_space")
 OUT = os.path.join(ROOT, "central", "spots_web")
 JPEG_QUALITY = 72
 NAME = re.compile(r"(\d{6})_ch(\d+)_fm(\d+)\.png$")
@@ -100,8 +98,7 @@ def _pairs(text):
 
 def explain(lines, shots):
     """In plain words, from a walk-over's log lines: what it did at each spot and why no store opened there (owner,
-    2026-10-13: "for each of the walked over can you give an explanation from the logs what it did and why it didn't
-    open shop")."""
+    2026-10-13)."""
     out, stepped = [], {}
     for l in lines:
         if l.startswith("(a screenshot on a spot"):
@@ -185,7 +182,7 @@ def main():
         k = 0
         for path, hhmmss, ch, room in shots:
             # (the log's looks are in the snips' order: the next one of this channel and room, a few ahead at most;
-            # a look whose name tag wasn't seen saved no snip)
+            # a look whose name tag wasn't seen has none here: its picture is a _notag.png)
             info = None
             for j in range(k, min(k + 6, len(looks))):
                 if (looks[j]["channel"], looks[j]["room"]) == (ch, room) and looks[j]["space"].startswith("space in room"):
@@ -202,8 +199,7 @@ def main():
                             "search": (f"{machine}: " + info["search"]) if info and info["search"] else machine})
         # The screenshots taken standing on a spot it walked to (store.save_try / the not-tried ones: captures/
         # store_tries/<MMDD>_<HHMMSS>_ch<c>_fm<r>_<what>.png), each with the look it came from: same channel and room,
-        # taken within 3 min after it (owner, 2026-10-13: "the times it found a possible spot and walked over and the
-        # screenshots for that as well")
+        # taken within 3 min after it
         mine = [e for e in entries if e["machine"] == machine]
         n_try = 0
         for path in sorted(glob.glob(os.path.join(root, "captures", "store_tries", f"{a.day[5:7]}{a.day[8:]}_*.png"))):
@@ -233,9 +229,8 @@ def main():
     for e in entries:
         if e["lines"] or e.get("try_shots"):
             e["why"] = explain(e["lines"], e.get("try_shots", []))
-    looks = all_looks
     skipped = [{"channel": x["channel"], "room": x["room"], "why": x["space"], "search": f"{x['machine']}: {x['search']}"}
-               for x in looks if not x["space"].startswith("space in room")]
+               for x in all_looks if not x["space"].startswith("space in room")]
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"day": a.day, "made": datetime.now().astimezone().isoformat(timespec="seconds"),
                    "looks": entries, "not_looked": skipped,

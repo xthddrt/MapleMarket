@@ -6,7 +6,7 @@ S = sys.argv[1]
 d = json.load(open(f"{S}/series2.json"))
 CST = dt.timezone(dt.timedelta(hours=-6))
 T = lambda ms: dt.datetime.fromtimestamp(ms / 1000, CST)
-start = 1796688000000 + 86400e3   # 12-08 00:00 UTC
+start = 1796688000000 + 86400e3   # 12-09 00:00 UTC
 plt.style.use("dark_background")
 fig, ax = plt.subplots(figsize=(15, 7.4), dpi=110)
 fig.patch.set_facecolor("#161616"); ax.set_facecolor("#1b1b1b")

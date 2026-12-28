@@ -1,6 +1,6 @@
 """linux/xdg-open: Google's sign-in page handed to a game display's Chrome in English (hl=en), whatever the account's own
-language (mini-10 :7, 2026-12-13: an account set to Chinese showed "登入 - Google 帳戶", which account_recover_mac never
-took for the sign-in page). Offline: a stand-in google-chrome records the URL it was given.
+language (mini-10 :7, 2026-12-13: account_recover_mac never found the sign-in page of an account set to Chinese).
+Offline: a stand-in google-chrome records the URL it was given.
 
     .venv/bin/python tests/test_xdg_open.py
 """

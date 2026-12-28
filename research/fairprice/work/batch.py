@@ -1,5 +1,5 @@
 """Run a list of fair_v2 configurations through validate.py (pre-test folds) in parallel."""
-import sys, json, os
+import sys, json
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/fairprice')
 
@@ -8,7 +8,7 @@ def one(c):
     try:
         rs = V.run(c['kw'], c['name'])
         return '\n'.join(c['name'] + ' ' + V.fmt(r) for r in rs)
-    except Exception as e:
+    except Exception:
         import traceback
         return c['name'] + ' ERROR ' + traceback.format_exc()
 

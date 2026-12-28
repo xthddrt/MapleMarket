@@ -3,7 +3,7 @@
 # Labels are rebuilt from the shops_*.json deal lists: only deals found at the shop's first read (cls "set-up seen" /
 # "new since the last visit": a deal added to a shop we had already read is not there when the shop opens), not skipped
 # on purpose, not thin history / untradable NX; day-1 stars left out (crash).
-import sys, json, collections, bisect, gzip, csv, os, re
+import sys, json, collections, bisect, gzip, csv, os
 from array import array
 import numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *

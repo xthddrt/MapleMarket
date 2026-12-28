@@ -1,16 +1,14 @@
-"""Which items the ask's hold (A within S / 1.5 .. S x 1.5) helps (owner, 2026-12-01: "why did we include it in the first
-place. which items benefitted the most from that. was it a tradable item?"). Today's fair (Sa, 0.5 / 0.5, 1+ ask) with and
-without the hold, on every sale with 3+ before it: per item, the mesos the miss shrank by (sum of mesos x (|miss without|
-- |miss with|), shown as meso-weighted % points of that item's sales), and by kind.
+"""Which items the ask's hold (A within S / 1.5 .. S x 1.5) helps (owner, 2026-12-01: which items gained the most from it,
+and are they traded?). Today's fair (Sa, 0.5 / 0.5, 1+ ask) with and without the hold, on every sale with 3+ before it:
+per item, the mesos the miss shrank by (sum of mesos x (|miss without| - |miss with|), shown as meso-weighted % points of
+that item's sales), and by kind.
 
     <repo>/.venv-research/bin/python hold_benefit.py <outdir with parts.pkl> <equipment parts folder> <repo>
 """
 import pickle, sqlite3, sys
 import numpy as np
-import score as SC
 
 B = np.log10(1.5)
-COLS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2")
 
 
 def fairs(S, A, n):

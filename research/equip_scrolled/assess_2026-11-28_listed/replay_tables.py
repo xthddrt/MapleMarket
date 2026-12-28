@@ -1,5 +1,5 @@
 """The replay's tables: the live rule against the simple one on every equipment offer (replay.py's candidates)."""
-import math, pickle, statistics as st, sys
+import math, pickle, sys
 sys.path.insert(0, "/home/bob/MapleMarket")
 import equip_feed as EF
 d = pickle.load(open(sys.argv[1], "rb")); rows, days = d["rows"], d["days"]

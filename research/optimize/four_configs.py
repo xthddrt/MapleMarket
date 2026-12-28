@@ -1,14 +1,13 @@
 """Four first-principles strategy configurations, run on every item over the full 12 h window and its two
 halves (buys in the first / last 6 h; the first half is scored only up to its own end, horizon_end, so it never sells
-or is marked with the second half's sales: code review 1.11), then per-item / per-category / global selection
-with a cross-half check against overfitting.
+or is marked with the second half's sales: code review 1.11): one row per item, configuration and period into
+four_configs_items.csv.
 
 Objective J = realized after the 3% fee + sum over units left at T_END of min(0, conservative mark - cost)
 (the engine's net_mark_le_cost): stuck stock marked below cost counts as a loss, unrealized gains don't count.
 
     .venv/bin/python research/optimize/four_configs.py
 """
-import json
 import os
 import sys
 import time

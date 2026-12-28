@@ -1,26 +1,20 @@
-"""The buy check (owner, 2026-10-10/11). While a shop is read, at the end of each page (its rows read, cut-off names
-completed by hovering, the list still on that page), every offer is checked against the pricing feed
-(research/optimize/export_feed.py, refreshed every 15 minutes on desk1, pulled from the server's /api/feed with this
-PC's upload token). An offer at or below its item's buy limit (fair x 10^(-b x sigma), the settled rule) is a buy.
+"""The buy check. As a shop is read (from the game's messages: its whole list at once; from the screen: page by page, the
+cut-off names hovered), every offer is judged by the buy rule on the pricing feed (worked out on the central server every
+15 minutes, pulled from its /api/feed with this PC's upload token; equipment: /api/equip-feed). One the rule takes is
+printed "WOULD BUY (dry run)", written to logs/would_buy.jsonl and, on a PC that sends orders (orders.sends_orders), sent
+to the server as a buy order; one already sold or skipped goes as a "no order" row (no_order), and the buyer's patrol
+buys on the spot (spot_buy).
 
-DRY RUN unless config.local.json says "buy_live": true: a would-buy is printed in the crawl log and written to
-logs/would_buy.jsonl, nothing is clicked. Live there's no mesos limit (owner, 2026-10-11), and each offer is decided
-on its own (owner, 2026-10-11: after a "not enough mesos", a cheaper buy we can pay for is still bought): with our mesos
-read from the shop window, an offer we can't pay for is skipped and a stack is cut to the bundles we can pay for; with
-them unreadable, the buy is tried, and after the game's "not enough mesos" only offers costing at least what it refused
-are skipped (until the next reading). A refusal of a buy we thought we could pay for makes the reading unknown.
-"buy_keep_trying": true (for watching the logic) tries every buy anyway, a stack we can't pay for with one bundle.
+Bought LIVE only by a buy-order runner (ORDERS_RUNNER) whose config.local.json says "buy_live": true. There's no mesos limit
+(owner, 2026-10-11): orders we can't pay for are handed on before the trip (room_mover.py, traders.py).
 
-LIVE (the owner's steps, 2026-10-11): double-click the offer's row -> "Are you sure you want to buy it?" (a game
-message box with O K / CANCEL) -> Enter -> either bought (the row turns grey: sold out) or a message box ("You do not
-have enough Mesos.", or another one when the seller is changing the shop) -> Esc, or its OK if Esc doesn't close it
-(room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
-LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
+A LIVE BUY: double-click the offer's row -> "Are you sure you want to buy it?" (a game message box with O K / CANCEL; a
+stack's quantity box first) -> Enter -> either bought (the row turns grey: sold out) or a message box ("You do not have
+enough Mesos.", or another one when the seller is changing the shop) -> Esc, never its OK (_cancel). After a buy attempt Esc
+no longer leaves the shop: room_crawler.leave_shop clicks LEAVE STORE first. Every attempt and its outcome go to
+logs/buys.jsonl.
 
-THE BUY RULE is pricing.py's, the same for every kind and on every PC: an offer is a buy when its price each is at or
-under the bid, the lower of cap x our list price (x the chance it sells, an equipment copy's) and what leaves the
-kind's minimum profit a unit after the fee; a new item's list price is cut first; nothing is bought before the kind's
-sales are known. An item: pricing.units on its feed row (the whole offer of a stackable, one of anything else). An
+THE BUY RULE is pricing.py's, the same for every kind and on every PC. An item: pricing.units on its feed row. An
 equipment copy: equip_feed.decide on the sales of identical copies. The scraper asks it for every offer it reads
 (on_page), the server for every order (central_server._judge_order, with the lowest other offers only it holds), and
 the buyer once more before the trip (order_units).
@@ -43,7 +37,6 @@ import numpy as np
 import font_reader
 import shop_reader as sr
 import equip_feed
-import equip_value
 import pricing
 import trade_items
 import sync_client
@@ -52,83 +45,48 @@ import mem_trim
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DRY_LOG = os.path.join(ROOT, "logs", "would_buy.jsonl")
 BUY_LOG = os.path.join(ROOT, "logs", "buys.jsonl")
-PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer one every 5
-MAX_AGE_MIN = 240         # no decisions on a feed older than this (its snapshot), e.g. desk1 off (owner, 2026-10-13:
-                          #   4 h; 2026-10-12: 3 h, no haircut; was 45: an outage then stopped all buying after 45 min.
-                          #   Measured on the 2026-10-12 snapshot: a 3 h old feed keeps ~92% of the rule's value, no
-                          #   mesos-losing buy; 4 h not measured)
-                          #   The age is since the prices were last worked out (feed_age), not since the newest sale
-                          #   (owner, 2026-12-17: "i want it up asap": after 4.5 h of maintenance no shop had sold
-                          #   anything yet, and nothing was bought while the server worked the prices out every 15 min)
+PULL_EVERY_S = 300        # the server rewrites the feed every 5 minutes: look for a newer one as often
+MAX_AGE_MIN = 240         # no decisions on prices worked out longer ago than this (feed_age), e.g. the server's refresh
+                          #   stopped (owner, 2026-10-13: 4 h; a 3 h old feed was measured to keep ~92% of the rule's value)
 FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)
 BUY_TRIES = 2             # a buy that got no confirmation is tried again (the row re-checked first)
-# Test orders (owner, 2026-10-11 night: check that a buy signal from one PC makes the money account buy for real;
-# tests/order_test_send.py): an order from a machine named "<pc>-test" is bought as it is, one bundle of exactly that
-# offer (item, price, bundle; that seller or that slot), only when the bundle costs under TEST_MAX_MESOS, with the
-# usual live checks (the row re-read, the total price checked) but not the pricing rules. Never on a dry run.
-# OFF unless this PC's config.local.json says "accept_test_orders": true (owner, 2026-10-11 night: only the logic we
-# set up buys); otherwise a test order is an ordinary order, bought only if it passes every pricing rule.
+# Test orders (tests/order_test_send.py: does a buy signal from one PC make the money account buy for real?): an order from
+# a machine named "<pc>-test" is bought as it is (item, price, bundle; that seller or that slot), only while it costs under
+# TEST_MAX_MESOS, with the usual live checks but not this PC's pricing rules. Never on a dry run, and OFF unless this PC's
+# config.local.json says "accept_test_orders": true (owner, 2026-10-11).
 TEST_TAG = "-test"
-TEST_MAX_MESOS = 51   # (owner, 2026-10-12: test with an order of 50 mesos or less; was 100)
+TEST_MAX_MESOS = 51   # (owner, 2026-10-12: test with an order of 50 mesos or less)
 TEST_ORDERS = []          # the money account's test orders of the current trip (room_mover.serve_orders)
 ORDERS = []               # the trip's real orders the fast way couldn't reach: bought as the room is read (_orders)
-RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
+RESULT_WAIT_S = 1.5       # for the sale or a message box after the last Enter (neither: not bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 _equip = {"table": None, "pulled": 0.0}
-# Bought to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
-# trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
-# an item we don't trade (not NX, a stat scroll or stars, not an equipment copy the Equipment tab prices) is a buy when
-# it is at least 25% under its NPC price (NPC_CEILING) and its units bring at least NPC_MIN_PROFIT more at the NPC than
-# they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 100,000 at the NPC, at half price
-# 50,000, and a lot worth 25,000 or less there is never a buy. 25,000 since 2026-12-10 ~17:00 (OWNER_DECISIONS 163; 50,000
-# that afternoon, 162). 15,000 from 2026-12-10 morning, with the buy rule's minimum profit then (owner:
-# "increase minimum profit needed from 10k to 15k for all buy order across everything"; OWNER_DECISIONS 161). 10,000 from
-# 2026-12-07, with the buy rule's then (owner:
-# "lets set NPC trip to 10k as well"; OWNER_DECISIONS 95). 15,000 from 2026-12-03 ("add it for npc trips too. need 15k
-# min"; OWNER_DECISIONS 81: of the 18 such orders of 2026-11-27 to 12-04, 3 brought under 15,000, 34k together). 10,000
-# from 2026-11-26: "for npc buy triggers lets
-# increase it from 2k to 10k minimum"; a trip closes our store for 1.7 to 3.5 minutes, 3,400 to 7,000 of its sales:
-# research/optimize/stackable_floor/README.md). Until then an S-curve on the
-# lot's NPC value (floor 0, half-way 3,342, steepness 4.15), fitted so an order brought about 2,000: 10.6 orders a day
-# bringing 54k over 2026-11-15..25. Of the 3 real orders of 2026-11-26 (3,400 to 6,000 each) none reaches 10,000.
+# Bought to sell to an NPC (owner, 2026-11-25): an offer of an item we don't trade, or of an equipment copy with no price
+# or refused on 1 or 2 identical sales, is a buy, sent as any order, when it is at least 25% under its NPC price
+# (NPC_CEILING) and the whole lot brings at least NPC_MIN_PROFIT more at the NPC than it costs (a trip closes our store for
+# 1.7 to 3.5 minutes, 3,400 to 7,000 of its sales). So a smaller lot needs a deeper discount: at exactly 25% under it takes
+# 40,000 at the NPC, at half price 20,000, and a lot worth 10,000 or less there is never a buy.
 NPC_CEILING = 0.75        # the most it pays: 25% under the NPC price
-NPC_MIN_PROFIT = 10_000   # (owner, 2026-12-13: "npc lot you can reduce profit needed to 10k as well"; OWNER_DECISIONS 201; 15,000 below)
-#                           the least a lot must bring at the NPC over its cost, the WHOLE lot's (owner, 2026-12-12: "you can
-#                           also reduce npc lot min to 15k as well"; OWNER_DECISIONS 200; 25,000 from 2026-12-10, decision
-#                           163). At 25% under it takes 60,000 at the NPC, at half price 30,000.
+NPC_MIN_PROFIT = 10_000   # (owner, 2026-12-13; OWNER_DECISIONS 201)
 _npc = {}                 # item_id -> the game's NPC price each (game_items.npc_price; 0: none)
-HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
+HOLD_WINDOW_S = 12 * 3600  # held_recent's window
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
-_refused = {"cost": None}  # the least the game refused for "not enough mesos" while our mesos couldn't be read
 
 
-_GAME_NAME = {}   # item id -> its game name (sr.GAME_ITEMS turned round, built when first needed)
+ORDERS_RUNNER = False   # True only in a buy-order runner (task_runner.py --orders-only): the one process that may buy;
+                        # plain scrapers never do (owner, 2026-11-24)
 
 
-def game_name(item_id, name=None):
-    """An item's full game name by its id (a listing's can be cut short: "Dagger Attack Scroll: Les..."), else name."""
-    if not _GAME_NAME:
-        for n, entries in sr.GAME_ITEMS.items():
-            for e in entries:
-                _GAME_NAME.setdefault(e[0], n)
-    return _GAME_NAME.get(item_id, name) if item_id is not None else name
-
-
-ORDERS_RUNNER = False   # True only in a buy-order runner (task_runner.py --orders-only, the order scripts in tests/): the one
-                        # process that may buy (owner, 2026-11-24: "buys must happen only on buy-order runners, and plain
-                        # data scrapers must never buy"; the buyer "does absolutely nothing except execute on buy orders")
-
-
-def settings():
-    """(live, keep trying after "not enough mesos") from config.local.json; never live outside a buy-order runner
-    (ORDERS_RUNNER), whatever the config says."""
+def buys_live():
+    """Whether this PC buys (config.local.json's "buy_live"); never outside a buy-order runner (ORDERS_RUNNER), whatever
+    the config says."""
     try:
         cfg = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
     except (OSError, ValueError):
-        return False, False
-    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only") and ORDERS_RUNNER, bool(cfg.get("buy_keep_trying"))
+        return False
+    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only") and ORDERS_RUNNER
 
 
 def held_recent(item_id):
@@ -156,8 +114,8 @@ _stock = {"mtime": None, "rec": None}
 
 def stock_held(item_id):
     """Units of item_id the money account holds: the last stock record (store.record_inventory, logs/inventory.json:
-    read item by item when the store closes or opens; owner, 2026-10-12) plus the units bought since. No record yet:
-    the units bought in the last 12 h (held_recent), as before."""
+    read item by item when the store closes or opens) plus the units bought since. No record yet: the units bought in
+    the last 12 h (held_recent)."""
     path = os.path.join(ROOT, "logs", "inventory.json")
     try:
         mtime = os.path.getmtime(path)
@@ -168,7 +126,8 @@ def stock_held(item_id):
     rec = _stock["rec"]
     t0 = datetime.fromisoformat(rec["taken_at"]).timestamp()
     held_recent(item_id)   # (loads the buy log)
-    return sum(i["units"] for i in rec["items"] if i.get("item_id") == item_id) +         sum(u for t, i, u in _bought if i == item_id and t > t0)
+    return (sum(i["units"] for i in rec["items"] if i.get("item_id") == item_id)
+            + sum(u for t, i, u in _bought if i == item_id and t > t0))
 
 
 def order_units(order):
@@ -179,10 +138,9 @@ def order_units(order):
     iid = order.get("item_id")
     know_item(iid)
     if iid is not None and (order.get("purpose") == "npc" or (not is_equip(iid) and not traded(iid))):
-        # (bought to sell to an NPC: the NPC rule, whatever the item; an equipment copy too, 2026-12-14: its NPC orders
-        #  were judged by the equipment rule here, and two of three turned down)
+        # (bought to sell to an NPC: the NPC rule, whatever the item, an equipment copy too)
         units, each = int(order.get("units") or order["bundle_size"]), order["price"] / order["bundle_size"]
-        if npc_buy(iid, each, units):   # (an item we sell to an NPC: npc_buy)
+        if npc_buy(iid, each, units):
             return units, "a buy to sell to an NPC"
         if npc_price(iid) > 1:
             return 0, f"not a buy to sell to an NPC ({units} x {each:,.0f}, NPC {npc_price(iid):,})"
@@ -247,9 +205,8 @@ def _pull_feed():
 def take_prices(rows, snapshot_ms):
     """The rows of the feed the server sent with a claim (central_server.with_prices: the orders' items' price now)
     taken into our copy, so the order's check and the shop's at the trip's end use them; the rest of our copy as it
-    is. A server too slow to answer sends none: our most recent copy decides (owner, 2026-12-06: "if the server is very
-    lagged out just use the most recent price you have"). Not taken: no copy of ours yet (feed() pulls one), or rows
-    older than ours."""
+    is. A server too slow to answer sends none: our most recent copy decides (owner, 2026-12-06). Not taken: no copy of
+    ours yet (feed() pulls one), or rows older than ours."""
     held = (_feed["meta"] or {}).get("snapshot_ms")
     if _feed["meta"] is None or not rows or (held and snapshot_ms and snapshot_ms < held):
         return 0
@@ -263,7 +220,8 @@ def take_prices(rows, snapshot_ms):
 
 def feed_age(meta, now):
     """How many minutes ago a feed's prices were worked out (its "generated_ms"; "snapshot_ms", its newest sale, for a
-    table without one): old when the server's refresh stopped. A market with no sales, a maintenance, is no old feed."""
+    table without one): old when the server's refresh stopped. A market with no sales, a maintenance, is no old feed
+    (owner, 2026-12-17; OWNER_DECISIONS 280)."""
     return (now * 1000 - max(meta.get("generated_ms") or 0, meta["snapshot_ms"])) / 60000
 
 
@@ -283,7 +241,7 @@ def feed():
     age = feed_age(m, now)
     if age > MAX_AGE_MIN:
         note(f"the pricing feed is {age:.0f} min old (over {MAX_AGE_MIN}): buy check skipped")
-        import alerts   # (owner, 2026-10-12: nothing is bought while the feed is stale: flagged at once)
+        import alerts   # (nothing is bought while the feed is stale: flagged at once)
         if now - _feed.get("alerted", 0.0) >= 60:
             _feed["alerted"] = now
             alerts.record("feed_stale", f"the pricing feed is {age:.0f} min old: this PC buys nothing until it's fresh "
@@ -293,11 +251,10 @@ def feed():
 
 
 class TextItems:
-    """The equipment table's items, each kept as its JSON text and parsed when it's looked up (owner, 2026-12-11: "what
-    is using all that memory [in the runner]. and what is actually needed vs we can cut or tighten" / "Yes, build
-    them"): parsed whole, the table took 65-78 MB in every runner for 12 MB of text (860 items, 27,000 stat groups),
-    and every use reads one item: .get(str(item_id)) (equip_feed.decide, store.equip_fair). The last KEEP items looked
-    up stay parsed (a page's offers ask for the same item again). The groups are read, never changed."""
+    """The equipment table's items, each kept as its JSON text and parsed when it's looked up: parsed whole, the table took
+    65-78 MB in every runner for 12 MB of text, and every use reads one item: .get(str(item_id)) (equip_feed.decide,
+    store.equip_fair). The last KEEP items looked up stay parsed (a page's offers ask for the same item again). The
+    groups are read, never changed."""
     KEEP = 64
 
     def __init__(self, items):
@@ -379,8 +336,8 @@ def note(msg):
 
 
 def verified(it):
-    """Read exactly enough to act on: name, price and game item verified (the buy rule uses the item's fair price,
-    not a copy's stats)."""
+    """Read exactly enough to act on: name, price and game item verified (not an equipment copy's stats: on_page
+    checks those)."""
     return bool(it.get("name_checked") and it.get("price_checked") and it.get("item_id_checked")
                 and it.get("item_id") is not None)
 
@@ -398,8 +355,7 @@ DIGIT_SLIPS = {"E": "6", "G": "6", "b": "6", "O": "0", "o": "0", "D": "0", "I": 
 def read_mesos(frame, anchor, right=80):
     """Our mesos, from the shop window's coin box (under the seller's name; it shows the visitor's own mesos: 2,355 ->
     956 after a 1,399 buy, 2026-10-11), by OCR: the box as drawn and cleaned to black on white, each at four sizes,
-    letters OCR reads for digits mapped back; the first reading 3 of them agree on, else None. (A wrong
-    reading only buys less, or gets the game's "not enough mesos"; the purchase box's total is checked anyway.)"""
+    letters OCR reads for digits mapped back; the first reading 3 of them agree on, else None."""
     box = frame[anchor[1] + 73:anchor[1] + 88, anchor[0] - 4:anchor[0] + right]   # (right: our own store's box is
                                                                                     # wider; 77 cut its last digit)
     clean = np.where((box.max(axis=2) < 110)[..., None], 0, 255).astype(np.uint8).repeat(3, axis=2)
@@ -416,40 +372,17 @@ def read_mesos(frame, anchor, right=80):
     return None
 
 
-_slots = {}
-
-
-def upgrade_slots(item_id):
-    """The item's enhancement slots from the game data (None: not known)."""
-    if not _slots:
-        import sqlite3
-        _slots.update(equip_value.load_slots(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
-    return _slots.get(item_id)
-
-
 _trade = {}
-
-
-def nx_blocked(item_id):
-    """True for an NX item we must not buy: untradable after a transaction (its record in the shop's packet, or its
-    tooltip: nx_trade.untradable), or an NX item neither says yet (fail closed: the scan reads it the first time it's seen; owner,
-    2026-10-13: "we can't actually buy any items that is liek that or we won't be able to sell it")."""
-    import nx_trade
-    if not sr.ITEM_IS_CASH.get(item_id):
-        return False
-    return nx_trade.untradable(item_id) is not False
 
 
 NX_TOOLTIP_TRIES = 4   # hovers at an NX item's row before its tooltip counts as unreadable (two heights, twice)
 
 
 def nx_ready(hwnd, anchor, row, item_id, name):
-    """(True, None) if this NX item may be bought. The packet first (owner, 2026-11-26: "packets are just the most
-    accurate ... everything that can be packeted be done as a primary"): the item's record in the shop's packet
-    (nx_trade.record_status: an Elizabeth Dress at 6,000, fair 56,638, was skipped for its tooltip on 2026-11-25),
-    unless a tooltip read showed "Untradable after transaction" (never bought). No record (a shop read off the screen):
-    its tooltip, read before by any PC, else hovered now (the row in the shop window open, on the first page), read,
-    logged (nx_trade.learn) and decided on that ("if its tooltip is not logged, then log it. and then redecide").
+    """(True, None) if this NX item may be bought. The packet first (owner, 2026-11-26): the item's record in the shop's
+    packet (nx_trade.record_status), unless a tooltip read showed "Untradable after transaction" (never bought). No
+    record (a shop read off the screen): its tooltip, read before by any PC, else hovered now (the row in the shop
+    window open, on the first page), read, logged (nx_trade.learn) and decided on that.
     (False, why) if it's untradable, or nothing says. The cursor is left off the list (the buy's own row check reads
     the row)."""
     import nx_trade
@@ -466,8 +399,8 @@ def nx_ready(hwnd, anchor, row, item_id, name):
         ref = sr.grab(hwnd)
         a = sr.find_anchor(ref) or anchor
         for dy in (12, 24, 12, 24)[:NX_TOOLTIP_TRIES]:
-            # (the second try glided to straight from the first, its reference kept: owner, 2026-10-18, "you don't have
-            # to move mouse out of the way then move back"; gliding even on a FAST buy order trip: no tooltip for a jump)
+            # (the next try glided to straight from the last, the reference kept: owner, 2026-10-18; gliding even on a
+            # FAST buy order trip: the game shows no tooltip for a jump)
             cx, cy = a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + dy
             sr.glide_to(left + cx, top + cy)
             got = None
@@ -522,17 +455,17 @@ def send_order(rec, it, row, units, each, room, seller, ref):
     import orders
     if not orders.sends_orders() or sr.CURRENT_SIGN is None:
         return False
-    orders.send(order_of(rec, it, row, units, each, room, seller, ref))
+    orders.send(order_of(rec, it, row, units, room, seller, ref))
     print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
     return True
 
 
-def order_of(rec, it, row, units, each, room, seller, ref):
+def order_of(rec, it, row, units, room, seller, ref):
     """The buy order of an offer the rule takes, in the shop being read (send_order, spot_buy)."""
     sign = sr.CURRENT_SIGN or (None, None)
     return {"machine": sync_client.load_config().get("machine"),
-         "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),   # (to the ms: how fast the money
-         # account reacts is measured from it, owner 2026-10-12)
+         "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),   # (how fast the money account
+         # reacts is measured from it)
          "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
          "seller_id": sr.CURRENT_SELLER_ID,   # (the owner's account number: the shop by packets)
          "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
@@ -547,11 +480,10 @@ SPOT_LOWS_TIMEOUT_S = 3   # the patrol's ask of the server's lowest offers befor
 
 def over_low_line(batch):
     """The ids of the spot-buy orders (batch: order_of's, each with its "id") the server's low line would refuse (owner,
-    2026-12-13, order 4884 bought on the spot at 0.90 of the hour's lowest other offer: "Yes, add the check"; the line:
-    low_offers.over_line, 12.5% under the lowest other offer of the last 60 minutes), asked of the server's memory as a
-    store asks it (POST /api/lows), each order's key and price each as the server takes an order's
-    (central_server._order_key). None: no answer within SPOT_LOWS_TIMEOUT_S, or no seller account number to leave the
-    shop's own offers out by (bought as before; the server still writes the line's verdict on its order)."""
+    2026-12-13; low_offers.over_line: too close to the lowest other offer of the last 60 minutes), asked of the server's
+    memory (POST /api/lows), each order's key and price each as the server takes an order's (central_server._order_key).
+    None of them without an answer within SPOT_LOWS_TIMEOUT_S, or without the seller's account number to leave the shop's
+    own offers out by (bought all the same; the server still writes the line's verdict on its order)."""
     import low_offers
     sid = batch[0].get("seller_id") if batch else None
     if sid is None:   # shortcut: /api/lows leaves a seller out by account number only; without it the shop's own listing
@@ -566,7 +498,6 @@ def over_low_line(batch):
     if not keys:
         return set()
     try:
-        import sync_client
         d = sync_client.post(sync_client.load_config(), "/api/lows",
                              {"keys": sorted({k for k, _ in keys.values()}), "exclude": sid}, timeout=SPOT_LOWS_TIMEOUT_S)
         lows = d["lows"]
@@ -577,24 +508,22 @@ def over_low_line(batch):
 
 
 def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
-    """The buyer's patrol (owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it as a buy order so server
-    logs it after the fact"): the offers the rule takes in the shop being read, cands [(rec, it, row, units, each)],
-    bought now the way an order's offers are in an open shop: from the list's first page (first_slot 0: the server's list
-    read whole, or the screen's first page), all at once by room_crawler.buy_in_shop (each one's slot by the server's
-    list, the list turned to its page, the most profitable first); on a later page read from the screen, from the rows
-    shown (buy_order_now). Then each one's order goes to the server: done with its result when bought
-    (orders.log_bought; its id in the buy record), else, unless the server's list says it's gone, as any order for the
-    server to route (orders.send). One over the server's low line (over_low_line) isn't bought: its order goes out as
-    any order, for the server to refuse. Returns [(order, outcome)]."""
+    """The buyer's patrol (owner, 2026-12-13, OWNER_DECISIONS 203): the offers the rule takes in the shop being read, cands
+    [(rec, it, row, units, each)], bought now the way an order's offers are in an open shop: from the list's first page
+    (first_slot 0: the server's list read whole, or the screen's first page), all at once by room_crawler.buy_in_shop
+    (each one's slot by the server's list, the list turned to its page, the most profitable first); on a later page read
+    from the screen, from the rows shown (buy_order_now). Then each one's order goes to the server: done with its result
+    when bought (orders.log_bought; its id in the buy record), else, unless the server's list says it's gone, as any
+    order for the server to route (orders.send). One over the server's low line (over_low_line) isn't bought: its order
+    goes out as any order, for the server to refuse. Returns [(order, outcome)]."""
     import orders
     import room_crawler
-    import trade_items
     by_id, batch, rows = {}, [], {}
-    for rec, it, row, units, each in cands:
+    for rec, it, row, units, _ in cands:
         if trade_items.not_traded(it["item_id"]):
             continue
         k = -(len(by_id) + 1)   # (an id of its own until the server's: buy_in_shop keeps its orders apart by id)
-        by_id[k] = order_of(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
+        by_id[k] = order_of(rec, it, row, units, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
         batch.append(dict(by_id[k], id=k))
         rows[k] = it
     over = over_low_line(batch)
@@ -633,9 +562,8 @@ def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
 
 def no_order(it, first_slot, room, seller, row, units, why):
     """An offer the buy rule takes that gets no order (sold before we read it, or skipped here: why) sent the buy order's
-    way at the same moment, the Buyers tab's "no order" row (owner, 2026-12-09: "when we scan a shop it should immediately
-    tell us a buy order or no-order and have them share a path"; was: a server pass over the uploaded shops, minutes late).
-    The server keeps it beside the orders, never as one (central_server.post_orders)."""
+    way at the same moment, the Buyers tab's "no order" row (owner, 2026-12-09). The server keeps it beside
+    the orders, never as one (central_server.post_orders)."""
     import orders
     if not orders.sends_orders() or sr.CURRENT_SIGN is None:   # (as an order: only from a shop the crawler opened)
         return
@@ -651,10 +579,10 @@ def no_order(it, first_slot, room, seller, row, units, why):
 
 
 def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):
-    """An offer of an item we don't trade: sent as a buy order when it's a buy to sell to an NPC (npc_buy; a PC that
-    sends orders, a shop the crawler opened)."""
+    """An offer of an item we don't trade, or of an equipment copy with no price or refused on 1 or 2 identical sales: sent
+    as a buy order when it's a buy to sell to an NPC (npc_buy; a PC that sends orders, a shop the crawler opened)."""
     import orders
-    units = int((it.get("quantity") or 0) or it["bundle_size"])
+    units = int(it.get("quantity") or it["bundle_size"])
     if sr.CURRENT_SIGN is None or not orders.sends_orders() or not npc_buy(it["item_id"], each, units):
         return
     npc, sign = npc_price(it["item_id"]), sr.CURRENT_SIGN
@@ -674,12 +602,10 @@ _trade_gen = [None]   # (the game_items read-in _trade was made from: shop_reade
 
 
 def traded(item_id):
-    """True if we buy this item (trade_items.buy_ids: NX items and the stat scrolls we buy, owner 2026-10-11 / 12; stars
-    and bullets, 2026-11-19; the Etc and Use items, trade_items.is_etc, 2026-12-06; less trade_items.NOT_TRADED). Made
-    again when game_items is read in again (a game patch's new items: shop_reader.game_items_current)."""
+    """True if we buy this item (trade_items.buy_ids). The list is made again when game_items is read in again (a game
+    patch's new items: shop_reader.game_items_current)."""
     if not _trade or _trade_gen[0] != sr.GAME_ITEMS_GEN[0]:
         import sqlite3
-        import trade_items
         _trade.clear()
         _trade.update(trade_items.buy_ids(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
         _trade_gen[0] = sr.GAME_ITEMS_GEN[0]
@@ -689,8 +615,8 @@ def traded(item_id):
 def know_item(item_id):
     """An order's item our game_items hasn't (the sending PC's has: a game patch since ours was built): game_items built
     again from this display's game data, once per change of it (packet_shop.refresh_items), so the order is decided on
-    the item as the scraper saw it (owner, 2026-12-14: "make sure traders can trade what scrapers send and all new items
-    are automatically included"; order 5103, an Ascetic Path, turned down as "not an item we buy"). True when known."""
+    the item as the scraper saw it (owner, 2026-12-14; order 5103 was turned down as "not an item we buy"). True when
+    known."""
     if item_id is None or item_id in sr.ITEM_CATEGORIES or item_id in sr.ITEM_IS_CASH:   # (both read in together)
         return True
     import packet_shop
@@ -698,7 +624,7 @@ def know_item(item_id):
 
 
 def is_equip(item_id):
-    """Regular equipment (not NX): priced and bought by the Equipment tab's rule (equip_feed.py), not by the feed."""
+    """Regular equipment (not NX): priced and bought by equip_feed.py's rule, not by the feed."""
     return sr.ITEM_CATEGORIES.get(item_id) == "Equip" and not sr.ITEM_IS_CASH.get(item_id)
 
 
@@ -724,20 +650,23 @@ def accepts_test_orders():
     return cfg.get("accept_test_orders") is True
 
 
+def _offer_of(it, o, seller, first_slot):
+    """True when the page's row it, unsold and verified, is order o's offer: by its seller or (a name misread) its slot."""
+    return (not it.get("sold") and verified(it) and it.get("bundle_size")
+            and (it["item_id"], it.get("price"), it["bundle_size"]) == (o["item_id"], o["price"], o["bundle_size"])
+            and (seller == o["seller"] or first_slot + it["position"] + 1 == o["slot"]))
+
+
 def _test_orders(page, first_slot, hwnd, anchor, seller, room):
     """Buy this page's offer of each waiting test order (TEST_ORDERS), one bundle; each order is done after one
     look at its offer (bought or not). Returns the buy attempts made."""
-    live, _ = settings()
+    live = buys_live()
     attempts = 0
     for o in list(TEST_ORDERS):
         for it in page:
-            if it.get("sold") or not verified(it) or not it.get("bundle_size"):
-                continue
-            if (it["item_id"], it.get("price"), it["bundle_size"]) != (o["item_id"], o["price"], o["bundle_size"]):
+            if not _offer_of(it, o, seller, first_slot):
                 continue
             slot = first_slot + it["position"] + 1
-            if seller != o["seller"] and slot != o["slot"]:
-                continue
             rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
                    "seller": seller, "slot": slot, "item_id": it["item_id"], "name": it["item_name"], "kind": "test order",
                    "price_each": round(it["price"] / it["bundle_size"], 2), "bundle_size": it["bundle_size"],
@@ -750,7 +679,7 @@ def _test_orders(page, first_slot, hwnd, anchor, seller, room):
             elif _stopped():
                 rec["skipped"] = f"test order: buying stopped: {_stopped()}"
             else:
-                available = (it.get("quantity") or 0) or it["bundle_size"]
+                available = it.get("quantity") or it["bundle_size"]
                 try:
                     rec["outcome"] = buy_row(hwnd, anchor, it["position"], 1, it["price"], available - it["bundle_size"],
                                              expect=it)
@@ -768,21 +697,16 @@ def _test_orders(page, first_slot, hwnd, anchor, seller, room):
 
 def _orders(page, first_slot, hwnd, anchor, seller, room):
     """The careful way's buy (room_crawler.crawl_room for the orders fast_order_visit couldn't reach): this page's
-    offer of each such order, bought as sent (buy_order_now). Until 2026-11-25 nothing bought them there: order 124
-    read its offer in the shop, "WOULD BUY (dry run)", and was reported not seen. Returns the buy attempts made."""
+    offer of each such order, bought as sent (buy_order_now). Returns the buy attempts made."""
     attempts = 0
     for o in sorted(ORDERS, key=lambda o: -(o.get("expected_profit") or 0)):   # (the most profitable first, as
-        #  room_crawler.next_order: owner, 2026-12-10, "in order from most expected profit")
+        #  room_crawler.next_order: owner, 2026-12-10)
         for it in page:
-            if it.get("sold") or not verified(it) or not it.get("bundle_size"):
+            if not _offer_of(it, o, seller, first_slot):
                 continue
-            if (it["item_id"], it.get("price"), it["bundle_size"]) != (o["item_id"], o["price"], o["bundle_size"]):
-                continue
-            if seller != o["seller"] and first_slot + it["position"] + 1 != o["slot"]:
-                continue
+            slot = first_slot + it["position"] + 1
             outcome = buy_order_now(hwnd, anchor, o, it["position"], it.get("quantity"), room)
-            print(f"      BUY {outcome}: {o['item_name']} slot {first_slot + it['position'] + 1} (order {o['id']}, "
-                  "the careful way)", flush=True)
+            print(f"      BUY {outcome}: {o['item_name']} slot {slot} (order {o['id']}, the careful way)", flush=True)
             clear_box(hwnd)
             ORDERS.remove(o)
             attempts += 1
@@ -791,8 +715,9 @@ def _orders(page, first_slot, hwnd, anchor, seller, room):
 
 
 def on_page(page, first_slot, hwnd, anchor, seller, room):
-    """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buy attempts
-    made (live; 0 in a dry run): the page may have changed (shop_reader then looks at it again before turning it)."""
+    """shop_reader.BUY_HOOK: called at the end of each page of a shop read from the screen, once for a shop read from the
+    game's messages. Returns the number of buy attempts made for the trip's orders (0 after a spot buy): the page may have
+    changed (shop_reader then looks at it again before turning it)."""
     if TEST_ORDERS:
         tried = _test_orders(page, first_slot, hwnd, anchor, seller, room)
         if tried:
@@ -820,7 +745,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         gone = bool(it.get("sold"))   # (sold before we read it: judged the same, a "no order" if the rule takes it)
         each = it["price"] / it["bundle_size"]
         slot = first_slot + it["position"] + 1
-        available = (it.get("quantity") or 0) or it["bundle_size"]
+        available = it.get("quantity") or it["bundle_size"]
         eq, short = None, None
         if is_equip(it["item_id"]):
             # THE RULE for an equipment copy (equip_feed.decide: pricing.py's steps on the sales of identical copies,
@@ -830,7 +755,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 continue
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"),
                                             first_seen_ms=(items.get(it["item_id"]) or {}).get("first_seen_ms"))
-            if not ok and (eq is None or eq["share"] < 1) and not gone:   # (a copy the Equipment tab doesn't price: one we
+            if not ok and (eq is None or eq["share"] < 1) and not gone:   # (a copy equip_feed.decide doesn't price: one we
                 #  don't trade; or one of 1 or 2 identical sales its share of the bid doesn't take, priced since
                 #  OWNER_DECISIONS 302: to an NPC as before it)
                 npc_offer(it, each, slot, room, seller, hwnd, anchor)
@@ -839,7 +764,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                     print(f"      near miss (equipment): {it['item_name']} slot {slot} at {each:,.0f}: {why} "
                           f"(our list price {eq['list']:,.0f}, {eq['n']} identical sales)", flush=True)
                 continue
-            # (its fair, the order's too: the price our store lists it at)
+            # (its fair, the order's too: the list price of pricing.py's step 3, not our store's)
             row, bid, units = {"kind": "equip piece", "fair": eq["list"]}, eq["bid_now"], it["bundle_size"]
         else:
             if not traded(it["item_id"]):
@@ -848,7 +773,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 continue   # (only what we buy: trade_items.buy_ids)
             row = items.get(it["item_id"])
             if row is None or row["kind"] == "equip piece":
-                continue   # (no price for it; or another piece, e.g. a chair: no rule for it, never bought)
+                continue   # (no price for it; or an Etc or Use item that doesn't stack: no rule for it, never bought)
             # THE RULE for an item (pricing.units): the whole offer of a stackable, one of anything else
             want, why, p = pricing.units(row, available, each, at_ms=now_ms, item_id=it["item_id"])
             row, bid = dict(row, fair=p["list"]), p["bid"]   # (its fair, the order's too: our list price)
@@ -859,7 +784,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             short = None if want else why   # (a buy but for the sales known: logged, and a "no order" row)
             units = (int(available // it["bundle_size"]) if row["kind"] == "stackable" else 1) * it["bundle_size"]
         if gone:
-            no_order(it, first_slot, room, seller, row, units or available, "sold before we read it")
+            no_order(it, first_slot, room, seller, row, units, "sold before we read it")
             continue
         rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
                "seller": seller, "slot": slot, "item_id": it["item_id"], "name": it["item_name"],
@@ -867,12 +792,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "fair": row["fair"], "buy_limit": round(bid, 1), "below_fair_pct": round(100 * (1 - each / row["fair"]), 1),
                "units": units, "cost": round(units * each),
                "expected_profit": round(pricing.profit(row["fair"], each, units)),
-               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "skipped": short or (None if units else "no whole bundle"),
-               "equip": eq}
+               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "skipped": short, "equip": eq}
         if not rec["skipped"] and sr.ITEM_IS_CASH.get(it["item_id"]):
-            # (an NX deal: bought only if tradable after a transaction; its tooltip read now if this PC hasn't yet, so a
-            # good buy isn't skipped for want of it; owner, 2026-10-13: "read tool tip if havent yet. then buy it if its
-            # is tradable. don't skip good buys". Before a PC sends it as a buy order.)
+            # (an NX deal: only if tradable after a transaction; its tooltip read now if nothing says yet, so a good buy
+            # isn't skipped for want of it: owner, 2026-10-13)
             ok, why = nx_ready(hwnd, anchor, it["position"], it["item_id"], it["item_name"])
             if not ok:
                 rec["skipped"] = why
@@ -887,10 +810,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             spot.append((rec, it, row, units, each))
             continue
         if not rec["skipped"]:
-            # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
             send_order(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
         else:
-            no_order(it, first_slot, room, seller, row, units or available, rec["skipped"])
+            no_order(it, first_slot, room, seller, row, units, rec["skipped"])
         print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(our list price {row['fair']:,.0f}, bid {bid:,.0f}, {rec['below_fair_pct']}% below)"
               + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "
@@ -908,9 +830,8 @@ NEAR_MISS = 1.10   # an offer priced under this x the bid that isn't a buy: logg
 
 
 def near_miss(it, slot, each, bid, list_price, why):
-    """An offer close to the bid that isn't a buy: a line with the numbers that decided it (owner, 2026-10-15: "not
-    acted on, i don't understand why were they not": our list price, the bid it gives and the feed's age, so every "why
-    not" can be answered afterwards; the server keeps these lines)."""
+    """An offer close to the bid that isn't a buy: a line with the numbers that decided it, so every "why not" can be
+    answered afterwards (owner, 2026-10-15; the server keeps these lines)."""
     try:
         if not bid or each > NEAR_MISS * bid:
             return
@@ -930,19 +851,16 @@ def low_key(it, row):
 
 
 def own_store(seller):
-    """True if the seller is one of our own characters (money_swap.ACCOUNTS and trade_items.OUR_SELLERS: AMWF, Thrifty,
-    Brahma, Counterfeits): its store sells our own stock, buying it back pays the 3% fee for nothing (review L5,
-    2026-10-12)."""
+    """True if the seller is one of our own characters (money_swap.ACCOUNTS and trade_items.OUR_SELLERS): its store sells
+    our own stock, buying it back pays the 3% fee for nothing."""
     import money_swap
-    import trade_items
     return (seller or "").strip().lower() in {a.lower() for a in tuple(money_swap.ACCOUNTS) + trade_items.OUR_SELLERS}
 
 
 def clear_box(hwnd):
     """A message box left open before a buy (a failed buy's own box, a game message such as "The room could not be
     found."): closed with Esc only, never its OK (a purchase box's OK buys; Esc cancels it). True if none is open now.
-    Owner, 2026-10-15: orders 442/443 were lost because the first buy's box stayed open and every later buy in that
-    shop refused to click ("a message box is already open")."""
+    A box left open makes every later buy in the shop refuse to click (orders 442/443, 2026-10-15)."""
     import room_crawler as rc
     try:
         rc.dismiss_popup(hwnd, allow_ok=False)
@@ -953,9 +871,9 @@ def clear_box(hwnd):
 
 class Stock:
     """What's left of an order's offer while we're buying it, asked of the server's newest list of the shop as the quantity is
-    typed and once it's entered (order 6018, 2026-12-17: 14 Ancient Scrolls, one sold 0.7 s before Brahma typed 14; "You
-    may only enter a number equal to or lower than 13", read and closed in 5 s, the 13 gone to Illusionists meanwhile;
-    owner: "I want to make sure we buy whatever there is"). asked: the items typed last, for the buy's record."""
+    typed and once it's entered: the game refuses a number over what's left, and reading and closing its box takes 5 s
+    (order 6018, 2026-12-17: 14 typed, one sold just before, the 13 lost meanwhile). asked: the items typed last, for the
+    buy's record."""
 
     def __init__(self, order):
         self.order, self.asked = order, None
@@ -969,17 +887,15 @@ class Stock:
 
 
 def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=None):
-    """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
-    order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
-    order_units), from the row shown now. Not re-decided and no mesos read first (the game says if they're short);
-    still buy_row's own checks before its click: the row is the order's offer (same bundle, price and name, row_matches)
-    and not sold, and the total the game asks is the one expected. Logged as any buy (BUY_LOG: the stock, the profit
-    ledger, the order's outcome). listed: the server's list says this row is the offer (packet_shop.order_slot) and its
-    page is shown: no reading of the row refuses it (owner, 2026-11-26: "if packets fully agree then you should buy";
-    order 155's cut name "...Gl..." read "...GI..." lost it). after(rec): called with the record once it has its
-    outcome, before it is logged; what it returns, the order's id (spot_buy: the order sent after the fact). Returns the
-    outcome."""
-    live, _ = settings()
+    """A buy order's offer, bought on the spot, not judged again (owner, 2026-10-12): the order's units, as many as are
+    still offered (the buy rule decided them on the sending PC, and here before the trip: order_units), from the row
+    shown now. No mesos read first (the game says if they're short); still buy_row_rush's own checks before its click: the
+    row is the order's offer (same bundle, price and name, row_matches) and not sold. Logged as any buy (BUY_LOG: the
+    stock, the profit ledger, the order's outcome). listed: the server's list says this row is the offer
+    (packet_shop.order_slot) and its page is shown: no reading of the row refuses it (owner, 2026-11-26: order 155 was
+    lost to a cut name misread). after(rec): called with the record once it has its outcome, before it is logged; what it
+    returns, the order's id (spot_buy: the order sent after the fact). Returns the outcome."""
+    live = buys_live()
     if own_store(order.get("seller")):
         return "not bought: our own money account's store"
     bundle = order["bundle_size"]
@@ -1013,7 +929,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=
         rec["skipped"] = f"buying stopped: {_stopped()}"
     elif not bundles:
         rec["skipped"] = "no whole bundle left"
-    if not rec["skipped"] and sr.ITEM_IS_CASH.get(order["item_id"]):   # (an NX order: its tooltip read first if not yet)
+    if not rec["skipped"] and sr.ITEM_IS_CASH.get(order["item_id"]):   # (an NX order: only one we can sell on)
         ok, why = nx_ready(hwnd, anchor, row, order["item_id"], order["item_name"])
         if not ok:
             rec["skipped"] = why
@@ -1048,22 +964,19 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=
     if rec["outcome"] == "bought":
         held_recent(order["item_id"])   # (loads _bought if it isn't yet)
         _bought.append((time.time(), order["item_id"], units))
-        if LAST_MESOS[0] is not None:   # (what's left, as on_page does: else the reading after a buy that spent ~90%
+        if LAST_MESOS[0] is not None:   # (what's left: else the reading after a buy that spent ~90%
             set_mesos(max(0, LAST_MESOS[0] - rec["cost"]), "spent")   # of it looked like a dropped digit, discarded)
         frame = sr.grab(hwnd)
 
-        def read_left():   # (after the buy, in the background: what's left, for the store's STORE_AT_MESOS trigger; the trip
-            one = read_mesos(frame, anchor)   # doesn't wait for the reading, ~2 s)
+        def read_left():   # (what's left, in the background: the trip doesn't wait for the reading, ~2 s)
+            one = read_mesos(frame, anchor)
             known = LAST_MESOS[0]
             if one is not None and not (known and abs(one * 10 - known) <= max(5_000, 0.03 * known)):
                 set_mesos(one, "read")
         if not mesos_from_server():   # (the server's own number when its messages are recorded: nothing to read)
-            import threading
             threading.Thread(target=read_left, daemon=True).start()
-    elif out_of_mesos(rec["outcome"]):
-        _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
-        if rec["cost"] <= STORE_AT_MESOS:
-            set_mesos(rec["cost"] - 1, "refused")
+    elif out_of_mesos(rec["outcome"]) and rec["cost"] <= STORE_AT_MESOS:
+        set_mesos(rec["cost"] - 1, "refused")
     if after is not None:
         rec["order_id"] = after(rec)
     _log(BUY_LOG, rec)
@@ -1078,27 +991,23 @@ def order_gone(order, why):
                    "skipped": why})
 
 
-STORE_AT_MESOS = 25_000   # at or under this, the scrape stops and the store opens (owner, 2026-10-12: 25,000, was
-                          #   50,000, before that 10,000); with two money accounts money_swap.SWAP_AT_MESOS (the same)
-                          #   asks for a swap instead
+STORE_AT_MESOS = 25_000   # one money account alone: at or under this, the scrape stops and the store opens (owner,
+                          #   2026-10-12; turned off in room_mover). A refused buy that cost no more than this tells our
+                          #   mesos (buy_order_now)
 LAST_MESOS = [None]       # the money account's mesos as last read (or left after a buy); None: not known yet
 _MESOS_OK = [False]       # LAST_MESOS confirmed (mesos_confirmed)
-_SUBSTITUTED = [False]    # checked_mesos's last answer was the tracked value (its reading a dropped digit), not a reading
 MESOS_AGREE = (2_000, 0.03)   # two readings agree within max(2,000, 3%)
 
 
 def set_mesos(value, how):
     """LAST_MESOS = value, and whether it's confirmed (mesos_confirmed): how "read" (a reading of the shop window: it
     confirms only when it agrees with the value tracked before it, MESOS_AGREE; the first reading, or one that jumps,
-    waits for the next), "refused" (the game's own "not enough mesos": the value is below that cost), "spent" (the tracked
-    value less a buy: as confirmed as the value it came from), "confirmed" (read twice alike already, e.g. the store
-    window's cash). Review M7, 2026-10-12: one 10x misread (79,640 read 2,564) must not start a swap."""
+    waits for the next: one misread must not start a swap), "refused" (the game's own "not enough mesos": the value is
+    below that cost), "spent" (the tracked value less a buy: as confirmed as the value it came from), "confirmed" (sure
+    already, e.g. the store window's cash)."""
     prev, prev_ok = LAST_MESOS[0], _MESOS_OK[0]
     if how == "read":
-        if _SUBSTITUTED[0]:
-            ok = prev_ok   # (the tracked value kept: nothing new about it)
-        else:
-            ok = prev is not None and abs(value - prev) <= max(MESOS_AGREE[0], MESOS_AGREE[1] * max(value, prev))
+        ok = prev is not None and abs(value - prev) <= max(MESOS_AGREE[0], MESOS_AGREE[1] * max(value, prev))
     elif how in ("refused", "confirmed"):
         ok = True
     elif how == "spent":
@@ -1113,9 +1022,8 @@ _SERVER_MESOS_AT = [0]   # (time_ns of the server's reading LAST_MESOS last took
 
 def mesos_from_server():
     """LAST_MESOS from the game's own messages when they hold a newer value than the one taken (packet_shop.mesos_now;
-    owner, 2026-11-25: "it should be in packet data. so just have that number because you need to only follow a buy
-    trigger if you have enough mesos for it"). True if the messages tell our mesos at all (then nothing is read off
-    the screen for them). Never stops a buy: guarded."""
+    owner, 2026-11-25). True if the messages tell our mesos at all (then nothing is read off the screen for them).
+    Never stops a buy: guarded."""
     try:
         import packet_shop
         got = packet_shop.mesos_now()
@@ -1139,29 +1047,13 @@ def mesos_low():
 
 
 class StoreTime(Exception):
-    """Raised between rooms when mesos_low(): the run stops scraping and opens the store (task_runner)."""
-
-
-def checked_mesos(hwnd, anchor):
-    """Our mesos from the shop window, checked: a reading about a tenth of the one tracked (LAST_MESOS, after the buys
-    since) is a dropped last digit (2026-10-12 09:18: 85,640 read 8,564 and the scrape stopped "under 10,000" with
-    79,640 left; 21,539 for ~215,000), so the tracked one is used. (read_mesos's box now 3 px wider: the cut digit.)"""
-    one = read_mesos(sr.grab(hwnd), anchor)
-    known = LAST_MESOS[0]
-    # (a reading that agrees with the tracked one is never a dropped digit: at 102 mesos, 1,020 is within 5,000 of 102
-    # and every reading was taken for one, so it never confirmed, 2026-10-13)
-    agrees = one is not None and known is not None and abs(one - known) <= max(MESOS_AGREE[0], MESOS_AGREE[1] * known)
-    if one is not None and known and not agrees and abs(one * 10 - known) <= max(5_000, 0.03 * known):
-        note(f"mesos read {one:,}: a dropped digit of the {known:,} tracked; using {known:,}")
-        _SUBSTITUTED[0] = True
-        return known
-    _SUBSTITUTED[0] = False
-    return one
+    """Raised between rooms when mesos_low() (turned off in room_mover): the run stops scraping and opens the store
+    (task_runner)."""
 
 
 def out_of_mesos(outcome):
-    """True for the game's "You do not have enough Mesos." only. (Any "meso" in the outcome also matched a buy
-    cancelled over a misread total, "...The total price is 2,500 mesos...", and stopped every buy for the run.)"""
+    """True for the game's "You do not have enough Mesos." only, not any "meso": a buy cancelled over a misread total
+    has "...The total price is 2,500 mesos..." in its outcome."""
     return outcome.startswith("message:") and re.search(r"enough\s*meso", outcome, re.I) is not None
 
 
@@ -1174,7 +1066,7 @@ def row_matches(row, it):
     price_line = price_line or sr.price_from_visible(row[21:38, tx:sr.TEXT_END])
     if price_line is None or sr.parse_qty_price(price_line) != (it["bundle_size"], it["price"]):
         return False
-    shown = re.sub(r"(\.+|…)$", "", name or "").rstrip()
+    shown = sr.name_start(name or "")
     same = lambda s: s.replace("I", "l")   # noqa: E731  (capital I and small l are one shape: font_reader.fix_capital_i)
     return name is None or same(name) == same(it["item_name"]) or (
         shown != name and same(it["item_name"]).startswith(same(shown)))
@@ -1192,10 +1084,9 @@ def _type_number(n):
 
 
 def _shot(hwnd, tag, frames):
-    """Screenshots of a failed buy's steps (captures/<date>/failed/<time>_buy_<tag>_<n>.png), to see what the game
-    showed."""
+    """Screenshots of a failed buy's steps (captures/<date>/failed/<time>_buy_<tag>_<n>_<label>.png), and of the screen
+    now. Returns their folder, or None if they couldn't be saved."""
     try:
-        import cv2
         folder = os.path.join(sr.CAPTURE_DIR, datetime.now().strftime("%Y-%m-%d"), "failed")
         os.makedirs(folder, exist_ok=True)
         stamp = datetime.now().strftime("%H%M%S")
@@ -1208,11 +1099,10 @@ def _shot(hwnd, tag, frames):
 
 def _row_ref(hwnd, anchor, position):
     """The offer's row as the screen shows it now (icon, name, price: ~204x38 px), as base64 WebP (~2-5 KB), for its buy
-    order: the one picture the server keeps (owner, 2026-11-24: "for reference for buy trigger see what is the minimal
-    storage we need"). None when the row isn't on screen (past the first page) or anything fails: never in a buy's way."""
+    order (owner, 2026-11-24). None when the row isn't on screen (past the first page) or anything fails: never in a
+    buy's way."""
     try:
         import base64
-        import cv2
         if anchor is None or position is None or not 0 <= int(position) < sr.VISIBLE_ROWS:
             return None
         row = sr.row_images(sr.grab(hwnd), anchor)[int(position)]
@@ -1222,13 +1112,11 @@ def _row_ref(hwnd, anchor, position):
         return None
 
 
-# ---------- every buy trigger recorded (owner, 2026-10-17: "fully record each buy trigger and screenshot and log every
-# action we do with a corresponding screenshot ... we need to have a very accurate way of knowing exactly why we missed
-# what we missed") ----------
+# ---------- every buy trigger recorded, to know exactly why a buy was missed (owner, 2026-10-17) ----------
 # One folder per trigger (a buy order's buy too): captures/<date>/triggers/<time>_<kind>_<item>/ with trigger.json (the
-# offer and the rule's numbers), actions.jsonl (every step: time since the trigger, what was done or seen, its
-# screenshot's file) and the screenshots; the outcome last. The pictures are written by a background thread, so the buy
-# isn't slowed by them. Nothing here may stop a buy: every call is guarded.
+# offer and the rule's numbers) and actions.jsonl (every step: time since the trigger, what was done or seen; the outcome
+# last), and each step's screenshot when shop_reader.SAVE_SHOP_IMAGES is on. A background thread writes the pictures, so
+# the buy isn't slowed by them. Nothing here may stop a buy: every call is guarded.
 TRIGGER_DIR = "triggers"
 _SAVE_Q = queue.Queue()
 
@@ -1244,12 +1132,10 @@ def _saver():
 
 threading.Thread(target=_saver, daemon=True, name="trigger-shots").start()
 
-# A buy order not bought, on screen (owner, 2026-12-02: "make sure when we are getting new error or missing trades we are
-# taking screenshot for investigation"): the page at its offer (if we got that far) and the screen as it ended, in
-# captures/<day>/failed/<time>_order<id>_<n>_<why>.png; pc_share sends those to the server (kept a week, as every failure
-# shot) and the Buyers tab shows them with the order. Only misses: a bought order keeps none (SAVE_SHOP_IMAGES, the owner's
-# 2026-11-24 "don't have it screenshot anything that isn't going to be saved in server"). A shop not there: the room as the
-# trip leaves it, ringed where the shop stood (owner, 2026-12-16; room_mover.order_trip), not the Entrance after it.
+# A buy order not bought, on screen (owner, 2026-12-02): the page at its offer (if we got that far) and the screen as it
+# ended, in captures/<day>/failed/<time>_order<id>_<n>_<why>.png; pc_share sends those to the server (kept a week) and the
+# Buyers tab shows them with the order. A shop not there: the room as the trip leaves it, ringed where the shop stood
+# (owner, 2026-12-16; room_mover.order_trip), not the Entrance after it.
 MISS_SHOTS = True
 _SHOT_IDS = set()   # the orders shot already (one set of pictures an order)
 
@@ -1300,7 +1186,7 @@ class Trace:
     def step(self, what, frame=None, **info):
         self.n += 1
         png = None
-        if frame is not None and sr.SAVE_SHOP_IMAGES:   # (no screenshots kept since 2026-11-24: the steps' text only)
+        if frame is not None and sr.SAVE_SHOP_IMAGES:
             png = f"{self.n:02d}_{re.sub(r'[^A-Za-z0-9]+', '_', what)[:40].strip('_')}.png"
             _SAVE_Q.put((os.path.join(self.dir, png), frame))
         rec = {"n": self.n, "at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
@@ -1373,9 +1259,8 @@ def _stopped():
 
 def _cancel(hwnd):
     """Close the box open now without buying: Esc only, its OK is never clicked inside a buy (whatever OCR reads its
-    text as). A box still open after that stops all buying, also after a restart (the flag file NEVER_OK_FLAG, until
-    the owner closes the box by hand and deletes it): the next buy's Enter would confirm it (code review
-    2026-10-11)."""
+    text as). A box still open after that stops all buying, also after a restart (_stopped): the next buy's Enter would
+    confirm it."""
     import room_crawler as rc
     try:
         rc.dismiss_popup(hwnd, allow_ok=False)
@@ -1384,8 +1269,8 @@ def _cancel(hwnd):
     if _stop["why"] is None and rc.popup_ok_button(sr.grab(hwnd)) is not None:
         _stop["why"] = "a message box is still open"
     if _stop["why"]:
-        rc.NEVER_OK[0] = True   # (the box may be a purchase box: nobody clicks a box's OK from now on, also after a
-        try:                    # restart, until the owner closes it by hand and deletes the flag file)
+        rc.NEVER_OK[0] = True   # (it may be a purchase box: nobody clicks a box's OK from now on)
+        try:
             os.makedirs(os.path.dirname(rc.NEVER_OK_FLAG), exist_ok=True)
             with open(rc.NEVER_OK_FLAG, "w", encoding="utf-8") as f:
                 f.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} {_stop['why']}\n")
@@ -1406,15 +1291,13 @@ def _close_boxes(hwnd):
     _cancel(hwnd)
 
 
-# A buy counts only when our mesos change (owner, 2026-10-14: orders 329 and 333 were logged bought by both money
-# accounts racing for them, but only AMWF paid: the row greys out for the slower one too when the other buys it). The
-# shop window's coin box shows the visitor's own mesos (read_mesos); nothing else changes it while we look at someone's
-# shop. Its picture before the click is compared with the screen after "bought" was seen: unchanged MESOS_CONFIRM_S
-# later (a message box closed first) = nothing was spent.
+# On the screen, a buy counts only when our mesos change (owner, 2026-10-14): the row greys out just the same when another
+# buyer gets it. The shop window's coin box shows the visitor's own mesos (read_mesos); nothing else changes it while we
+# look at someone's shop. Its picture before the click is compared with the screen after "bought" was seen: unchanged
+# MESOS_CONFIRM_S later (a message box closed first) = nothing was spent.
 MESOS_CONFIRM_S = 3.0
 MESOS_BOX_PIXELS = 6     # this many of the coin box's pixels changed sharply (MESOS_PIXEL_DIFF) = the mesos changed:
-MESOS_PIXEL_DIFF = 60    #   a real buy changed 33-38 (desk1 08:44, 96,809 -> 86,810 and 86,810 -> 66,811), no buy 0; the
-                         #   first rule, a mean difference over 8, missed both (mean 7.7 and 6.7: only a few digits move)
+MESOS_PIXEL_DIFF = 60    #   a real buy changed 33-38, no buy 0 (fewer: _digits_down)
 
 
 def _coin_box(frame, anchor):
@@ -1428,9 +1311,9 @@ def _box_changed(a, b):
             and int((np.abs(a - b).max(axis=2) > MESOS_PIXEL_DIFF).sum()) >= MESOS_BOX_PIXELS)
 
 
-def _spent(hwnd, anchor, before):
-    """(True: our coin box changed after the buy, the mesos went down; False: unchanged MESOS_CONFIRM_S after any message
-    box was read and closed: nothing was spent; the message's text or None). before None: not checked, True."""
+def _spent(hwnd, before):
+    """(True: our coin box changed after the buy, the mesos went down; False: unchanged for MESOS_CONFIRM_S, any message
+    box meanwhile read and closed: nothing was spent; the message's text or None). before None: not checked, True."""
     if before is None:
         return True, None
     import room_crawler as rc
@@ -1444,8 +1327,8 @@ def _spent(hwnd, anchor, before):
             time.sleep(0.2)
             continue
         a = sr.find_anchor(f)
-        # (no shop window: its coin box isn't there to read, and what shows at its place isn't our mesos; 2026-12-14 the
-        #  seller closed the shop under our click and that change was read as our mesos spent: two buys that weren't)
+        # (no shop window, e.g. closed by its seller under our click: what shows at the coin box's place isn't our mesos;
+        #  two buys that weren't, 2026-12-14)
         if a is not None and (_box_changed(_coin_box(f, a), before) or _digits_down(f, a, before)):
             return True, said
         time.sleep(0.1)
@@ -1454,9 +1337,8 @@ def _spent(hwnd, anchor, before):
 
 def _digits_down(frame, anchor, before):
     """True if only a few of the coin box's pixels changed (1 to MESOS_BOX_PIXELS - 1) and its mesos, read by OCR, went
-    down from the reading of `before`: one digit for a look-alike (2026-10-17 22:59, Brahma: 308,116 -> 303,116 changed 5
-    pixels, an 8 to a 3; the buy of Hat Accuracy Scroll: Greater was logged "sold before the click", the unit left out
-    of the ledger and so never listed). No reading on either side: not decided here (False)."""
+    down from the reading of `before`: one digit for a look-alike (308,116 -> 303,116 changed 5 pixels, and the unit
+    bought was never listed, 2026-10-17). No reading on either side: not decided here (False)."""
     after = _coin_box(frame, anchor)
     if before is None or after is None or before.shape != after.shape:
         return False
@@ -1478,8 +1360,7 @@ def _game_bought(since, expect, wait_s=0.0):
     """Our buy on a try started at since by the game's own messages: True (our buy request, then the item in our
     inventory: _server_bought; or then our mesos down), False (no buy request of ours, or one the game answered with
     no mesos taken: nothing was bought, whatever the screen shows), None (not told: the screen decides). Never stops a
-    buy: guarded. (2026-12-14, every buy of this PC's traders checked against their recordings: 9 logged bought that
-    the game never made, all decided on the screen after a try that didn't buy.)"""
+    buy: guarded."""
     if _server_bought(since, expect):
         return True
     try:
@@ -1489,11 +1370,10 @@ def _game_bought(since, expect, wait_s=0.0):
         return None
 
 
-def _confirm_bought(hwnd, anchor, before, since=None, expect=None):
+def _confirm_bought(hwnd, before, since=None, expect=None):
     """'bought' if our mesos changed, else the outcome of a row that greyed out under another buyer. since (time.time()
     before the try): the game's own messages first (_game_bought): no buy request of ours since then is never a buy
-    (2026-12-14 05:39: Brahma's 4th Snowball and Illusionists' 1st were logged bought, 2 of the 3 the game had, when the
-    seller's shop closed under the double-click and the screen at the shop window's place changed)."""
+    (2 were logged that the game never made, the shop closed under the double-click, 2026-12-14)."""
     if since is not None:
         game = _game_bought(since, expect, 0.5)
         if game is not None:
@@ -1502,7 +1382,7 @@ def _confirm_bought(hwnd, anchor, before, since=None, expect=None):
             note("the game's messages have no buy of ours (no request, or no mesos taken): not bought")
             return "sold before the click: the game's messages have no buy of ours (no request, or no mesos taken; " \
                    "the shop closed, or another buyer got it first)"
-    spent, said = _spent(hwnd, anchor, before)
+    spent, said = _spent(hwnd, before)
     if spent:
         return "bought"
     note(f"the row went grey but our mesos didn't change in {MESOS_CONFIRM_S:g} s"
@@ -1511,19 +1391,11 @@ def _confirm_bought(hwnd, anchor, before, since=None, expect=None):
             + (f"; the game said: {said}" if said else ""))
 
 
-def _buy_fast(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
-    """A buy trigger's purchase at exactly a buy order's speed (owner, 2026-10-16: "when we have a buy trigger, the
-    speed of the inputs should be exactly as fast as the speed of purchase inputs as the buy order itself"):
-    buy_row_rush, with the scraper's own mouse and key speeds as a buy order's (owner, 2026-11-24: "the entire buy
-    process is too fast. i want it humanized in terms of input speed")."""
-    return buy_row_rush(hwnd, anchor, row, bundles, price, left, expect=expect)
-
-
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
-    """buy_row_once, tried again when it got no confirmation box (2026-10-11: a 34 Garnet Ore stack's quantity box
-    wasn't followed by the total-price box within 2.5 s and the buy was missed). Any box left open is closed, and the
-    steps' screenshots are saved, after every try that didn't buy. A buy seen counts only if the game's own messages
-    have it (_server_bought), else if our mesos changed (_confirm_bought)."""
+    """A test order's buy (_test_orders): buy_row_once, tried again when it got no confirmation box (a quantity box not
+    followed in time by the total-price box lost a buy, 2026-10-11). Any box left open is closed, and the
+    steps' screenshots are saved, after a try that failed other than by the row being sold or not the offer. A buy seen
+    counts only if the game's own messages have it (_server_bought), else if our mesos changed (_confirm_bought)."""
     outcome = None
     for attempt in range(BUY_TRIES):
         if _stopped():
@@ -1535,7 +1407,7 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
         if outcome == "bought" and _server_bought(t_try, expect, 0.3):
             return outcome
         if outcome == "bought":
-            outcome = _confirm_bought(hwnd, anchor, before, t_try, expect)
+            outcome = _confirm_bought(hwnd, before, t_try, expect)
             if outcome != "bought":
                 _shot(hwnd, f"slot{row}_greyed_not_spent", frames)
             return outcome
@@ -1555,8 +1427,8 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     before the click). Returns "bought", "sold before the click", "row isn't the offer read ...",
     "no confirmation box", "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or
     "not bought".
-    A stack's quantity box (not seen yet; recognised by "how many" / "quantity" in its text): the number of bundles is
-    typed and confirmed, then the confirmation box is expected as usual."""
+    A stack's quantity box (recognised by "how many" in its text): the number of items is typed and confirmed, then the
+    confirmation box is expected as usual."""
     import room_crawler as rc   # (the message-box helpers)
     STEPS[:] = [("start", time.time())]
     # The cursor off the list first (after a buy it's on the row bought, and that row's tooltip can cover this one).
@@ -1594,10 +1466,10 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     frames.append(("first_box", f))
     text = _box_text(f, ok)
     if "how many" in text.lower():   # a stack's quantity box: "How many are you willing to buy?" (its field holds a
-        # selected "1", 2026-10-11): cleared, then the number of bundles typed, checked in the box before Enter
+        # selected "1"): cleared, then the number of items typed (not lots: owner, 2026-10-12), checked before Enter
         first = text
-        qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)   # (items, not
-        for typing in range(2):                                                    # lots: owner 2026-10-12)
+        qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)
+        for typing in range(2):
             for _ in range(6):
                 sr.press_key("backspace")
             _type_number(qty)
@@ -1657,13 +1529,9 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
 
 RUSH_TRIES = 3          # a buy order's buy tried up to this often while the offer is still there and not confirmed bought
 RUSH_SETTLE_S = (0.04, 0.07)   # a box fully drawn, then at least and typically this long before its first key, now and
-#   then longer (0.058 until 2026-12-17: ~0.015 s more and a wider spread; owner: "10% more variability with existing speed
-#   to a slightly slower one"; OWNER_DECISIONS 285)
-#   (shop_reader.quick_wait; owner, 2026-12-14: "Yes, all three"; OWNER_DECISIONS 218): the buy request
-#   leaves ~0.17 s after the box shows, as on 2026-12-04 (92 boxes, 0.145 s the soonest, no Enter lost). Was
-#   shop_reader.RUSH_LOOK_S from 2026-12-05: ~0.30 s. Never at once: 0.04 s was lost (order 227)
-BOX_LEAST_S = 0.1      # a buy's box seen, then its first key never sooner than this, whatever the settle took (owner, 2026-12-17:
-#                        "i want to make sure its max .1s after [it] shows. i dont want it too fast"; OWNER_DECISIONS 286)
+#                        then longer (shop_reader.quick_wait; owner, 2026-12-14 and 12-17; OWNER_DECISIONS 218, 285)
+BOX_LEAST_S = 0.1      # a buy's box seen, then its first key never sooner than this, whatever the settle took (owner,
+#                        2026-12-17; OWNER_DECISIONS 286)
 RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)
 QTY_FIELD = (-166, -52, 224, 15)   # the quantity box's field, inside its border, from the box's OK button (x, y, w, h)
 QTY_LOOK_S = 0.15      # the typed number not in the field yet: looked again for this long
@@ -1684,21 +1552,18 @@ def _typed_number(frame, ok):
 
 
 def _rush_key(key):
-    """A key as the scraper presses one (shop_reader.press_key: held 40-80 ms) and as long a gap after (owner,
-    2026-11-24: the buy's inputs at the scraper's speeds; was 40 ms and 40 ms, fixed)."""
+    """A key as shop_reader.press_key presses one, and a gap of 40-80 ms after (owner, 2026-11-24)."""
     sr.press_key(key)
     time.sleep(random.uniform(0.04, 0.08) * sr.press_pace())
 
 
 AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before leaving the room, once a trip's buying is
-                                 # done (owner, 2026-11-24: "its the speed to buy that matters the most ... once bought
-                                 # everything you need from store exit speed can be slower")
+                                 # done (owner, 2026-11-24: only the speed to the buy matters)
 
 
-TOP_PROFIT = 0         # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP): every
-                       # order since 2026-12-04 (owner: "as fast as what is reasonably humanly possible. with some human
-                       # variance. we have been losing alot of orders due to our speed"; was 100,000 from 2026-12-03, as
-                       # central_server.HOT_PROFIT is the routing's own)
+TOP_PROFIT = 0         # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP); 0:
+                       # every order (owner, 2026-12-04; OWNER_DECISIONS 87) but one expected to lose, as a held item's
+                       # can. Not central_server.HOT_PROFIT, the routing's
 _PACE = [None]         # the runner's own pace while TOP is on
 
 
@@ -1720,25 +1585,22 @@ def after_buy_pause():
     time.sleep(random.uniform(*AFTER_BUY_PAUSE_S) * sr.BUYER_PACE[0])
 
 
-# Alone in the shop (owner, 2026-11-28: "the part slower i want is when you are in the shop itself ... use packet data
-# to see if anyone else is in the shop, if is keep same speed as now. if nobody else is in, can you add some variability
-# to the speed and make it slightly slower. if someone comes into the shop ... resume the fast speed"): nobody can buy
-# from a shop without being in it, so while the game's messages say nobody but its owner and us is (packet_shop
-# Feed.alone_in_shop), a person's pauses; someone coming in ends them at once. Not known: full speed, as before.
+# Alone in the shop (owner, 2026-11-28): nobody can buy from a shop without being in it, so while the game's messages say
+# nobody but its owner and us is (packet_shop Feed.alone_in_shop), a person's pauses; someone coming in ends them at once.
+# Not known, or a trip at top speed (TOP_PROFIT): full speed.
 CALM_CLICK_S = (0.2, 0.6)     # before the row's double-click
 CALM_SETTLE_S = (0.05, 0.25)  # after each box is drawn, before its Enter
 CALM_OFF = "calm_off.txt"     # this file in the checkout: never (the switch, read at every buy: no restart needed)
-CALM_SLOWER = 1.125           # those two pauses times this (owner, 2026-11-28: "the calm buy part where you are in store and
-#                               nobody else is there, you can slow that down by 10-15% ish")
-ORDER_PACE = 1.075   # every input of the buy-order runner, shop_reader.BUYER_PACE (task_runner --orders-only sets it; owner,
-#                      2026-11-28: "see all the actions it takes and slow it down by 5 to 10%. its just a little too fast")
-QTY_PACE = 0.925     # a buy of more than 1, from its quantity box to the end: every input, settle and calm pause at this
-#                      instead (owner: "the part where if it did have more than 1 quantity that entire entry needs to be
-#                      speed up 5 to 10%"); buy_row_rush puts ORDER_PACE back
+CALM_SLOWER = 1.125           # those two pauses times this (owner, 2026-11-28: 10-15% slower)
+ORDER_PACE = 1.075   # the buy-order runner's shop_reader.BUYER_PACE (task_runner --orders-only sets it; owner,
+#                      2026-11-28: 5-10% slower)
+QTY_PACE = 0.925     # a buy of more than 1, from its quantity box to the end: BUYER_PACE at most this, and the calm pauses
+#                      times this (owner, 2026-11-28: 5-10% quicker); buy_row_rush puts the pace back
 
 
 def _alone():
-    if sr.TOP or os.path.exists(os.path.join(ROOT, CALM_OFF)):   # (top speed: no calm pauses)
+    """True if we're known to be alone in the shop and calm pauses are allowed (not at top speed, no CALM_OFF)."""
+    if sr.TOP or os.path.exists(os.path.join(ROOT, CALM_OFF)):
         return False
     try:
         import packet_shop
@@ -1773,14 +1635,15 @@ def _box_crop(frame, ok):
 
 
 def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, checked=False, listed=False, stock=None):
-    """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
-    sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*). A buy is
-    confirmed by the game's own messages (_server_bought), else by our mesos on the screen (_confirm_bought)."""
+    """_buy_row_rush, up to RUSH_TRIES times while a try neither bought nor said why not (sold, not the offer, stopped, a
+    message); each try checks the row again first (owner, 2026-10-12: check that we got the order before walking off).
+    The screens of such a try, and of a row gone grey with no buy of ours, are saved (captures/<day>/failed/*_buy_*).
+    A buy is confirmed by the game's own messages (_server_bought), else by our mesos on the screen (_confirm_bought)."""
     outcome = None
     for attempt in range(RUSH_TRIES):
         if attempt and listed:
             # (the server's list was asked before the first try only: a row another buyer took meanwhile shows greyed;
-            #  2026-11-30 23:13 order 626, Butterfly Ball Mask: double-clicked twice more after it greyed, 7 s lost)
+            #  order 626 lost 7 s on one, 2026-11-30)
             f = sr.grab(hwnd)
             rows = sr.row_images(f, sr.find_anchor(f) or anchor)
             if row < len(rows) and sr.row_is_sold(rows[row]):
@@ -1803,7 +1666,7 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             _tr("bought: the game's messages have our buy and the item in our inventory", None)
             return outcome
         if outcome == "bought":   # (no such messages: only if our mesos changed, _confirm_bought)
-            outcome = _confirm_bought(hwnd, anchor, before, t_try, expect)
+            outcome = _confirm_bought(hwnd, before, t_try, expect)
             _tr(f"mesos check: {outcome}", sr.grab(hwnd))
             if outcome != "bought":
                 _shot(hwnd, f"rush_slot{row}_greyed_not_spent", frames)
@@ -1815,31 +1678,26 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         if game or (game is None and a1 is not None and _box_changed(_coin_box(f1, a1), before)):
             # (the shop window still there: a window gone, closed by its seller, leaves no coin box to compare)
             _tr("our mesos changed after all: confirming", f1)
-            return _confirm_bought(hwnd, anchor, before, t_try, expect)   # (it bought; never bought twice)
+            return _confirm_bought(hwnd, before, t_try, expect)   # (it bought; never bought twice)
         _close_boxes(hwnd)
         _tr("boxes closed after a try that didn't buy", sr.grab(hwnd))
         where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)
         print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)
-        # (not confirmed: before walking off, the row is looked at again by the next try: still the offer, not sold:
-        # bought again; owner 2026-10-12: "check that we actually got the order before just walking off")
     return outcome
 
 
 def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None, checked=False,
                   listed=False, stock=None):
-    """A buy order's buy, the fastest way (owner, 2026-10-12: "if it is quantity 1 ... double click and don't retype the
-    quantity ... just press enter enter ... if it is multiple you can type it very fast and then enter enter"): the
-    row checked (not sold, the offer read: row_matches), double-clicked; on the first box, the number of bundles typed
-    only if more than 1 (over the highlighted 1 the quantity box opens with, then read back), Enter; on the next box
-    (the total price), Enter; then the row sold or showing what's left. Nothing else read from the boxes
-    (each Enter waits only for a box to show, by its OK button's picture: an Enter with no box open would open the chat); a
-    message box instead of the result is read
-    (that's the "not enough mesos" kind) and closed. Returns as buy_row_once.
+    """A buy order's buy, the fastest way (owner, 2026-10-12): the row checked (not sold, the offer read: row_matches),
+    double-clicked; on the first box, the number of items typed only if more than 1 (over the highlighted 1 the quantity
+    box opens with, then read back), Enter; on the next box (the total price), Enter; then the row sold or showing what's
+    left. Each of these Enters waits only for its box to show, by the OK button's picture, not for its text to be read (an
+    Enter with no box open would open the chat). A box after them instead of the result is read: another purchase box is
+    OK'd (two at most), a message ("not enough mesos" and the like) closed. Returns as buy_row_once.
 
     checked: this row was read as the offer by an earlier try in this visit. A click that opened no box leaves the row
-    selected (orange), and a selected row can't be read (2026-10-13 order 264: the next try refused it and the buy was
-    lost): unreadable then is taken as unchanged (a store's rows don't move while it's open, a sold one stays greyed);
-    a row read as something else is still refused.
+    selected (orange), and a selected row can't be read (order 264 was lost to that, 2026-10-13): unreadable then is
+    taken as unchanged. A row read as something else is refused, unless another row shown is the offer: bought there.
 
     listed: the server's list says this row is the offer (buy_order_now): its reading never refuses it.
 
@@ -1849,15 +1707,10 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     STEPS[:] = [("start", time.time())]
     if _stopped():
         return f"buying stopped: {_stopped()}"
-    # The cursor off the list first, and the rows read only once the game shows it there: the page's last hover (a
-    # cut-off name's tooltip, read before the buy check) leaves it on a row, and that row's tooltip covers the rows
-    # under it (2026-10-17: 6 offers lost, the row bought unreadable under its own or another row's tooltip; owner:
-    # "if a buy trigger is hit you then re-examine ... there was a mouse hover and mouse either cut off the item listing
-    # or the tooltip did"). The item is already matched by then (the hover read its full name): the row is checked for
-    # its price, bundle and the start of its name.
+    # The cursor off the list first, and the rows read only once the game shows it there: the page's last hover leaves it
+    # on a row, and that row's tooltip covers the rows under it (6 offers lost, 2026-10-17).
     # listed: the server's list just had the row unsold (room_crawler): nothing on it is read, so the cursor goes straight
-    # to it, not parked first (owner, 2026-11-28: "you constantly move the mouse away to the scroll bar before buying
-    # the next one")
+    # to it, not parked first (owner, 2026-11-28)
     if listed:
         f = sr.grab(hwnd)
         _tr("unsold by the server's list: the cursor not parked", f)
@@ -1885,12 +1738,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         return "sold before the click"
     if expect is not None and not listed and not row_matches(rows[row], expect) and \
             not (checked and sr.exact_lines(rows[row]) == (None, None)):
-        # The row isn't the offer read now: the offer looked for on the other rows shown (the list can move while the
-        # store is open; owner 2026-10-17: "missing actionable trigger buys is completely unacceptable"); found -> that
-        # row bought; not found -> every row's reading recorded, so the miss says why.
-        # First the cursor parked off the list and the rows read again: the cursor (or the tooltip of the row under it)
-        # can cover rows (2026-10-17 14:11, AMWF: Wand MA Intermediate at 159,999 under its own tooltip, rows 4-5
-        # unreadable, refused twice).
+        # The row isn't the offer read now: the cursor parked and the rows read once more (it or a tooltip can still cover
+        # them); then the offer looked for on the other rows shown (the list can move while the store is open): found ->
+        # that row bought; not found -> every row's reading recorded, so the miss says why (owner, 2026-10-17).
         _tr("the row doesn't read as the offer: cursor parked off the list, rows read again", f, row=row,
             reads=_row_reads(rows))
         try:
@@ -1951,10 +1801,10 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         rs = sr.row_images(f, sr.find_anchor(f) or a)
         return row < len(rs) and (sr.row_is_sold(rs[row]) or (left and sr.read_quantity(rs[row]) == left))
 
-    def settled(ok, crop):
-        """The box drawn completely (two looks alike) and a moment more: an Enter while it's still opening is lost
-        (2026-10-12 order 227: Enter 0.04 s after the quantity box showed did nothing, and that box redrawn was taken for
-        the next one). Never under BOX_LEAST_S since the box was seen. Returns its picture as it stands."""
+    def settled(crop):
+        """The box drawn completely (two looks alike) and a moment more: an Enter while it's still opening is lost (0.04 s
+        after the quantity box showed, and that box redrawn was taken for the next one: order 227, 2026-10-12). Never
+        under BOX_LEAST_S since the box was seen. Returns its picture as it stands."""
         seen = time.time()
         end = seen + 0.5
         while time.time() < end:
@@ -1978,7 +1828,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                 _tr("someone came into the shop: full speed from here", None)
         return crop
 
-    def enter_until_gone(crop, then_unlike_is_result=False):
+    def enter_until_gone(crop):
         """Enter on the box showing (crop), again if it's still there RUSH_REPRESS_S later (the press was lost), up to 3
         times: (outcome or None, the next box's (ok, frame) or None)."""
         for k in range(3):
@@ -2015,7 +1865,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)
     if qty > 1:   # (its quantity box: from here to the end of the buy at QTY_PACE)
         quick[0], sr.BUYER_PACE[0] = True, min(QTY_PACE, sr.BUYER_PACE[0])   # (top speed's if faster)
-    first = settled(ok, first)
+    first = settled(first)
     asks = qty > 1
     if asks and stock is not None:
         now, size = stock.left(), qty // int(bundles)
@@ -2030,8 +1880,8 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
             left = now - qty
         stock.asked = qty
     if asks:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12)
-        # It opens with a 1, highlighted, whatever is for sale: the number typed over it, no Backspace (was 4: ~0.5 s; owner,
-        # 2026-12-14, 218), and read back before the Enter. Not the number: cleared and typed again, as it was.
+        # It opens with a 1, highlighted, whatever is for sale: the number typed over it, no Backspace (owner, 2026-12-14;
+        # OWNER_DECISIONS 218), and read back before the Enter. Not the number: cleared and typed again.
         for again in (False, True):
             for _ in range(max(4, len(str(qty)) + 1) if again else 0):
                 _rush_key("backspace")
@@ -2082,7 +1932,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     STEPS.append(("second box", time.time()))
     _tr("second box", f)
     second_box = (f, ok)
-    second = settled(ok, _box_crop(f, ok))
+    second = settled(_box_crop(f, ok))
     outcome, after = enter_until_gone(second)
     if outcome:
         return outcome
@@ -2095,10 +1945,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
             ok, f, _ = wait_box(0.03, unlike=second)
             after = (ok, f) if ok is not None else None
         if after is not None and extra < 2:
-            # One more purchase box (2026-10-17 13:58, AMWF: a Mystery Palette Exchange Coupon, a time-limited NX item,
-            # showed "Have you checked the time limit?", then "How many?", then "The total price is 99,999 mesos. Will
-            # you make the purchase?": that third box was cancelled as a message and the buy lost): OK'd when it's a
-            # purchase box and its total, where readable, is what this buy costs; any other total: cancelled.
+            # One more purchase box (a time-limited NX item asks "Have you checked the time limit?" before "How many?" and
+            # the total price; a buy lost, 2026-10-17): OK'd when it's a purchase box and its total, where readable, is
+            # what this buy costs; any other total: cancelled.
             text = _box_text(after[1], after[0])
             if rc.PURCHASE_BOX.search(text) and not rc.INFO_BOX.search(text):
                 m = re.search(r"total\s*price\s*is\s*([\d,\. ]+)", text, re.I)
@@ -2109,7 +1958,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                     _cancel(hwnd)
                     return f"message: the total asked ({total:,}) isn't this buy's ({cost:,})"
                 _tr("one more purchase box: OK'd", after[1], text=text, total=total, cost=cost)
-                crop = settled(after[0], _box_crop(after[1], after[0]))
+                crop = settled(_box_crop(after[1], after[0]))
                 outcome, after = enter_until_gone(crop)
                 if outcome:
                     return outcome
@@ -2129,7 +1978,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     return "not bought"
 
 
-STEPS = []   # (step, time) of the last buy_row_once: the order trips print them (where a buy's seconds go)
+STEPS = []   # (step, time) of the last buy try: the order trips print them (where a buy's seconds go)
 
 
 def steps_text():

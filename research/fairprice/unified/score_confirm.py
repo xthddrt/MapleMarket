@@ -1,8 +1,8 @@
-"""The confirmed new level (owner, 2026-12-01: the Fondue Scepter's fair "probably somewhere close to 18 to 20mil where the
-lowest ask is roughly"): the champion, except when the newest sale (L1) and the 10th-percentile ask (A) agree with each
-other (within TOL) while both sit outside the champion's hold around S (the market left the old level, and a buyer paid
-the book's price): then fair = the middle of the two, 0.5 L1 + 0.5 A (logs). A burst of fat-finger sales against a book
-at the old price does not agree with it, so it changes nothing.
+"""The confirmed new level (owner, 2026-12-01: the Fondue Scepter's fair should be 18-20M, about its lowest ask): the
+champion, except when the newest sale (L1) and the 10th-percentile ask (A) agree with each other (within TOL) while both
+sit outside the champion's hold around S (the market left the old level, and a buyer paid the book's price): then fair =
+the middle of the two, 0.5 L1 + 0.5 A (logs). A burst of fat-finger sales against a book at the old price does not agree
+with it, so it changes nothing.
 
     <repo>/.venv-research/bin/python score_confirm.py <outdir with parts.pkl and parts_equip.pkl> <repo> [<item id>]
 """

@@ -10,10 +10,9 @@ Layouts: rooms 1-6 share one map, rooms 7-11 another (their x occupancy correlat
 each crawl's small camera shift (dy: the median offset of its signs from their nearest peak) taken out first. A band
 whose signs pile up against the screen's top edge is marked censored (signs above the screen aren't seen).
 
-v2 (2026-10-13, the owner: "there is space that counts as can't overlap as well ... it includes portals"): a floor
-needs only 0.3% of the layout's signs (v1: 3%). The 3% cut missed two small floors of rooms 1-6 by the cave, the
-ledge at the cave mouth (sign y ~429, a store there in 59% of crawls) and the step above it (y ~368), and threw their
-1,874 signs away as misreads, so the model never saw the stores standing there and called the ground under them free.
+v2 (2026-10-13): a floor needs only 0.3% of the layout's signs (v1: 3%). The 3% cut missed two small floors of rooms
+1-6 by the cave, the ledge at the cave mouth (sign y ~429, a store there in 59% of crawls) and the step above it (y
+~368), so the model never saw the 1,874 signs of the stores there and called the ground under them free.
 0.1% gives the same floors. Every sign's floor is still the nearest one; a sign more than 30 px from every floor (30
 of 104,757) is left out as a misread.
 """
@@ -29,7 +28,6 @@ sys.path.insert(0, os.path.dirname(HERE))
 import mm_paths  # noqa: E402
 
 LAYOUT = {r: ("A" if r <= 6 else "B") for r in range(1, 12)}
-SCREEN_W, SCREEN_H = 1366, 768
 MIN_SHARE = 0.003   # a floor: a sign-height peak holding at least this share of the layout's signs (v1: 0.03)
 CUT_X = 30          # a sign point left of this is a store cut off at the screen's left edge: the crawler's point is
                     # then its slot icon or a click point, 66-86 px right of the store's real sign (seen on the room
@@ -89,8 +87,8 @@ def load(db=None, min_t=None, min_share=MIN_SHARE):
 
 
 def censored_bands(P, bands, edge=12):
-    """Bands whose signs sit against the screen's top edge (their median height under `edge` px): stores there whose
-    signs are above the screen aren't recorded at all."""
+    """Bands at the screen's top edge (height under `edge` px): stores there whose signs are above the screen aren't
+    recorded at all."""
     out = set()
     for L, ys in bands.items():
         for b, y0 in enumerate(ys):

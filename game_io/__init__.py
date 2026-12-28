@@ -3,13 +3,12 @@
     import game_io as gio
     hwnd = gio.find_window("MapleStory")
 
-Windows (desk1, desk2): game_io/win.py, the code that was in shop_reader.py / task_runner.py / room_crawler.py,
-moved unchanged (pywin32 + ctypes). macOS: game_io/mac.py (pyobjc: Quartz + AppKit). Linux: game_io/linux.py
-(python-xlib: X11 or XWayland, the game under Wine; see LINUX_PORT.md). Chosen by sys.platform.
+Chosen by sys.platform. Windows (desk1, desk2): game_io/win.py (pywin32 + ctypes). macOS: game_io/mac.py (pyobjc:
+Quartz + AppKit). Linux: game_io/linux.py (python-xlib: X11 or XWayland, the game under Wine; see LINUX_PORT.md).
 
 Every backend provides:
     find_window(title)                 the game window's handle (Windows: hwnd; macOS: CGWindowID; Linux: X window
-                                       id), or None
+                                       id), or None (Windows: 0)
     game_is_in_front(hwnd, game_hwnd, title)
                                        (in front?, game_hwnd): game_hwnd is replaced when the game shows a new
                                        window of its own (e.g. while loading a map)
@@ -24,7 +23,8 @@ Every backend provides:
     title_bar_point(hwnd)              a screen point on the window's own title bar (clicking it activates it)
     cursor_pos() / set_cursor_pos(x, y)
     mouse_down() / mouse_up()          left button, where the cursor is
-    wheel_down(notches=1)              notches of the mouse wheel towards the user (a list scrolls down a page each)
+    wheel_down(notches=1)              notches of the mouse wheel towards the user (a player's shop scrolls down a page
+                                       each; the inventory, the storage and an NPC's shop a row)
     wheel_up(notches=1)                notches away from the user (a list scrolls up)
     key_down(key) / key_up(key)        key: a name from KEY_NAMES (Windows also still takes a VK code)
     double_click_seconds()             the game's double-click time
@@ -65,9 +65,8 @@ else:
     raise ImportError(f"game_io: no screen/input backend for {sys.platform!r} (Windows, macOS and Linux only)")
 WINE = PLATFORM != "win"
 
-# Left presses so far, every backend's (room_crawler.SCREEN_CLEAR: CHARACTER INFO and a shop window open only from a click,
-# so with no press since the screen was last seen clear of them, no look is needed; owner, 2026-12-12: "what can be
-# fundementally cut in terms of runner scraper logic that still results in the same scrape data").
+# Left presses so far, on every platform: with none (and no pause) since the screen was last seen clear, room_crawler skips
+# its looks for windows that only a click opens (see its SCREEN_CLEAR; owner, 2026-12-12).
 MOUSE_PRESSES = [0]
 _backend_mouse_down = mouse_down   # noqa: F405
 

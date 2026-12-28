@@ -13,9 +13,9 @@ Do the parts in order. Part 1-3 are once per PC; part 4 is once per display; par
 | 1 | The PC: settings, network, packages | agent (sudo password: owner, once) | ~45 min |
 | 2 | The code | agent | ~10 min |
 | 3 | The PC's config and the server token | **owner** gives the token; agent checks it | ~5 min |
-| 4 | Each display: VPN, build, sign-ins, game, FM, runner | agent, with the **owner** for the VPN approval and the sign-ins | ~30 min + ~20 min to the FM |
+| 4 | Each display: VPN, build, sign-ins, game, FM, runner | agent, with the **owner** for the sign-ins (and a PC's first VPN approvals) | ~30 min + ~20 min to the FM |
 | 5 | Deleting a display | agent, on the **owner's** word | ~1 min |
-| 6 | Walling off a display made before 2026-12-03: rebuilt from its own installer, a checkout of its own | agent, on the **owner's** word | ~15 min + ~1 min |
+| 6 | A display made before 2026-12-03: rebuilt from its own installer, a checkout of its own | agent, on the **owner's** word | ~15 min + ~1 min |
 | 7 | What is walled off, and the checks | - | - |
 | 8 | Troubleshooting | - | - |
 
@@ -25,15 +25,17 @@ agent never types a password or a verification code, never accepts terms for the
 ## 0. Have these ready (owner)
 
 - **The agent:** the Claude desktop app on the PC, signed in (an agent does parts 1-4 with the owner).
-- **GitHub:** the owner's GitHub sign-in, approved once per PC in a browser (part 2): the repo is private.
+- **GitHub:** the owner's GitHub sign-in, approved once per PC in a browser (part 2).
 - **The server token** (part 3): a way to read it, from the server or from a working scraper.
 - **The PC's name** and **its limit**: each display has a machine name for the server, `<pc>-<N>` (`mini-4-8`: letters,
   digits, `-` and `_` only, never used before by any display), and a name on the server's PCs tab of the owner's choosing,
-  `<pc>.<k>` (`mini-4.1`). The limit is 2 displays on each Mini and on WORK, 4 on each HOME PC.
+  `<pc>.<k>` (`mini-4.1`). The limit (`max_displays`, part 3): 3 displays on each Mini and on WORK, 4 on a HOME PC
+  (HOME-1: 6; HOME-2 has 7 displays).
 - **For each display:** a Google account made for it alone (never one used anywhere else, never the owner's own), and the
   owner's phone for Google's checks. Nexon's account is made from that Google login on the display itself (part 4.4).
-- **The VPN:** a Mysterium sign-in per display (the owner approves a link in a browser), or the sign-in of a display being
-  deleted, which moves over (part 4.2).
+- **The VPN:** a Mysterium sign-in for each display that runs at the same time (a Mini has 2 for its 3 displays, passed
+  between them). The build takes a stopped display's, or that of one it deletes, by itself; one deleted earlier left its own on
+  the PC, moved by hand. Only where there is none does the owner approve a link in a browser (part 4.2).
 
 ## 1. The PC (once)
 
@@ -110,10 +112,9 @@ agent never types a password or a verification code, never accepts terms for the
    - **Check it** after part 2 (read-only): `linux/latency_check.sh`. Good: Wi-Fi power saving off, power profile
      performance, the router under 5 ms with none over 15, AWS Oregon 35-45 ms without a VPN. It times a neutral AWS server,
      never the game's own, so this PC's own address is never paired with the accounts' VPN exits.
-7. **Memory: the desktop's extras off. The default on every game PC** (owner, 2026-12-12: every PC runs as many game
-   displays as its memory allows; linux-B: "switch off all the gnome extras and have that as a default setting of todo in
-   the set up guide"). After part 2, no sudo: the calendar and address services, the file indexer, update pop-ups, desktop
-   icons and the phone/camera watchers off, now and at every login:
+7. **Memory: the desktop's extras off. The default on every game PC** (owner, 2026-12-12). After part 2, no sudo: the
+   calendar and address services, the file indexer, update pop-ups, desktop icons and the phone/camera watchers off, now and
+   at every login:
    ```bash
    ~/MapleMarket/linux/memtrim.sh --apply
    ```
@@ -122,16 +123,16 @@ agent never types a password or a verification code, never accepts terms for the
    (never a display's), on a PC where nobody browses on the desktop or uses Claude in Chrome there (~0.9 GB with its swap).
    **A Mini (8 GB):** the agreed setup also closes it, adds compressed swap (zram) and replaces the Claude app, in that
    file's order: `linux/MINI_PC_MEMORY.md`.
+   Check: `linux/memtrim.sh --check` prints nothing (or `linux/memtrim.sh` shows each one off). Undo:
+   `linux/memtrim.sh --undo`. What each step saved: `linux/MULTI_DISPLAY_PERFORMANCE.md`.
    And the system services the game PC doesn't use (owner's sudo):
    ```bash
    sudo systemctl disable --now cups cups-browsed ModemManager avahi-daemon fwupd kerneloops
    ```
-   Check: `linux/memtrim.sh --check` prints nothing (or `linux/memtrim.sh` shows each one off). Undo:
-   `linux/memtrim.sh --undo`. What each step saved: `linux/MULTI_DISPLAY_PERFORMANCE.md`.
 
 ## 2. The code (once)
 
-The repo is private: first the owner's GitHub sign-in (**owner**: approve the code it prints, in a browser):
+First the owner's GitHub sign-in (**owner**: approve the code it prints, in a browser):
 ```bash
 gh auth login --hostname github.com --git-protocol https --web
 ```
@@ -153,13 +154,12 @@ mkdir -p ~/.local/bin && ln -sf ~/MapleMarket/linux/nexon-launcher ~/.local/bin/
 
 `~/MapleMarket` is **the PC's own checkout**: its code, its Python (`.venv`) and its config (part 3). It runs no display: each
 display gets a checkout of its own, `~/MapleMarket-N`, made by part 4's builder. Optional: `client-server` cloned to
-`~/client-server`, with which the sandbox records the full traffic.
+`~/client-server`, with its own `.venv` made there (its README): then the sandbox records the full traffic.
 
 Then part 1.5's GPU service and part 1.6's check.
 
-**This PC's Claude without the desktop app** (owner, 2026-12-12, mini-1: the app held ~1.3 GB RAM + 0.6 GB swap; Claude
-Code under Remote Control ~0.3 GB, reachable from the phone and by the other sessions the same way): the steps, the
-owner's parts and what changes, in `linux/MINI_PC_MEMORY.md`, step 3.
+**This PC's Claude without the desktop app** (the app holds ~1.3 GB RAM + 0.6 GB swap; Claude Code under Remote Control
+~0.3 GB, reachable from the phone and by the other sessions the same way): `linux/MINI_PC_MEMORY.md`, step 3.
 
 ## 3. The PC's config and the server token (once)
 
@@ -171,14 +171,13 @@ owner's parts and what changes, in `linux/MINI_PC_MEMORY.md`, step 3.
    |---|---|
    | `server`, `server_ip` | as in the example |
    | `token` | **owner**: step 2 |
-   | `max_displays` | `3` on the Minis (three accounts, two running: owner, 2026-12-12), `2` on WORK, `4` on the HOME PCs |
+   | `max_displays` | `3` on the Minis and WORK (three accounts, two running), `4` on a HOME PC (HOME-1: `6`; HOME-2 has 7 displays) |
    | `interval_s`, `launcher_command`, `minimap_pinned` | as in the example |
    | `ocr_threads` | `2` on a CPU of 4 threads (`nproc` prints `4`) running two displays; else as in the example (`3`) |
 
    No `machine`, `google_account` or `wine_prefix` here: those are each display's own (part 4). A display's builder
-   copies these keys into its own config (4.3), so set them first; a display built already: its own
-   `~/MapleMarket-N/config.local.json`, read at the runner's start. (`ocr_threads`: on work-1, 4 threads and two
-   games, each runner's OCR at 3-4 threads took the CPU from both games; 2026-12-03, `MULTI_DISPLAY_PERFORMANCE.md`.)
+   copies these keys (but `max_displays`) into its own config (4.3), so set them first; a display built already: its own
+   `~/MapleMarket-N/config.local.json`, read at the runner's start. (Why `ocr_threads` 2: `MULTI_DISPLAY_PERFORMANCE.md`.)
 2. **The token (owner).** Every scraper and the central server share one token (the server's `INGEST_TOKEN`). It isn't in git.
    Read it from one of these:
    - **The server, in a browser:** sign in to the AWS account, open the instance's terminal at
@@ -210,33 +209,40 @@ from another display, ever.
 ### 4.1 Choose
 
 - **N**: a display number not used on this PC, 5-19 (`python3 linux/display_walls.py` lists the ones in use).
-- **Its machine name** (`--machine`): `<pc>-<N>` (`mini-4-8`), never used before by any display on any PC. Letters, digits, `-`
-  and `_` only: the server refuses any other name, every upload `HTTP Error 400` (mini-4 :8 as `mini-4.1`, 2026-12-03). The
-  builder asks the server and refuses a name it has data from (a new database numbers its rows from 1 again, and under an old
-  name they would overwrite that one's).
+- **Its machine name** (`--machine`): `<pc>-<N>` (`mini-4-8`), never used before by any display on any PC; if it was, the next
+  number the server has never seen (`mini-9-9` is Mini-9's `:5`). Letters, digits, `-` and `_` only: the server refuses any
+  other name, every upload `HTTP Error 400`. The builder asks the server and refuses a name it has data from (a new database
+  numbers its rows from 1 again, and under an old name they would overwrite that one's).
 - **Its name on the PCs tab** (owner): `<pc>.<k>` (`mini-4.1`), one line in `central_server.py`'s `PC_NAMES`
-  (`"mini-4-8": "mini-4.1"`), on the server once `deploy/push_server.py` has run from a PC with the Lightsail key, on the
-  **owner's** go-ahead (a deploy restarts the live server). A display it
-  replaces goes into `PCS_RETIRED`, off the tab (its rows stay).
+  (`"mini-4-8": "mini-4.1"`), and on a Mini or WORK its slot in `MINI_ROTATIONS` there (its 16 h shift); on the server once
+  `deploy/push_server.py` has run from a PC with the Lightsail key, on the **owner's** go-ahead (a deploy restarts the live
+  server). A display it replaces goes into `PCS_RETIRED`, off the tab (its rows stay).
 - **Its account** (`--account`): the Google account made for it (part 0).
 - **Scraper or buyer.** A buyer has no VPN (it buys from the home line): after 4.3 stops at the VPN, set `"vpn_netns": false`,
   `"scrape_only": false`, `"money_account": true` and `"buy_live": true` in `~/MapleMarket-N/config.local.json`, then run 4.3 again.
+  Where 4.3 finds a sign-in to take (4.2) it doesn't stop there but builds to the end as a scraper. Then, before anyone signs in:
+  set the four keys, stop the sandbox (`DISPLAY=:N linux/sandbox.sh --stop`), give a stopped display its sign-in back
+  (`sudo linux/vpn_netns.sh take OLD N`), install the shift timer again without `:N` in OLD's group (4.7), and start the
+  launcher (4.4).
 
 ### 4.2 Its VPN (scrapers)
 
-```bash
-sudo ~/MapleMarket/linux/vpn_netns.sh up N
-```
-Then the sign-in, one of:
-- **A new sign-in (owner):** run this and approve the link it prints, in a browser:
+The build (4.3) sees to it: when `mmN` has no Mysterium sign-in, it takes that of a display it deletes on the owner's word, or
+of a stopped display here (`:N` then joins that one's group in the PC's shift timer, which passes the sign-in on at each turn).
+Never ask the owner for a new one while a stopped display here holds one (owner, 2026-12-27). By hand:
+- **No sign-in here to take** (`sudo ~/MapleMarket/linux/vpn_netns.sh plans` lists every tunnel's, deleted displays' too; `-`:
+  none) **(owner):** run this and approve the link the second prints, in a browser:
+  ```bash
+  sudo ~/MapleMarket/linux/vpn_netns.sh up N
+  ```
   ```bash
   sudo ~/MapleMarket/linux/vpn_netns.sh auth N
   ```
-- **A deleted display's sign-in:** when 4.3 deletes a display on the owner's word, its sign-in moves to `mmN` by itself. By hand
-  (the old display deleted first): `sudo ~/MapleMarket/linux/vpn_netns.sh take N OLD`. Its exit history stays behind, so the new
-  account keeps none of the old one's IPs. One sign-in is never in two tunnels at once: that breaks both.
+- **A stopped or deleted display's:** `sudo ~/MapleMarket/linux/vpn_netns.sh take N OLD`. Its exit history stays behind, so the
+  new account keeps none of the old one's IPs. One sign-in is never in two tunnels at once: that breaks both.
 
-The tunnel connects by itself (the fastest of 3 exits in Canada or the US) when the build and the sandbox need it.
+The tunnel connects by itself when the build and the sandbox need it: on its last exit when it can, else on the first one in
+Canada or the US within 200 ms of the game (one the display had before: at any speed), else on the fastest of 3.
 
 ### 4.3 Build it
 
@@ -248,14 +254,15 @@ cd ~/MapleMarket && linux/new_display.sh N --machine <pc>-<N> --account <google 
 cd ~/MapleMarket && linux/new_display.sh N --machine <pc>-<N> --account <google account>
 ```
 
-**It asks about every other display on this PC first** (owner, 2026-12-03: "it should always prompt you to ask if you want to
-delete the old ones fully"). For each one it shows the account, name, checkout, size, last use, and whether it is running, and
-asks: delete it fully, or keep it. Either way the new display is walled off from it. Deleting is for good: its Wine prefix,
-Chrome folder, identity and game marks, checkout (logs, captures, database) and VPN tunnel (part 5).
+**It asks about every other display on this PC first** (owner, 2026-12-03). For each one it shows the account, name, checkout,
+size, last use, and whether it is running, and asks: delete it fully, or keep it. Either way the new display is walled off from
+it. Deleting is for good: its Wine prefix, Chrome folder, identity and game marks, checkout (logs, captures, database) and VPN
+tunnel (part 5).
 - At a terminal, it asks the owner one display at a time, then once more ("type yes").
-- Run by an agent, it stops (exit 6) with the list: the agent asks the owner, then runs it again with the answer,
-  `--keep-others` (none deleted) or `--delete-others 6,7` (those deleted, the rest kept). A running display is never deleted:
-  stop it first (part 8, "Stopping a display").
+- Run by an agent, it stops (exit 6) with the list: the agent runs it again with the owner's answer, `--keep-others` (none
+  deleted) or `--delete-others 6,7` (those deleted, the rest kept). The owner asking for a new display, or for broken ones to
+  be replaced, is that answer: CLAUDE.md, "A new display, or one replaced", says which to delete. A running
+  display is never deleted: stop it first (part 8, "Stopping a display").
 - At the PC's limit after that, it stops (exit 5): the owner picks one to delete.
 
 Then, about 10-15 minutes:
@@ -267,33 +274,35 @@ Then, about 10-15 minutes:
    Direct3D for the launcher;
 4. the launcher installed inside the display's sandbox, then its own update from Nexon (~250 MB), through `mmN`;
 5. the prefix recorded as built fresh (from then on its sandbox refuses to start if it ever shares an install value with another
-   prefix), the installer deleted, and the display's database loaded from the server (`sync_client.py --bootstrap`).
+   prefix), the installer deleted, and the display's database loaded from the server (`sync_client.py --bootstrap`);
+6. the desktop's extras off (part 1, step 7), and the launcher started for the sign-in (4.4).
 
 Stopped half way (exit 4: no VPN sign-in yet, a slow download): fix what it says, run it again; each step done is skipped.
 
 ### 4.4 First start and the owner's sign-ins
 
-`new_display.sh` starts the launcher by itself at the end of a new display's build (owner, 2026-12-17: "as soon as possible
-and automatically"; `--no-launcher` leaves it off), so its window is up for the sign-in at once. Again by hand, if it was closed:
+`new_display.sh` starts the launcher at the end of a new display's build (`--no-launcher` leaves it off), so its window is up
+for the sign-in at once. Again by hand, if it was closed:
 ```bash
 cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mmN-launcher-$(date +%H%M%S) linux/own_display.sh linux/nexon-launcher
 ```
 The window `Xwayland on :N` opens with the launcher's login page. **The owner**, in that window:
 1. **Continue with Google** in the launcher. The display's Chrome opens: its first-run terms (accept or not: the owner's call),
    then the sign-in with the display's account, and any check Google asks for (phone).
-2. **Nexon's "Create Your New Account"** pages in the launcher: country (Canada, from the VPN), date of birth, a name of 2-64
-   characters, the terms, the picture check. Then the launcher is signed in (its account name top right).
+2. **Nexon's "Create Your New Account"** pages in the launcher: country (the VPN exit's: Canada or the US), date of birth,
+   a name of 2-64 characters, the terms, the picture check. Then the launcher is signed in (its account name top right).
 
 **Nexon's create page fails on the VPN** with a system error (codes 2024 and 1902 on work-1 `:5`, on several exits,
-2026-12-03; the same sign-up then went through on the PC's own line): first another exit (part 8, "Another exit on
-purpose"). Still failing: the sign-up on this PC's own line, **only on the owner's OK, each time** (the new Nexon account's
-first address is then the home line's, which otherwise only buyer/seller displays use). Everything else of the sandbox
-stays as it is (its identity, its fence, the trackers blocked). No runner on the display meanwhile:
+2026-12-03; it went through on the PC's own line): first another exit (part 8, "Another exit on purpose"). Still failing: the
+sign-up on this PC's own line, **only on the owner's OK, each time** (the new Nexon account's first address is then the home
+line's, which otherwise only buyer/seller displays use, and a scraper the owner allowed). Everything else of the sandbox stays
+as it is (its identity, its fence, the trackers blocked). No runner on the display meanwhile:
 1. Its Chrome and launcher closed, its sandbox stopped:
    ```bash
    cd ~/MapleMarket-N && MM_DISPLAY=:N linux/own_display.sh .venv/bin/python -c "import account_recover_mac as a; a.close_signin_browser(print); a.close_launcher(print)"; DISPLAY=:N linux/sandbox.sh --stop
    ```
-2. Its config kept, then made a buyer/seller's for the sign-up (`home_line.py` puts nothing else on the PC's line):
+2. Its config kept, then made a buyer/seller's for the sign-up (`home_line.py` puts only these on the PC's line, and a
+   scraper the owner allowed):
    ```bash
    cd ~/MapleMarket-N && cp -p config.local.json ~/.config/maple-sandbox-N/config-before-home-line.json
    ```
@@ -318,21 +327,22 @@ A display has no window manager: a click doesn't give a window the keyboard. Whe
 
 ### 4.5 The game, to character select
 
-Once the launcher is signed in (4.4), the runner's own launcher steps take it on, nothing typed:
+**The runner does 4.5 and 4.6 by itself** at its first start on an account with no character (`new_account.py`;
+`new-to-fm/README.md`, "From the runner: end to end"): once the launcher is signed in (4.4), go on at 4.7. Without a runner on the
+display, the same steps by one command, nothing typed:
 ```bash
 cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mmN-tocs-$(date +%H%M%S) linux/own_display.sh .venv/bin/python new-to-fm/to_character_select.py
 ```
-It signs in with Google if the launcher asks (the display's account), then on the games page: the **MapleStory** tab (bottom
-left), **Classic World**, **DOWNLOAD** (**PLAY NOW** on a Nexon account that never played), the Download window's
-**Download**, the game's download waited for (~1.1 GB through the VPN), **PLAY**. Once the game is up it closes the sign-in
-Chrome and the launcher (~1 GB each; the game keeps running), then logs in: **Login**, the **WINDIA** tab, a channel (18, or
-the first one lit), and stops at character select: `AT CHARACTER SELECT`. `STOPPED` says why (the owner's part, a Google
-check or a Nexon account not made yet, it only says).
+It signs in with Google if the launcher asks (the display's account), then on the games page: the **MapleStory** tab
+(bottom left), **Classic World**, **DOWNLOAD** (**PLAY NOW** on a Nexon account that never played), the Download
+window's **Download**, the game's download waited for (~1.1 GB through the VPN), **PLAY**. It closes the sign-in Chrome
+once the launcher is signed in and the launcher once the game is up (~1 GB each; the game keeps running), then logs in:
+**Login**, the **WINDIA** tab, a channel (18, or the first one lit), and stops at character select:
+`AT CHARACTER SELECT`. `STOPPED` says why (the owner's part, a Google check or a Nexon account not made yet, it only
+says).
 
 By hand, the same clicks. Take care at the world/channel screen: a new account's client can open on another world's
-channels (ZENITH's on work-1 `:5`, 2026-12-03); a channel picked there makes the character on that world, not Windia's
-market. Click the **WINDIA** tab first. A launcher or sign-in Chrome left open costs ~1 GB each until the runner's first
-login closes them.
+channels; a channel picked there makes the character on that world, not Windia's market. Click the **WINDIA** tab first.
 
 ### 4.6 A new account to the Free Market
 
@@ -340,7 +350,7 @@ A new account has no character. `new-to-fm/README.md` takes it from character se
 ```bash
 cd ~/MapleMarket-N && DISPLAY=:N MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-to-fm/new_to_fm.py NAME1,NAME2,NAME3 --slot 1
 ```
-It ends with `IN THE FREE MARKET`; a stage that stops says how to go on (`--from <stage>`).
+It ends with `IN THE FREE MARKET`; a stage that stops says how to go on (`--from <stage>`). Without names it makes up its own.
 
 ### 4.7 Check, then the runner
 
@@ -355,12 +365,20 @@ systemd-run --user --scope -q --unit=mmN-keeper-$(date +%H%M%S) bash -c 'cd ~/Ma
 A buyer: the same with `MM_RUNNER_ARGS=--orders-only` before `linux/keep_runner.sh`. The runner builds the display's item table
 from its own game at its first pass (~5 s).
 
+**On a PC with shifts**, its shift timer starts and stops the displays. It must name every display that follows them and no
+deleted one (each look stops at a display without a checkout). 4.3 adds `:N` only when it took a stopped display's sign-in;
+otherwise, and on a new PC, install it with the PC's groups (`+` joins displays that pass sign-ins between them; the groups it
+has now: `linux/AFTER_REBOOT.md`, step 4):
+```bash
+cd ~/MapleMarket && linux/shift_follow.sh 5+6+7 --install
+```
+
 ### 4.8 Watch it
 
-In `~/MapleMarket-N/logs/`: `crawl_*.log` (each room read), `keep_runner_N.log` (restarts), `sync.log` (a `sync: N rows` line
-each minute; `HTTP Error 401` means the token is wrong, `HTTP Error 400` a machine name the server refuses: 4.1). The display
-appears on the server's PCs tab with its first rows, under its `PC_NAMES` name once the server has it (else its machine name).
-Then `python3 ~/MapleMarket/linux/display_walls.py` once more: `nothing shared`.
+In `~/MapleMarket-N/logs/`: `crawl_*.log` (each room read), `keep_runner_N.log` (restarts), `sync.log` (a `sync: N rows`
+line each minute; `HTTP Error 401` means the token is wrong, `HTTP Error 400` a machine name the server refuses: 4.1).
+The display appears on the server's PCs tab with its first log lines, under its `PC_NAMES` name once the server has it
+(else its machine name). Then `python3 ~/MapleMarket/linux/display_walls.py` once more: `nothing shared`.
 
 ## 5. Deleting a display (owner's word)
 
@@ -386,14 +404,11 @@ Two steps, each on the owner's word, one display at a time, with the display sto
 ### 6.1 Rebuilt from nothing, from its own installer
 
 Until 2026-12-02 displays were made by copying a Wine prefix (`cp -a`), and a copy carries what the game, its anti-cheat, the
-launcher and Wine make once per install (`C:\ProgramData\mntemp`, the anti-cheat's service and logs, the launcher's key, Wine's
-graphics and sound ids, the overlay's profile, the previous account's device stamp). To the game, every display copied from one
-prefix was one install: HOME-1's three displays shared one `mntemp`, and the three accounts blocked from 2026-11-30 to 12-02 were
-made on copies of one played prefix. Such a display still starts, and the report says `NOT built fresh`. Displays rebuilt on
-2026-12-02 were installed from one PC-wide installer (`~/.cache/maple-market/NexonLauncherSetup.exe`); since 2026-12-03 each
-display downloads its own (two downloads differed in their bytes), and its birth record keeps that file's sha256. The report says
-`note :N was built from no installer of its own on record` for those, and `SHARED ... one installer file` for two installed from
-one file. Rebuild each such display:
+launcher and Wine make once per install (listed at the top of `linux/display_walls.py`): to the game, every display copied from
+one prefix was one install (the three accounts blocked from 2026-11-30 to 12-02 were made on copies of one played prefix). Such a
+display still starts, and the report says `NOT built fresh`. For one built on 2026-12-02 from the PC-wide installer
+(`~/.cache/maple-market/NexonLauncherSetup.exe`) it says `note :N was built from no installer of its own on record`, and
+`SHARED ... one installer file` for two installed from one file. Rebuild each such display:
 
 1. A dry run, then the rebuild:
    ```bash
@@ -402,24 +417,24 @@ one file. Rebuild each such display:
    ```bash
    cd ~/MapleMarket && linux/new_display.sh N --rebuild
    ```
-   Its checkout is the one whose config names its prefix (`python3 linux/display_walls.py checkout N`), never found by its number
-   (HOME-2's `~/MapleMarket-5` is `:9`'s). `--checkout DIR` only when that prints nothing; the builder refuses another display's.
-   The old prefix is set aside next to the new one (`~/.wine-nexon-N.set-aside-<date>`), kept until the owner has it deleted
-   (part 5; each set-aside is 2-6 GB: look at the free space first). What stays the display's: its checkout and config, its account
-   and that account's identity, its Chrome sign-in (unless its Chrome folder is a copy of another display's: then it is set aside
-   too and the owner signs the new one in), and the account's own game marks, without any value another account here has too.
+   Its checkout is the one whose config names its prefix (`python3 linux/display_walls.py checkout N`), found by its
+   number only when none does (HOME-2's `~/MapleMarket-5` is `:9`'s). `--checkout DIR` only when that prints nothing;
+   the builder refuses another display's. The old prefix is set aside next to the new one
+   (`~/.wine-nexon-N.set-aside-<date>`), kept until the owner has it deleted (part 5; each set-aside is 2-6 GB: look at
+   the free space first). What stays the display's: its checkout and config, its account and that account's identity,
+   its Chrome sign-in (unless its Chrome folder is a copy of another display's: then it is set aside too and the owner
+   signs the new one in), and the account's own game marks, without any value another account here has too.
 2. Its first start and the game, as 4.4-4.5 (the runner's own sign-in does it while the Chrome is still signed in); then the
    runner, as 4.7.
 3. Once every display of the PC is rebuilt: `python3 linux/display_walls.py` prints `nothing shared`, and the old PC-wide
    installer can go (the owner's word): `rm ~/.cache/maple-market/NexonLauncherSetup.exe`. A line `LINKED ... the same maple_ur`
    between two accounts whose prefixes were both built fresh means the game made it from the PC's own hardware, not a copy: tell
-   the owner (on mini-4, a fresh prefix's `maple_ur` differed from the blocked z561's on the same PC, 2026-12-03).
+   the owner.
 
 ### 6.2 A checkout of its own, `~/MapleMarket-N`
 
 A display made before 2026-12-03 may run in the PC's own checkout `~/MapleMarket` (`:5` on most PCs: the report's `note ... is a
-display's checkout and the PC's own`), or in a checkout named after another number (HOME-1's `:6` in `~/MapleMarket-2`). Each
-goes to `~/MapleMarket-N`:
+display's checkout and the PC's own`), or in a checkout named after another number. Each goes to `~/MapleMarket-N`:
 ```bash
 cd ~/MapleMarket && linux/move_display.sh N --dry-run
 ```
@@ -435,22 +450,14 @@ cd ~/MapleMarket && linux/move_display.sh N
 - Where `~/MapleMarket-N` is another display's (HOME-2's `~/MapleMarket-5` is `:9`'s), move that one first:
   `linux/move_display.sh 9`, then `linux/move_display.sh 5`.
 
-The machine name stays, so its uploads go on under it. It refuses a running display, and any program working in what moves or
-holding a file of it open (another display's buyer reading its database: it lists them). The display's own timers that run
-from there (made with `systemd-run`: `mm-buyer-report-N`) are stopped first and made again from `~/MapleMarket-N` after, the
-same schedule; one from a unit file stops the move. Another checkout's config path into what moved (a buyer's `crawl_db`) is
+The machine name stays, so its uploads go on under it. It refuses a running display, and any program using a checkout to be
+renamed or holding open a database or state file to be moved (another display's buyer reading its database: it lists them); a
+file of `~/MapleMarket`'s `logs/` or `captures/` held open stays there, the rest moves. The display's own timers that run from
+there (made with `systemd-run`) are stopped first and made again from `~/MapleMarket-N` after, the same schedule; one from a
+unit file stops the move, as a buyer's `mm-buyer-report-N`: `linux/buyer_report_timers.sh N --uninstall` before the move,
+`linux/buyer_report_timers.sh N` after it. Another checkout's config path into what moved (a buyer's `crawl_db`) is
 made to name the new place, each change shown. Then its runner starts from `~/MapleMarket-N` (4.7), and the report has no
 `note ... the PC's own` line.
-
-**Made unique for a new account, by itself, at its display's first start** (owner, 2026-12-05: "i want everything we did in terms of
-unique wayland sandbox to be saved and implemented each time we create a brand new wayland"; `linux/sandbox_identity.py`, details in
-`linux/RUN_ON_OWN_DISPLAY.md`): its Windows user name (`C:\users\<name>`, the build's profile folder renamed to it), its LAN address and router (pasta, DNS, the fence), a board, BIOS
-and install date of this PC's CPU generation, the graphics card's own Windows name, and its own machine-id, MAC, host name and
-MachineGuid; its first VPN exit is a connection of its own, which may be an exit another display has or had (owner,
-2026-12-07: "im ok with overlap mysterium vpn ip addresses"; `linux/vpn_netns.sh`, the build's own exits forgotten). An
-account that already has an identity keeps it on a new display (the same account looks like the same machine); `rehardware`
-redoes one on the owner's word. Check it once the sandbox runs: `python3 linux/sandbox_audit.py :N` (`winuser`, `lan`,
-`board`, `gpu`, `walls`).
 
 ## 7. What is walled off
 
@@ -458,14 +465,21 @@ redoes one on the owner's word. Check it once the sandbox runs: `python3 linux/s
 and account, logs, captures, `market.db`), its Wine prefix `~/.wine-nexon-N` (the game, the launcher, everything they write), its
 Chrome folder `~/.config/google-chrome-maple-N` (`:5`: no `-5`), its sandbox state `~/.config/maple-sandbox-N` (each account's
 identity: machine id, MAC, host name, board, Windows ids; each account's game marks), its VPN namespace `mmN` with its own
-Mysterium sign-in and exit history, its X server `:N`, its systemd scopes `mmN-*`, and its own download of Nexon's installer
-(deleted once installed: every download is stamped, the same size and signer but its own sha256: HOME-1's and HOME-2's seven,
-2026-12-03).
+exit history (its Mysterium sign-in may be passed on, 4.2), its X server `:N`, its systemd scopes `mmN-*`, and its own download
+of Nexon's installer (deleted once installed: each download has its own sha256).
 
 **Inside its sandbox** (`linux/sandbox.sh`), the game, the launcher and Chrome see none of the home folder but their own prefix
 and Chrome folder, their own nxl:// handler file (written for the display: the PC's can name another display's prefix), their
 own `/tmp` with only their own X socket, no `/run/user` (no D-Bus, keyring or agents), their own
 network (pasta, inside the display's VPN), their own identity, and the real CPU and GPU.
+
+**Made unique for a new account, by itself, at its display's first start** (`linux/sandbox_identity.py`, details in
+`linux/RUN_ON_OWN_DISPLAY.md`): its Windows user name (`C:\users\<name>`, the build's profile folder renamed to it), its LAN
+address and router (pasta, DNS, the fence), a board, BIOS and install date of this PC's CPU generation, the graphics card's own
+Windows name, and its own machine-id, MAC, host name and MachineGuid. Its first VPN exit is a connection of its own, which may be
+an exit another display has or had (owner, 2026-12-07; `linux/vpn_netns.sh`, the build's own exits forgotten). An account that
+already has an identity keeps it on a new display (the same account looks like the same machine); `rehardware` redoes one on the
+owner's word. Check it once the sandbox runs: `python3 linux/sandbox_audit.py :N` (`winuser`, `lan`, `board`, `gpu`, `walls`).
 
 **Read by every display alike, written by none:** the system's programs (Ubuntu, Wine, Chrome, Mesa), the PC's checkout
 `~/MapleMarket` (this repo's code and `.venv`, and the PC config: server, token, limit), `~/.local/bin/nexon-launcher`, and the
@@ -494,27 +508,27 @@ checked against their published checksums, the same bytes for anyone anywhere).
 - **Two displays lag** (a PC of 4 threads and 8 GB): `linux/MULTI_DISPLAY_PERFORMANCE.md`, what helped on work-1 and what
   didn't. First: no Nexon launcher or sign-in Chrome left open once the game runs (~1 GB each; how to find and close one
   there), and `ocr_threads` 2 (part 3).
-- **Stopping a display.** Its runner (in its checkout: `touch stop_after_pass.txt` to stop after the pass, or at once
-  `.venv/bin/python tools/stop_runner.py`; a keeper ends with it), then its sandbox (`DISPLAY=:N linux/sandbox.sh --stop`),
-  then close its window.
+- **Stopping a display.** Its runner and keeper (in its checkout: `touch stop_after_pass.txt`, after the pass, or
+  `stop_now.txt`, after the room in hand; at once: `systemctl --user stop 'mmN-keeper-*'`, or it starts the runner again, then
+  `.venv/bin/python tools/stop_runner.py`), then its sandbox (`DISPLAY=:N linux/sandbox.sh --stop`), then close its window.
 - **Slow pages.** On a good exit the launcher's window appears within ~10 s and its page within ~1 min; Google answers within a
   few seconds. Much slower is the tunnel: `sudo linux/tunnel_check.sh` (read-only), then reconnect: stop the sandbox, then
   `sudo linux/vpn_netns.sh down N`, `up N`, `connect N`. Mysterium's gateways lose 10-37% of packets on bad days.
 - **DNS through the tunnel:** the sandbox retries a lost lookup after 1 s (glibc's 5 s stalled pages 5-15 s and the launcher
-  showed "Error 404"). A tunnel made before 749ff30 keeps its old resolver until its next `up`.
+  showed "Error 404").
 - **A new VPN exit.** When the exit IP changes, the runner opens the launcher, takes Google's sign-in as far as it can, and waits
   for the owner (`ALERT new_vpn_exit`): sign in on the display (Google, and any check it asks for).
 - **Another exit on purpose** (a Google robot check on this one): stop the sandbox, then
   `sudo linux/vpn_netns.sh connect N CA <city>` with another city (`quebec`, `montreal`, `toronto`, `ottawa`, `calgary`,
-  `vancouver`).
+  `vancouver`), or `connect N US <state>` (`oregon`, `washington`, `california`, `nevada`, `idaho`, `utah`).
 - **A launcher stuck on an empty list or a white page:** reload it with Ctrl+R (focus it first), or start it again (4.4). A page
   white in patches after the sign-in is handled (`--ui-disable-partial-swap`); a first launcher white for minutes too
   (`--no-proxy-server`; `own_display.sh` waits 180 s for it).
 - **Keyboard focus:** 4.4's `xdotool windowfocus`.
 - **A black display.** The kernel logs `Xwayland[<pid>] context reset due to GPU hang` (`journalctl -k -b | grep 'GPU hang'`).
   Most pass; when the display stays black, the keeper restarts the runner, the sandbox and the display's Xwayland (each restart
-  means a new Google sign-in, which Google may ask the owner to verify). Part 1.5's timeout makes them rare (6 a day at 640 ms
-  on linux-B).
+  means a new Google sign-in, which Google may ask the owner to verify). Part 1.5's timeout alone didn't end them (linux-B: up
+  to 335 a day, worst with the Claude app open beside 2 games: `linux/close_gpu_apps.sh`).
 - **`no such table: crawls`** or an empty item table: the database wasn't loaded: `.venv/bin/python sync_client.py --bootstrap`
   in the display's checkout (a name the server has no data from), or `.venv/bin/python build_game_items.py` for the items.
 - **A setup stop in new-to-fm** (the controls guide, the options, the key bindings): each step reads the screen and acts only

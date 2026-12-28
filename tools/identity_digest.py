@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Every game display's sandbox identity on every PC, checked for repeats across PCs (owner, 2026-12-20: "I want to double
-check that all Wayland's sandbox is unique and not repeated for all mini pc, work pc and home pc for all's scrapers. check
-that"). linux/display_walls.py checks one PC's displays against each other; this compares them across PCs.
+"""Every game display's sandbox identity on every PC, checked for repeats across PCs (owner, 2026-12-20);
+linux/display_walls.py checks one PC's displays against each other.
 
 Read only. Each PC prints its digest: per display, the values that must be its own, as short hashes (sha1, 10 hex), so no
 machine-id, MAC, serial or account travels, only whether two are equal:

@@ -1,8 +1,6 @@
-"""The Gear tab: the dearest set of equipment a class can wear at each level, by our fair (owner, 2026-12-25: "What is the
-most expensive item per slot per class? Based on items with at least 1 sale that is highest fair ... if it's overall then you
-cant do top and bottom and if it's 2h item you can't do 1h item and shield ... a progression chart based on per level what is
-the set of the best, total stats and each individual pieces stats and total cost"; "Just add that as a new tab in the
-website"). Read from the buyers' equipment table (equip_feed.json: every copy with a sale) and game_items; no NX.
+"""The Gear tab: the dearest set of equipment a class can wear at each level, by our fair, with its stats and cost, from copies
+with at least 1 sale (owner, 2026-12-25; OWNER_DECISIONS 335). Off since 2026-12-27, kept in case the owner wants it back
+(central_server.GEAR_ON; 339). Read from the buyers' equipment table (equip_feed.json) and game_items; no NX.
 
     python gear.py      its self-check
 """
@@ -18,7 +16,7 @@ CLASSES = {"Warrior": (1, "STR", "WATK"), "Mage": (2, "INT", "MATK"), "Bowman": 
 SLOTS = {"Weapon": "Weapon", "Shield": "Shield", "Cap": "Hat", "Accessory": "Earrings", "Longcoat": "Overall", "Coat": "Top",
          "Pants": "Bottom", "Glove": "Gloves", "Shoes": "Shoes", "Cape": "Cape"}   # game_items.sub_category -> the slot
 # Never worn with a shield. Claws, spears and polearms too, though the game's files give most of them the one-handed slot: 0 of
-# 124 players wore one with a shield, 44 of 50 with a dagger did (the buyers seen in Brahma's store to 2026-12-07)
+# 124 players seen with one had a shield, 44 of 50 with a dagger did (to 2026-12-07)
 TWO_HANDED = ("Two-handed", "Bow", "Crossbow", "Claw", "Spear", "Polearm")
 BOWS = ("Bow", "Crossbow")   # (a Bowman's weapon: else a whip and a 9M shield come to more than any bow)
 MAIN = ("STR", "DEX", "INT", "LUK")
@@ -53,8 +51,8 @@ def fair_of(groups, vk):
 
 
 def pieces(table, info):
-    """[{slot, item, name, key, lvl, fair, sales (the table keeps the newest 60), stats, left, two}] of every copy with a sale
-    and a fair, the dearest first."""
+    """[{slot, item, name, key, lvl, fair, sales (the table keeps the newest 60), stats, label, left, two}] of every
+    copy with a sale and a fair, the dearest first."""
     out = []
     for iid, groups in ((table or {}).get("items") or {}).items():
         g = info.get(int(iid))
@@ -73,7 +71,8 @@ def pieces(table, info):
 
 def best_set(ps):
     """The dearest set out of pieces (the dearest first): an overall or a top and a bottom, a two-handed weapon or a
-    one-handed one and a shield, whichever come to more; no slot left empty for it (a shield alone, dearer than the bow)."""
+    one-handed one and a shield, whichever come to more. A side with every slot filled goes before a dearer one without (a
+    shield alone never beats the bow)."""
     top = {}
     for p in ps:
         top.setdefault("Two" if p["two"] else p["slot"], p)
@@ -87,7 +86,7 @@ def best_set(ps):
 
 def build(every, info, least=1):
     """{class: [{lvl, cost, stats (the set's sum), set: [pieces]}]}: a step at every level the set changes. every: pieces();
-    least: only copies with that many sales (owner, 2026-12-25: "a filter for min number of sales")."""
+    least: only copies with at least that many sales (owner, 2026-12-25)."""
     every, out = [p for p in every if p["sales"] >= least], {}
     for cls, (bit, _, _) in CLASSES.items():
         can = [p for p in every if (not info[p["item"]]["req_job"] or info[p["item"]]["req_job"] & bit)]

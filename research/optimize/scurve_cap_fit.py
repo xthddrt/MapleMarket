@@ -76,9 +76,9 @@ def main():
     base = pd.read_pickle(a.dev_lots)
     eq = F.equip_lots(a.state)
     live = C.kinds_live()
-    kinds = [("stackable", base[base.stk].copy(), "jd"), ("non-stackable", base[~base.stk].copy(), "jd"), ("equipment", eq, "ms")]
+    kinds = [("stackable", base[base.stk].copy()), ("non-stackable", base[~base.stk].copy()), ("equipment", eq)]
     allout, chart_rows = {}, []
-    for kind, d, unit in kinds:
+    for kind, d in kinds:
         x, r, w, t = d.x.values, d.r.values, d.w.values, d.t.values.astype(float)
         cut = t.min() + 0.6 * (t.max() - t.min())
         tr, te = t <= cut, t > cut

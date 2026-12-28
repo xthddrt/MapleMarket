@@ -1,4 +1,4 @@
-"""A restart answers buy orders before the big database is open (owner, 2026-12-05: "answer buy orders right away"):
+"""A restart answers buy orders before the big database is open (owner, 2026-12-05):
 main() serves EARLY paths at once; every other request waits for READY. The price feed and the stock records too
 (files and ops.db only): a store opened during a deploy timed out on /api/feed (2026-12-05/06)."""
 import json

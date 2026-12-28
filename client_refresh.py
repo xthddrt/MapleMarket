@@ -1,22 +1,19 @@
-"""client_refresh.py: the game client closed and started again every REFRESH_H hours of play (owner, 2026-10-15: "for all 3
-accounts desk1 desk2 and mac. in our normal script, every 12 hours of play they should close the game client then wait
-for 2 minutes then start it again and resume right where they left off. or resume exactly what the runner script would
-want them to at that time").
+"""client_refresh.py: the game client closed and started again every REFRESH_H hours of play (owner, 2026-10-15).
 
 The 12 hours count from the game client's own start (its process; owner: any restart, this one, a stuck-recovery or one
 by hand, starts them again). Done only at a safe point: a scraper between rooms (room_mover.sweep, after any buy orders),
-a shop at its hourly check when it keeps its store another hour (money_swap.shop_loop: the store closed first, then the
-restart; owner: "at its next hourly check"), never in a swap or an order trip. The restart is login.restart_or_stop
-(account_recover / account_recover_mac: close the game and the launcher, sign in with Google, PLAY, log in) with a
-PAUSE_S wait after closing; then login.GameRestarted and the runner's next turn does what it would do now (a shop
-opens its store again).
+a shop at its hourly check when it keeps its store another hour (money_swap.shop_loop: the store closed first; with three
+money accounts a shop is never restarted, OWNER_DECISIONS 28), never in a swap or an order trip. The restart is
+login.restart_or_stop (account_recover / account_recover_mac: close the game and the launcher, sign in with Google, PLAY,
+log in) with a PAUSE_S wait after closing; then login.GameRestarted and the runner's next turn does what it would do now
+(a shop opens its store again).
 """
 import subprocess
 import sys
 import time
 
 REFRESH_H = 12.0
-PAUSE_S = 120          # between closing the client and starting it again (owner: "wait for 2 minutes")
+PAUSE_S = 120          # between closing the client and starting it again (owner, 2026-10-15)
 RETRY_AFTER_S = 3600   # a restart that couldn't be done (alerted): not tried again before this
 _state = {"failed_at": 0.0}
 
@@ -51,8 +48,7 @@ def _started_windows():
 def _started_mac():
     """The game window's own process (the MapleStory Classic World app), its elapsed time from ps (etime:
     [[dd-]hh:]mm:ss). Not by process name: the launcher's Wine processes (wineserver, winewrapper, ...) have
-    'maplestory' in their path and outlive the game by days (the Mac, 2026-10-15: a 35 h wineserver read as the
-    client's age, which was 12.4 h)."""
+    'maplestory' in their path and outlive the game by days."""
     import game_io as gio
     import shop_reader as sr
     hwnd = gio.find_window(sr.WINDOW_TITLE)

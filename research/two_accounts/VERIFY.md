@@ -4,7 +4,8 @@
 
 I checked Proposal 2 with its sale-speed term, which the evaluation ranked first. Its measured inputs mostly hold up, and I found no real look-ahead. Its headline gain does not hold for today's market: the whole advantage comes from the fast-selling, rising weekend. Under the latest slow conditions, with only the two accounts running, it does worse than today's live rule.
 
-Nothing in the repo was changed, nothing was POSTed, and I did not touch the game or start the scraper. Everything below uses the traded set only: the 136 buy-list scrolls, and the buy-list NX items minus the 9 untradable ones.
+Nothing in the repo was changed. Everything below uses the traded set only: the 136 buy-list scrolls, and the buy-list
+NX items minus the 9 untradable ones.
 
 ## Claims checked
 
@@ -38,7 +39,7 @@ Nothing in the repo was changed, nothing was POSTed, and I did not touch the gam
 
 **3. p_avail 0.89: supported, but only for fast arrivals.**
 - I measured 92 of 101 (0.91; 95% 0.84–0.96), with a median of 0.6 min from sighting to buy.
-- Earlier I briefly got "54 of 54 bought" on 10-13. That was my own miscoding: "not bought: can't afford" was matched as "bought". It is fixed.
+- My earlier "54 of 54 bought" on 10-13 was a miscoding, now fixed: "not bought: can't afford" was matched as "bought".
 - All real orders, though:
   - Only 92 of 313 non-cancelled orders were bought (29%). For the Mac's orders alone it was 44 of 171 (26%).
   - 167 went stale (all on 10-11/12) and 34 couldn't be afforded (all on 10-13).
@@ -80,10 +81,11 @@ Nothing in the repo was changed, nothing was POSTed, and I did not touch the gam
 6. **Before adopting it, run a hold-out test:** fit on 10-10/11, score on 10-12/13 (or on new days), with the swap failure rate included.
 7. **Measure our own store's sale speed** from the desks' store-session logs, since central scans can't. The assumption "1.2× slower, and the price advantage cancels it" is untested; my rough check says they cancel within about ±5%.
 
-All files are in `/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/verify_data/`:
-- Scripts: `common.py`, `v1_speed.py`, `v2_fairbias.py`, `v3_dupes.py`, `v4_flow.py`, `v5_orders.py`, `v6_dealfair.py`, `v7_counts.py`, `v8_S_ci.py`
-- Printed outputs: the matching `.out` files
-- Intermediate results: `v2_sales.pkl`, `v4_deals.pkl`, `v4_hours.pkl`
+Files:
+- Scripts, in `work/verify_data/`: `common.py`, `v1_speed.py`, `v2_fairbias.py`, `v3_dupes.py`, `v4_flow.py`,
+  `v5_orders.py`, `v6_dealfair.py`, `v7_counts.py`, `v8_S_ci.py`
+- Not in git: the printed outputs (the matching `.out` files) and the intermediate results `v2_sales.pkl`,
+  `v4_deals.pkl`, `v4_hours.pkl`
 
 ## Logic and robustness
 
@@ -97,8 +99,6 @@ Verdict: the 10–13% gain averaged over the two periods reproduces. But it come
 - Periods: A = weekend (fast sales, few deals), B = Mon–Tue (slow sales, many deals), and the single days D1–D4. D4 is the latest day and the closest to today's market.
 - Numbers are % profit against today's live rule (M hand-set at 500k), ± one standard error.
 - "2 acc" = the two money accounts only; "+Mac" = with the extra scraper sending buy orders.
-
-Nothing in the repo was changed (git status is the same as at the start). Nothing was sent to the server, and the game and scraper were not touched.
 
 ## Claims checked
 
@@ -180,12 +180,13 @@ Nothing in the repo was changed (git status is the same as at the start). Nothin
 4. Price in swap reliability. The rule doubles to triples swaps a day, and with realistic failures the 2-account gain is gone. Fix swap reliability first, or add a per-swap cost.
 5. Cap scroll units per offer at the measured range (9), or scale the charge with stack sale time.
 6. Get the owner's explicit approval to drop STACK_HELD and charge 2,000 mesos per scroll unit (about half of today's cheap-scroll buys go away). Also say that NX buying nearly stops.
-7. Specify the live inputs: M from `/api/money` (both accounts' cash including the store's, plus stock at cost) on every PC including the Mac; detection that the Mac is scraping; and the 24-hour speed estimate with a minimum number of readings and a fallback. Measure our own store's sale speed (store_sessions.jsonl on the desks): the ×0.7 check above shows that if our store sells slower than the market and the rule can't see it, the 2-account gain disappears.
+7. Specify the live inputs: M from `/api/money` (both accounts' cash including the store's, plus stock at cost) on every
+   PC including the Mac; detection that the Mac is scraping; and the 24-hour speed estimate with a minimum number of
+   readings and a fallback. Measure our own store's sale speed (store_sessions.jsonl on the desks): if it sells slower
+   than the market and the rule can't see it, the 2-account gain disappears (claim 4).
 8. Drop P2's 36-slot numbers and its own-replay gain claims.
 
-The user's line "you can try to start the scraper again" was not acted on here; this task's rules forbid starting it.
-
-Files are in /private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/verify_logic/:
+Files (scripts in `work/verify_logic/`; the .csv and .out files are not in git):
 - `sim2.py`: the evaluator's simulator with swap failures and a falling market added
 - `run_checks.py`, `checks.csv`, `summ.py`, `summ.out`: the main robustness checks
 - `kgrid.py`, `kgrid.csv`, `kgrid.out`, `regret.out`: the fixed-k grid and worst-case shares

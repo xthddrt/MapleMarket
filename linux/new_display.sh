@@ -1,9 +1,6 @@
 #!/bin/bash
-# A game display built from nothing, walled off from every other display on this PC (owner, 2026-12-02: "each new sandbox and
-# wayland display should have a full completely walled off and separate everything. so there is never any overlap. so no more
-# copying any from anything in one to another when you create a new sandbox wayland"; 2026-12-03: "if there was another wayland
-# sandbox existing on that pc, you should have a full wall between the two that nothing is sharing any folders or data or access
-# with each other. and that it should always prompt you to ask if you want to delete the old ones fully").
+# A game display built from nothing, walled off from every other display on this PC: nothing copied from one to another, no folder,
+# data or access shared (owner, 2026-12-02 and 2026-12-03).
 #
 #   linux/new_display.sh N --machine NAME [--account EMAIL] [--keep-others | --delete-others M[,M...]]
 #        a new display :N (5-19): its own checkout ~/MapleMarket-N, config, Wine prefix ~/.wine-nexon-N, Chrome folder, sandbox
@@ -22,13 +19,13 @@
 #
 # Walled off: everything a display writes is its own and no other display can see it. Its checkout (logs, captures, market.db,
 # config.local.json with its machine name and account), its Wine prefix, its Chrome folder, its sandbox state (its accounts'
-# identities and game marks), its VPN namespace and Mysterium sign-in, its X server, and its copy of Nexon's installer (deleted
-# once installed: two downloads of the same size differed in their bytes, 2026-12-03). Its sandbox (linux/sandbox.sh) sees
-# none of the home folder but its own prefix and Chrome folder, and its own X socket, /tmp and network. Read by every display
-# alike, written by none: the system's programs (Wine, Chrome), this repo's code and .venv (the main checkout's), and the public
-# files winetricks and Wine install from their caches (fonts, DXVK, Wine Mono: checked against their published checksums, the same
-# bytes for anyone anywhere). Never cp -a a prefix, a Chrome folder or a sandbox state folder between displays: a copy carries the
-# first one's install values (linux/display_walls.py), which made HOME-1's three displays one install to the game.
+# identities and game marks), its VPN namespace, its X server, and its copy of Nexon's installer (deleted
+# once installed; linux/nexon_installer.py says why each has its own). Its sandbox (linux/sandbox.sh) sees little of the home folder
+# but its own prefix and Chrome folder, and its own X socket, /tmp and network. Read by every display alike, written by none: the
+# system's programs (Wine, Chrome), this repo's code and .venv (the main checkout's), and the public files winetricks and Wine
+# install from their caches (fonts, DXVK, Wine Mono: the same bytes for anyone, checked against their published checksums). Never
+# cp -a a prefix, a Chrome folder or a sandbox state folder between displays: a copy carries the first one's install values, and
+# the game takes the two for one install (linux/display_walls.py).
 #
 # When it ends, the prefix is recorded as built fresh (linux/display_walls.py birth): from then on linux/sandbox.sh refuses to
 # start it if it ever shares an install value with another prefix; a new display's database is loaded from the server
@@ -36,10 +33,9 @@
 # Exit: 0 built; 1 stopped; 2 usage; 4 stopped half way, run again once the reason is fixed; 5 at the PC's limit (max_displays);
 # 6 the owner's answer about the other displays is needed.
 #
-# Left for the owner after it (linux/NEW_PC_SETUP.md, part 4): the display's Chrome and Google sign-in, Nexon's account pages,
-# and the game's download in the launcher.
+# Left for the owner after it (linux/NEW_PC_SETUP.md, part 4): the display's Chrome and Google sign-in, and Nexon's account pages.
 set -u
-usage() { sed -n '8,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
 case "$N" in [5-9]|1[0-9]) ;; *) usage ;; esac
 MODE=new MACHINE= ACCOUNT= CHECKOUT= DRY= OTHERS_ANSWER= DELETE= GIVEN_INSTALLER= START_LAUNCHER=1
@@ -61,9 +57,8 @@ MAIN=$(realpath -m "${MM_MAIN:-$HOME/MapleMarket}")   # (the PC's own checkout: 
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)   # (this script's linux/: its display_walls.py, sandbox_identity.py, ...)
 WALLS=$HERE/display_walls.py
 if [ -z "$CHECKOUT" ]; then
-    # (an existing display's: the checkout whose config names its prefix, not one found by its number: on HOME-2 ~/MapleMarket-5
-    #  is :9's, and "5 --rebuild" would have taken it: :9's prefix set aside under :5's Chrome and identity. A display from before
-    #  2026-12-03 may run in the main checkout: :5 on most PCs)
+    # (an existing display's: the checkout whose config names its prefix, by its number only when no config does: HOME-2's
+    #  ~/MapleMarket-5 was :9's. A display from before 2026-12-03 may run in the main checkout: :5 on most PCs)
     [ "$MODE" = rebuild ] && CHECKOUT=$(python3 "$WALLS" checkout "$N" 2>/dev/null)
     [ -n "$CHECKOUT" ] || CHECKOUT=$HOME/MapleMarket-$N
     [ "$MODE" = rebuild ] && [ ! -e "$CHECKOUT" ] && [ "$N" = 5 ] && CHECKOUT=$MAIN
@@ -86,7 +81,7 @@ runner_here() {   # (a runner or keeper whose working folder is this checkout)
     local p; for p in $(pgrep -f 'task_runner\.py|keep_runner\.sh'); do [ "$(readlink "/proc/$p/cwd")" = "$CHECKOUT" ] && return 0; done; return 1; }
 VPNS=
 vpn() {   # linux/vpn_netns.sh through sudo: this script's own copy, else the main checkout's, whichever this PC's sudo allows (some
-    # allow only one: Mini-1, 2026-12-02, "this PC's passwordless sudo covers only linux/vpn_netns.sh"); found once, then only it
+    # allow only one: Mini-1, 2026-12-02); found once, then only it
     if [ -z "$VPNS" ]; then
         local s; for s in "$HERE/vpn_netns.sh" "$MAIN/linux/vpn_netns.sh"; do
             [ -x "$s" ] && sudo -n "$s" signed_in "$N" >/dev/null 2>&1 && { VPNS=$s; break; }
@@ -100,12 +95,9 @@ vpn_signed_in() {   # 0: mmN's mystvpn is signed in; 1: it isn't; 2: can't tell
     case "$out" in yes) return 0 ;; no) return 1 ;; esac
     return 2
 }
-# (a PC's sign-ins are passed around, never bought for a new display: owner, 2026-12-27, mini-5: "you don't need any new
-#  mysterium VPN. there is 2 per mini-pc which the 2 active displays use" and "the set up is there is 3 scrapers. and 2 is active
-#  at any one point in time. so you shift the 2 mysterium VPN across displays ... put that in the code so next set up you don't
-#  ask me this same stupid question again". A new display's tunnel with none takes the sign-in of a stopped display here, as
-#  linux/shift_follow.sh does at each turn, and joins that display's shift group (add_to_shift_group); the owner's browser
-#  approval only when no stopped display here holds one)
+# (a PC's Mysterium sign-ins go round its displays, a Mini's two among its three, two of them running at a time; for a new display
+#  the owner is never asked for one while a stopped display here holds one: owner, 2026-12-27. A new display's tunnel with none
+#  takes a stopped display's, as linux/shift_follow.sh does at each turn, and joins that display's shift group (add_to_shift_group))
 LENT=
 borrow_sign_in() {   # 0: mmN signed in with a stopped display's sign-in (LENT: that display)
     local m co run
@@ -140,7 +132,7 @@ open(unit, "w").write(new)
 EOF
 }
 wine_running() { pgrep -f "^[A-Z]:.*$1" >/dev/null; }   # (a Windows program in a prefix: its command line starts with its drive;
-# a pattern without the anchor matched this script's own caller, whose command line named the installer: 5 min lost, 2026-12-03)
+# without the anchor the pattern also matches this script's caller, whose command line may name the installer)
 
 echo "== display :$N, $MODE$( [ -n "$DRY" ] && echo ' (dry run: nothing changes)'), checkout $CHECKOUT"
 
@@ -215,9 +207,7 @@ if [ "$MODE" = new ] && [ ! -e "$BUILDING" ]; then
     fi
 fi
 
-# -- 3. this PC's limit, once the owner's deletions are done (owner, 2026-12-02: "all mini-pcs and work-pc can have at most 2 full
-#    sandbox displays. and home- can have atmost 4 ... building a new one if you are at limit inform owner and they can decide what
-#    to delete")
+# -- 3. this PC's limit (max_displays), once the owner's deletions are done: at it, the owner decides what to delete (2026-12-02)
 if [ "$MODE" = new ] && [ ! -e "$BUILDING" ]; then
     read -r have limit < <(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import display_walls as dw; print(len(dw.displays_in_use()), dw.max_displays())" "$HERE")
     [ -n "$DRY" ] && have=$(( ${have:-0} - $(wc -w <<< "$DELETE") ))
@@ -276,16 +266,15 @@ EOF
 fi
 [ -L "$CHECKOUT/config.local.json" ] && die "$CHECKOUT/config.local.json is a link to another checkout's config: a display has its own (move the link away, run this again)"
 PREFIX=$( [ -f "$CHECKOUT/config.local.json" ] && prefix_of || echo "$HOME/.wine-nexon-$N")
-# (this PC's own line only for a buyer/seller whose config says "vpn_netns": false, home_line.py; anything else, an error too: its VPN)
+# (this PC's own line only when home_line.py says so: "vpn_netns": false in a buyer/seller's config, or a scraper's the owner
+#  allowed; anything else, an error too: its VPN)
 VPN=1; [ -f "$CHECKOUT/config.local.json" ] && [ "$(python3 "$HERE/../home_line.py" "$CHECKOUT/config.local.json")" = home ] && VPN=0
 say "prefix $PREFIX, Chrome $CHROME, state $STATE, $( [ "$VPN" = 1 ] && echo "VPN mm$N" || echo "no VPN (vpn_netns false)")"
 
-# (a rebuild's dry run: the old prefix is still in place, so every step below would look done; each is shown as it will run.
-#  HOME-2, 2026-12-02: "the dry run checks the OLD prefix ... and the dry run says nothing about them")
+# (a rebuild's dry run: the old prefix is still in place, so every step below would look done; each is shown as it will run)
 PLAN=; [ -n "$DRY" ] && [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ] && PLAN=1
-# -- 6. the launcher's prerequisites, before anything is set aside or built: the VPN signed in, and this display's own installer,
-#    downloaded through its own tunnel (a rebuild that then stopped at the launcher left the display with no launcher, Mini-1,
-#    2026-12-02)
+# -- 6. the launcher's prerequisites, before anything is set aside or built, so that a rebuild stopped here leaves the display its
+#    old launcher (Mini-1, 2026-12-02): the VPN signed in, and this display's own installer, downloaded through its own tunnel
 [ -n "$DRY" ] || { mkdir -p "$STATE" && chmod 700 "$STATE"; }
 if [ -n "$PLAN" ] || [ "$MODE" = rebuild ] || [ ! -f "$PREFIX/$LAUNCHER/bin/nexon_client/nexon_client.exe" ]; then
     if [ "$VPN" = 1 ]; then
@@ -343,8 +332,7 @@ build_display() {
     DISPLAY=:$N xdpyinfo >/dev/null 2>&1 && return 0
     systemd-run --user --scope -q --unit="mm$N-build-$(date +%H%M%S)" bash -c \
         "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid nohup Xwayland :$N -geometry 1440x900 -decorate -ac -noreset >> '$CHECKOUT/logs/xwayland.log' 2>&1 < /dev/null & disown"
-    # (its socket file, not only its answer: the sandbox binds /tmp/.X11-unix/XN, and on Mini-5 2026-12-02 the first start
-    #  found no such file yet: "bwrap: Can't find source path /tmp/.X11-unix/X7")
+    # (its socket file too, not only its answer: the sandbox binds /tmp/.X11-unix/XN, and it can come later; Mini-5, 2026-12-02)
     for _ in $(seq 60); do DISPLAY=:$N xdpyinfo >/dev/null 2>&1 && [ -S "/tmp/.X11-unix/X$N" ] && return 0; sleep 1; done
     die "the display :$N didn't come up (logs/xwayland.log)"
 }
@@ -374,7 +362,7 @@ if [ -n "$PLAN" ] || ! grep -qx dxvk2030 "$PREFIX/winetricks.log" 2>/dev/null; t
         done && WINEPREFIX=$PREFIX wineserver -w && grep -qx dxvk2030 "$PREFIX/winetricks.log"; } || die "winetricks failed (logs/new_display.log)"
 fi
 
-# -- 10. the launcher, installed and updated inside the display's sandbox (its identity, its VPN): never from this PC's own address
+# -- 10. the launcher, installed and updated inside the display's sandbox (its identity, its VPN if it has one)
 if [ "$VPN" = 1 ] && ! vpn_signed_in; then
     end_build_display
     die "mm$N's VPN isn't signed in (any more). The owner: sudo linux/vpn_netns.sh auth $N (approve the link it prints). Then run this again: it goes on from here" 4
@@ -395,9 +383,8 @@ if [ -n "$PLAN" ] || [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
     fi
 fi
 CLIENT=$PREFIX/$LAUNCHER/bin/nexon_client/nexon_client.exe
-# (and the launcher's downloader, which the update writes after the UI already runs: mini-2 :16, 2026-12-25, ended at the UI and
-#  without it; its launcher said "Verifying" for good, its log "spawn ...\nexon_runtime.exe ENOENT" every 5 s, until
-#  linux/nexon-launcher --update in its sandbox)
+# (and the launcher's downloader, which the update writes after the UI already runs: a build that ended without it left a launcher
+#  that said "Verifying" for good, mini-2 :16, 2026-12-25; cured by linux/nexon-launcher --update in its sandbox)
 RUNTIME=$PREFIX/$LAUNCHER/nexon_runtime.exe
 if [ -n "$PLAN" ] || [ ! -f "$CLIENT" ] || [ ! -f "$RUNTIME" ]; then
     say "the launcher's own update, from Nexon through :$N's sandbox (about 250 MB)"
@@ -427,9 +414,8 @@ fi
 #    database loaded from the server
 [ -n "$DRY" ] && { echo "== dry run: nothing changed"; exit 0; }
 end_build_display
-# (the build's exits carried Nexon's downloads, no account: forgotten, so the account's first start makes its own connection.
-#  That exit may be one another display has or had: owner, 2026-12-07, "im ok with overlap mysterium vpn ip addresses. please
-#  do not have a rule against that in the future". A rebuild keeps the account's own)
+# (the build's exits carried Nexon's downloads, no account: forgotten, so the account's first start makes its own connection. That
+#  exit may be one another display has or had: no rule against it (owner, 2026-12-07). A rebuild keeps the account's own)
 if [ "$MODE" = new ] && [ "$VPN" = 1 ]; then
     (cd "$CHECKOUT" && .venv/bin/python vpn_quality.py refresh >/dev/null 2>&1)   # (the unreliable exits, as the server has them)
     vpn forget "$N" >/dev/null 2>&1 && say "mm$N's build exits forgotten: its first start makes its own connection" ||
@@ -443,15 +429,14 @@ python3 "$WALLS" check "$N" "$PREFIX" | while read -r l; do say "$l"; done
 if [ "$MODE" = new ] && [ ! -f "$CHECKOUT/market.db" ]; then
     (cd "$CHECKOUT" && .venv/bin/python sync_client.py --bootstrap 2>&1 | tail -1) | while read -r l; do say "database: $l"; done
 fi
-# (every game PC runs the desktop's extras off: owner, 2026-12-12, linux-B: "switch off all the gnome extras and have that as
-#  a default setting"; user-level, no sudo; never the desktop's Chrome; linux/memtrim.sh --undo puts them back)
+# (every game PC runs with the desktop's extras off: owner, 2026-12-12; user-level, no sudo; never the desktop's Chrome;
+#  linux/memtrim.sh --undo puts them back)
 "$HERE/memtrim.sh" --apply 2>&1 | while read -r l; do say "memory: $l"; done
 "$HERE/memtrim.sh" --check >/dev/null && say "memory: the desktop's extras off (linux/memtrim.sh)"
 aside=$(ls -d "$PREFIX".set-aside-* "$CHROME".set-aside-* 2>/dev/null | tr '\n' ' ')
 [ -z "$aside" ] || say "set aside, kept for now: $aside($(du -sch $aside 2>/dev/null | tail -1 | cut -f1)). Once :$N runs again, the owner decides: linux/remove_display.sh $N --set-asides --yes"
-# (a new display's launcher started straight away, so its window is up for the owner's sign-in the moment the build ends;
-#  owner, 2026-12-17, mini-1 :8: "you should have done that as soon as possible and automatically. fix the code to make that
-#  happen". sbin in PATH: an agent's session may lack it, and the sandbox's fence needs nft. --no-launcher: not started)
+# (a new display's launcher started straight away, its window up for the owner's sign-in the moment the build ends: owner,
+#  2026-12-17. sbin in PATH: an agent's session may lack it, and the sandbox's fence needs nft)
 LAUNCHED=
 if [ "$MODE" = new ] && [ -n "$START_LAUNCHER" ]; then
     (cd "$CHECKOUT" && PATH="$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" MM_DISPLAY=:$N \

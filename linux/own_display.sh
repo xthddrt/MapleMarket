@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs a command (the scraper, or monitor-filter's live loop) with the game on an X display of its own, so the owner
-# can use the PC meanwhile (owner, 2026-11-12: "the entire computer is unavailable to me").
+# can use the PC meanwhile (owner, 2026-11-12).
 #
 #   linux/own_display.sh .venv/bin/python task_runner.py --mover ...
 #
@@ -13,15 +13,15 @@
 #    pause), and raises a window it brings forward (no window manager on the display).
 #  * MM_CHROME_DIR: a Chrome data folder of its own for the sign-in, on this display (a Chrome open on the desktop
 #    would otherwise take Google's page). Sign it in once by hand, in this window: a copy of a signed-in profile is
-#    signed out by Google (2026-11-12 13:47) and puts a hold on new sign-ins.
-#  * Wine's browser in the prefix (HKCU\Software\Wine\WineBrowser) is linux/xdg-open: on this display web pages go to
-#    that Chrome; anywhere else to the real xdg-open, so runs on the desktop are unchanged.
+#    signed out by Google (2026-11-12) and puts a hold on new sign-ins.
+#  * Wine's browser in the prefix (HKCU\Software\Wine\WineBrowser) is linux/xdg-open: on this display Google's sign-in
+#    and local pages go to that Chrome, other pages nowhere; elsewhere the real xdg-open, so runs on the desktop are unchanged.
 #  * linux/nexon-launcher draws the launcher's page without the GPU and with Chromium's occlusion check off here.
 cd "$(dirname "$0")/.." || exit 1
 MM=$PWD
-NESTED=${MM_DISPLAY:-:5}   # (another scraper on the same PC: MM_DISPLAY=:6 from its own checkout, with its own
-    # config.local.json and wine_prefix; linux/xdg-open and linux/nexon-launcher tell :5-:9 apart by DISPLAY alone, as
-    # the launcher runs under sudo, which drops every other variable)
+NESTED=${MM_DISPLAY:-:5}   # (another display on the same PC: MM_DISPLAY=:6 from its own checkout, with its own
+    # config.local.json and wine_prefix; linux/xdg-open and linux/nexon-launcher know a game's display, :5-:19, by DISPLAY
+    # alone: a launcher run under sudo loses every other variable)
 # The newest main first (linux/pull_main.sh; owner, 2026-11-27); a pull that brings a new version of this script runs it
 before=$(git rev-parse HEAD 2>/dev/null)
 linux/pull_main.sh "$NESTED"
@@ -31,42 +31,40 @@ linux/pull_main.sh "$NESTED"
 .venv/bin/python account_block.py check; [ $? -eq 3 ] && exit 3
 display_up() {
     DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && return
-    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
-    # 1366 x 768 game wherever Wine puts it: at 1400 x 820 it once sat at y 62, its bottom cut off, 2026-11-12 14:40)
+    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room for the
+    # 1366 x 768 game wherever Wine puts it: at 1400 x 820 its bottom was once cut off, 2026-11-12)
     # -noreset: without it the server resets whenever its last X client leaves (between two games: every xdpyinfo,
     # xwininfo or scraper check), and each reset closes the desktop window and opens a new one, which GNOME puts on
-    # top with the focus: the window "popping up" over the owner several times per restart (2026-11-12 19:11, traced
-    # with WAYLAND_DEBUG). The desktop's own Xwayland runs with -noreset too.
+    # top with the focus, over whatever the owner is doing.
     WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac -noreset \
         >>logs/xwayland.log 2>&1 < /dev/null &
     for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
 }
 display_up
-# Kept up while the command runs: its window closed on the desktop ends the display and every game in it (14:20,
-# 18:13), and nothing brought it back; reopened within 5 s (the scraper's next sign-in starts the game again)
-# (Wine's windows keep their contents while covered: the launcher came back white and redrew slowly, 2026-11-23; and
-#  white where Chrome's sign-in had covered it, 2026-12-03). Detached, one per display, ending with the display, not with
-#  this command: a launcher started by itself (own_display.sh linux/nexon-launcher returns at once) had none.
+# Wine's windows keep their contents while covered (else the launcher comes back white). Detached, one per display, ending with
+# the display, not with this command: a launcher started by itself (own_display.sh linux/nexon-launcher) returns at once.
 bstore_up() { setsid "$MM/.venv/bin/python" "$MM/linux/backing_store.py" "$NESTED" >/dev/null 2>&1 < /dev/null & }
 bstore_up
 # Grown back when the desktop shrank the display below the game's room (1366 x 768 and Wine's frame: 1374 x 800): to 1440x900
-# (every display's size again since the owner's "revert ... wayland window sizing thing", 2026-12-05), and the game's window back to 1366 x 768 (mini-7 :6, 2026-12-05: a 1920x1080 display on a 1920x1080 monitor
-# came back from a KVM switch at 1390x749, the game's window at 1366x727, and the login's channel clicks missed for 2 min)
-too_small() { local d; d=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
+# (every display's size: owner, 2026-12-05), and the game's window back to 1366 x 768 (mini-7 :6, 2026-12-05: back from a KVM
+# switch at 1390x749, the game's window at 1366x727, the login's channel clicks missed)
+dims() { DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}'; }
+too_small() { local d; d=$(dims)
               [[ "$d" =~ ^([0-9]+)x([0-9]+)$ ]] && { [ "${BASH_REMATCH[1]}" -lt 1374 ] || [ "${BASH_REMATCH[2]}" -lt 800 ]; }; }
 grow_back() {
     too_small || return 0
     [ $(( $(date +%s) - ${GREW_AT:-0} )) -ge 60 ] || return 0   # (once a minute at most: one the desktop won't let grow isn't
     GREW_AT=$(date +%s)                                         #  logged every 5 s)
-    local was; was=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
+    local was; was=$(dims)
     DISPLAY=$NESTED xrandr -s 1440x900 >/dev/null 2>&1; sleep 2
-    echo "$(date '+%F %T') $NESTED was $was, too small for the game: now $(DISPLAY=$NESTED xdpyinfo 2>/dev/null |
-        awk '/dimensions:/ {print $2; exit}')" >>logs/xwayland.log
+    echo "$(date '+%F %T') $NESTED was $was, too small for the game: now $(dims)" >>logs/xwayland.log
     local w; for w in $(DISPLAY=$NESTED xdotool search --class maplestory.exe 2>/dev/null); do
         DISPLAY=$NESTED xwininfo -id "$w" 2>/dev/null | awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w == 1366 && h > 0 && h < 768)}' &&
             DISPLAY=$NESTED xdotool windowsize "$w" 1366 768 2>/dev/null
     done
 }
+# Kept up while the command runs: its window closed on the desktop ends the display and every game in it; opened again within
+# 5 s (the scraper's next sign-in starts the game again)
 ( while sleep 5; do
       DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 ||
           { echo "$(date '+%F %T') $NESTED was gone: opened again" >>logs/xwayland.log; display_up; bstore_up; }
@@ -78,11 +76,11 @@ trap 'kill $KEEPER 2>/dev/null' EXIT
 #  only while it runs; with none it opens the display itself at once)
 export MM_DISPLAY_KEEPER=$KEEPER
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
-# (on the game's display: run with the desktop's DISPLAY, a prefix not yet running started its background programs
-#  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12 19:12:57)
+# (on the game's display: run with the desktop's DISPLAY, a prefix not yet running starts its background programs
+#  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12)
 # The display's Wine and sign-in Chrome run walled in (linux/sandbox.sh; owner, 2026-11-16): the reg add starts it,
-# linux/nexon-launcher and the scraper's sign-in Chrome go there through MM_SANDBOX. MM_NO_SANDBOX=1: as before, for
-# monitor-filter's block loop, whose kf-launcher starts Wine through sudo, outside (stop the sandbox first: --stop).
+# linux/nexon-launcher and the scraper's sign-in Chrome go there through MM_SANDBOX. MM_NO_SANDBOX=1: outside it, for
+# monitor-filter's block loop, whose kf-launcher starts Wine through sudo (stop the sandbox first: --stop).
 if [ -z "${MM_NO_SANDBOX:-}" ]; then
     export MM_SANDBOX=$MM/linux/sandbox.sh
     DISPLAY=$NESTED "$MM_SANDBOX" wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
@@ -93,12 +91,11 @@ else
 fi
 CHROME=$HOME/.config/google-chrome-maple; [ "$NESTED" = ":5" ] || CHROME=$CHROME-${NESTED#:}   # (as linux/xdg-open)
 export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
-# (a frozen client, disconnected but still drawing, only comes back by restarting it (owner, 2026-11-12): restarted
-#  when needed unless that was done in the last 5 min, not 30: both clients froze in a network drop at 15:12, and the
-#  scrapers stopped "for the owner" instead)
+# (a frozen client, disconnected but still drawing, only comes back by restarting it: done when needed unless that was done in
+#  the last 5 min, not 30: both clients froze in a network drop, and the scrapers stopped "for the owner" instead, 2026-11-12)
 export MM_RESTART_GUARD_MIN=${MM_RESTART_GUARD_MIN:-5}
-# (the launcher's first window after the sandbox starts: over 2 min on linux-B, Intel HD 530, 2026-11-27 08:11-08:15,
-#  where the 30 s default restarted everything twice and then waited 30 min "for maintenance")
+# (the launcher's first window after the sandbox starts took over 2 min on linux-B, 2026-11-27: the 30 s default restarted
+#  everything twice, then waited 30 min "for maintenance")
 export MM_LAUNCHER_WAIT_S=${MM_LAUNCHER_WAIT_S:-180}
 unset WAYLAND_DISPLAY   # (the scraper and Wine would otherwise treat it as the desktop session)
 "$@"   # (not exec: the keeper above stops with it)

@@ -11,10 +11,10 @@ From the store sales tracker (store.record_store_rows: the shop's list at each o
 server as 'store rows' stock records), exactly: two records of one store in a row (no relist or swap between) give
 each row's units sold at its own price and fair; from a machine's first tracker record on, those replace the backfill.
 
-THE SLOT CHARGES (owner, 2026-10-17: "pull and run the slot analysis very easily ... all in the centralized server"):
-a slot-hour is worth what a listing-hour earned (units sold x (0.97 x price - cost), cost = what we pay / fair, the
-median of the buys in pc_log, x fair, over listing-hours), and a unit's slot charge = that x the hours a unit holds the
-slot (listing-hours / units sold) per kind, at prices near our list price (BAND). Printed next to buy_rule's settings.
+THE SLOT CHARGES (owner, 2026-10-17): a slot-hour is worth what a listing-hour earned (units sold x (0.97 x price -
+cost), cost = what we pay / fair, the median of the buys in pc_log, x fair, over listing-hours), and a unit's slot
+charge = that x the hours a unit holds the slot (listing-hours / units sold) per kind, at prices near our list price
+(BAND). Printed next to buy_rule's settings.
 
     .venv-research/Scripts/python.exe research/optimize/bt_store_sales.py --fetch   (the server's data first)
 """
@@ -69,9 +69,8 @@ def load():
         for sid, ca, info in mdb.execute("SELECT id, created_at, info FROM swaps"):
             i = json.loads(info or '{}')
             swaps[int(sid)] = {'t': ts(ca.replace('Z', '+00:00')),
-                               'giver': by_id((i.get('giver') or {}).get('stock') or []) if (i.get('giver') or {}).get('stock') else None,
-                               'receiver': by_id((i.get('receiver') or {}).get('stock') or [])
-                               if (i.get('receiver') or {}).get('stock') else None}
+                               'giver': by_id(i['giver']['stock']) if (i.get('giver') or {}).get('stock') else None,
+                               'receiver': by_id(i['receiver']['stock']) if (i.get('receiver') or {}).get('stock') else None}
     return D, name_key, fair_at, snaps, swaps
 
 
@@ -239,8 +238,7 @@ def main():
           f"{L.hours.sum():,.0f} listing-hours, {L.sold.sum():,.0f} units sold")
     L['band'] = pd.cut(L.r, [0, 0.6, 0.8, 0.88, 0.96, 3], labels=['<0.60', '0.60-0.80', '0.80-0.88', '0.88-0.96', '>=0.96'])
     g = L.groupby(['kind', 'band'], observed=True).agg(listings=('name', 'size'), units=('units', 'sum'),
-                                                       sold=('sold', 'sum'), hours=('hours', 'sum'),
-                                                       sold_out=('sold', lambda s: 0))
+                                                       sold=('sold', 'sum'), hours=('hours', 'sum'))
     g['sold_out'] = L.assign(o=L.sold >= L.units).groupby(['kind', 'band'], observed=True).o.mean()
     g['units_per_listing_h'] = g.sold / g.hours
     g['hours_per_unit'] = g.hours / g.sold.replace(0, np.nan)

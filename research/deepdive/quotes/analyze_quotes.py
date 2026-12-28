@@ -1,5 +1,6 @@
-"""Reproduces the QUOTES / ORDER BOOK lens numbers from quote_events.pkl (run quote_book.py first).
-Writes summary CSVs next to this file. Read-only on the research snapshot.
+"""Reproduces the QUOTES / ORDER BOOK lens numbers from the quote events (run quote_book.py first).
+Writes summary CSVs next to this file. Read-only on the research snapshot. Needs quote_book.py as it was before
+2026-11-24 (git 0d7a899^): quotes, book_at, MESO_CAP and many of the columns used here are gone from it since.
 
     /Users/sallyliu/MapleMarket/.venv/bin/python analyze_quotes.py
 """

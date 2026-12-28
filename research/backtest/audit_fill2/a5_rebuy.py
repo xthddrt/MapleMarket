@@ -1,5 +1,5 @@
 """Did we buy the same physical stock twice under two lineages (relist not linked)?"""
-import pickle, pandas as pd, numpy as np
+import pickle, pandas as pd
 pd.set_option('display.width', 250)
 OUT = "/Users/sallyliu/MapleMarket/research/backtest/outputs"
 prep = pickle.load(open("/Users/sallyliu/MapleMarket/research/backtest/cache/prepared.pkl", "rb"))

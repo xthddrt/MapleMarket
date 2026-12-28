@@ -1,13 +1,12 @@
 """The sign-in retried by restarting everything (account_recover_mac.run), on a display of its own:
 - Google's "Email or phone" page after the account choice: everything restarted onto a new VPN exit and the sign-in
-  tried again, up to EMAIL_RESTARTS (3, was 5) times, before it's the owner's (owner, 2026-11-29: "you completely restart the
-  wayland and try again. not just the client. and i say you should try this 3 times before showing account input needed
-  blue dot on the pc tab for me to manually intervene"; then "restarting wayland 5 times", "any verification you restart
-  it"); the PCs tab's "needs sign-in" (central_server.pc_signin_wait, on the log lines run wrote) only after the last.
-- Google's own check ("Verify it's you", a code) the same way.
+  tried again, up to EMAIL_RESTARTS (3) times, before it's the owner's (owner, 2026-11-29); the PCs tab's
+  "needs sign-in" (central_server.pc_signin_wait, on the log lines run wrote) only after the last.
+- Google's own check ("Verify it's you", a code) the same way, but CHECK_RESTARTS (1) time only, then the owner's at that
+  step (owner, 2026-11-30).
 - Google's page never handing back (the account clicked, the page not moving on: SigninStalled): everything restarted
-  at once on the same exit, not the launcher opened again, up to STALL_RESTARTS times, then given up (owner, 2026-11-29:
-  "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up").
+  at once on the same exit, not the launcher opened again, up to STALL_RESTARTS (5) times, then given up (owner,
+  2026-11-29).
 Offline: the launcher, Google's pages and the restarts faked.
 
     python tests/test_signin_restarts.py      ends with FAILURES: n
@@ -17,6 +16,7 @@ import sqlite3
 import sys
 import tempfile
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -93,6 +93,12 @@ def flagged(lines):
     return cs.pc_signin_wait(db, "pc", 0) is not None
 
 
+def flags(r):
+    """Flagged just before the hand-over to the owner (its alert's line), and with it."""
+    at = next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)
+    return flagged(r["lines"][:at]), flagged(r["lines"][:at + 1])
+
+
 def pick(r, *keys):
     return tuple(len(r[k]) if k == "restarts" else r[k] for k in keys)
 
@@ -117,9 +123,7 @@ try:
     r = fix(emails=10)
     checks.append(("email page every time: 3 full restarts, then the owner's (alerted, waited for)",
                    pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 1)))
-    before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
-    checks.append(("... the PCs tab: not flagged during the 3 restarts, flagged at the hand-over",
-                   (flagged(before), flagged(r["lines"][:len(before) + 1])), (False, True)))
+    checks.append(("... the PCs tab: not flagged during the 3 restarts, flagged at the hand-over", flags(r), (False, True)))
 
     r = fix(emails=10, exit_is_new=True)
     checks.append(("on a new VPN exit each time (wait_for_owner_signin): 3 restarts, then the owner waited for",
@@ -127,8 +131,6 @@ try:
                    ("game window", 3, 1, 1)))
 
     # -- Google's own check ("Verify it's you", two factor, a phone): ONE full restart, then the owner's at that step
-    #    (owner, 2026-11-30: "for those just do at most 1 restart and if still same outcome, immediately stop at that
-    #    step blue pc manual intervention request")
     r = fix(emails=1, ask=CHECK)
     checks.append(("a check once: 1 full restart onto a new exit, the 2nd sign-in through, the owner not asked",
                    pick(r, "hwnd", "owner") + (r["restarts"],), ("game window", 0, [True])))
@@ -136,9 +138,8 @@ try:
                    (any("Google asked for a check of its own" in x and "restart 1 of 1" in x for x in r["lines"]),
                     flagged(r["lines"])), (True, False)))
     r = fix(emails=2, ask=CHECK)
-    before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
     checks.append(("a check twice: 1 restart, then the owner's at once (alerted), flagged at the hand-over, not before",
-                   pick(r, "hwnd", "owner") + (r["restarts"], flagged(before), flagged(r["lines"][:len(before) + 1])),
+                   pick(r, "hwnd", "owner") + (r["restarts"], *flags(r)),
                    ("game window", 1, [True], False, True)))
     r = fix(emails=1, ask=CHECK, exit_is_new=True)
     checks.append(("a check, then the email page on the new exit: each kind its own restarts (1 + up to 3)",
@@ -160,15 +161,12 @@ try:
                    got, "CheckAsked"))
 
     # (the page showing only while the owner is waited for, after sign_in_with_google's 20 s look: home-1-B :5 23:43)
-    names = ("_google_words", "_launcher_shows_play", "_browser_says_returning", "_signin_page_open", "LINUX")
-    saved_aw = {k: getattr(ar, k) for k in names}
+    # (on fix's fakes: a display of its own, Google's page open, no game window)
+    saved_aw = {k: getattr(ar, k) for k in ("_google_words", "_launcher_shows_play", "_browser_says_returning")}
     saved_sleep, looks = ar.time.sleep, []
-    ar.gio.find_window = lambda title: None
     ar._launcher_shows_play = ar._browser_says_returning = lambda *a: False
-    ar._signin_page_open, ar.LINUX, ar.time.sleep = (lambda: True), True, (lambda s: None)
+    ar.time.sleep = lambda s: None
     got, check_flag = [], None
-    saved_od0 = ar._own_display
-    ar._own_display = lambda: True
     for email_left, check_left, page in ((2, 1, "sign in email or phone forgot email?"), (2, 1, "verify it's you get code"),
                                          (2, 0, "verify it's you get code"), (0, 0, "email or phone")):
         ar._state["email_restarts_left"], ar._state["check_restarts_left"] = email_left, check_left
@@ -178,10 +176,9 @@ try:
             saved["_await_owner"](ACCOUNT, waited.append, "msg", "new_vpn_exit", "on the new exit", "why", 0.2, 3600)
             got.append(None)
         except ar.OwnersTurn as e:
-            got.append(type(e).__name__ + ("" if type(e) is not ar.OwnersTurn else ""))
+            got.append(type(e).__name__)
         if (email_left, check_left) == (2, 0):
             check_flag = (flagged(waited), sum("waiting for the owner" in x for x in waited))
-    ar._own_display = saved_od0
     checks.append(("the owner's wait, the check's restart used (email restarts left): flagged once, the owner waited for",
                    check_flag, (True, 1)))
     # (the account's click lost: "Choose an account" stays; clicked again once, then a restart onto a new exit)
@@ -199,8 +196,6 @@ try:
     checks.append(("'Choose an account' still up in the owner's wait: the account clicked again once, then EmailAsked",
                    (len(clicks), chooser), (1, ("EmailAsked", "Google's account choice didn't go throug"))))
     # (no full restart left: the wait says it's the owner's, and the PCs tab shows "needs sign-in")
-    saved_od = ar._own_display
-    ar._own_display = lambda: True
     for left in (0, 2):
         ar._state["email_restarts_left"] = left
         ar._google_words = lambda: "sign in with google choose an account"
@@ -211,7 +206,6 @@ try:
             pass
         checks.append((f"the owner's wait with {left} full restarts left: the PCs tab's 'needs sign-in'",
                        flagged(waited), left == 0))
-    ar._own_display = saved_od
     ar.time.sleep = saved_sleep
     for k, v in saved_aw.items():
         setattr(ar, k, v)
@@ -220,10 +214,8 @@ try:
                    (got, looks.count("email or phone")), (["EmailAsked", "CheckAsked", "OwnersTurn", "OwnersTurn"], 0)))
 
     r = fix(emails=10, ask=CHECK)
-    before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
     checks.append(("a check every time: 1 restart, then the owner's, flagged only at the hand-over",
-                   pick(r, "hwnd", "restarts", "owner") + (flagged(before), flagged(r["lines"][:len(before) + 1])),
-                   ("game window", 1, 1, False, True)))
+                   pick(r, "hwnd", "restarts", "owner") + flags(r), ("game window", 1, 1, False, True)))
 
     r = fix(plays=["email", "email"])
     checks.append(("the email page seen while PLAY is waited for: restarted the same way",
@@ -263,10 +255,4 @@ finally:
     else:
         sys.modules["alerts"] = saved_alerts
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

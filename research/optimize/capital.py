@@ -122,7 +122,7 @@ def cash(buys, fills, w0, w1):
 
 
 def scenario(R, hours, tab, cap, delay, kind, stack):
-    name, days = WIN_OF_HOURS[hours]
+    days = WIN_OF_HOURS[hours][1]
     w0, w1 = engine.T_END - days, engine.T_END
     bl, fl, mk = [], [], {}
     for b in ST.B_VALUES:
@@ -190,7 +190,7 @@ def main(argv=None):
         for c in CAPS:
             for d in DELAYS:
                 rows += scenario(R, hours, t, c, d, kind, stack)
-    name, days = WIN_OF_HOURS[hours]
+    days = WIN_OF_HOURS[hours][1]
     print(f"\nsnapshot T = {engine.T_END:.6f}; run window = last {hours} h [T-{days:g}, T]; fill table "
           f"{os.path.basename(ST.fill_table_path(hours))} (cutoff = the window's start); fair_v3 t_fit = the window's "
           f"start; b per kind {ST.B_KIND}; NX at {NX_RATE} mesos/NX"

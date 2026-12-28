@@ -1,16 +1,14 @@
-"""The store's sale speed against the market's, by kind and N (owner, 2026-12-01: "if we have real sales data per
-category or per n or even per cateogry and n pairs, we should see how that compares to the entire market's sales speed
-at a category n pair. and assume that we will have similar experience with all our items vs the market in that ratio").
+"""The store's sale speed against the market's, by kind and N (owner, 2026-12-01: compare our real sales with the
+market's speed at the same kind and N, and take that ratio to hold for all our items).
 
 The market's speed is a LISTING's: the middle hours one store's row at our price waits for a buyer, c x N^-b per
 kind (market_tts.py: rows found sold or not at their shop's first reading, the shop's age bounded by the room's previous
 crawl; run it first, it writes market_time_to_sell.json). r = our store-open hours to sell over the market's hours at
-the lot's own N: ONE r per kind, the middle over all our lots of it (owner: "assume that we will have similar experience
-with all our items vs the market in that ratio"; by N bucket it is printed as the check, not used: thin buckets hold
-6 to 26 lots of ours, all of them lots that sold). Each kind's r is then moved until our real lots, run through the
-store replay, take as long on average as they did. In the replay a lot waits r x the market's hours for its kind and N, plus, for a
-stack, the time the market really took to buy its further units. Etc: the scrolls' r on Etc's own market hours.
-Equipment the same way as the rest (N: identical sales).
+the lot's own N: ONE r per kind, the middle over all our lots of it (by N bucket it is printed as the check, not used:
+thin buckets hold 6 to 26 lots of ours, all of them lots that sold). Each kind's r is then moved until our real lots,
+run through the store replay, take as long on average as they did. In the replay a lot waits r x the market's hours for
+its kind and N, plus, for a stack, the time the market really took to buy its further units. Etc: the scrolls' r on
+Etc's own market hours. Equipment the same way as the rest (N: identical sales).
 
     MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python speed_fit.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 """

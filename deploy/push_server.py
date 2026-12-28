@@ -8,7 +8,7 @@
                                                           (keeps the token and password already made)
 
 The token and password are kept in ~/.maple-market-secrets.json (not in git); the token also goes into
-this PC's config.local.json so sync_client.py can upload.
+this PC's config.local.json, by hand (README.md), so sync_client.py can upload.
 """
 import argparse
 import json
@@ -22,22 +22,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 SECRETS = os.path.expanduser(os.path.join("~", ".maple-market-secrets.json"))
 FILES = ["central_server.py", "own_sales.py", "channel_age.py", "review_server.py", "sales.py", "schema.py", "fair_item.py",
-         "trade_items.py",   # (central_server.item_group: the kinds a buyer/seller account holds back, 2026-12-01)
+         "trade_items.py",   # (central_server.item_group: the kinds a buyer/seller account holds back)
          "buyers.py", "equip_feed.py", "fair_formula.py", "equip_excluded.json", "review/buyers.html",   # (the Buyers tab)
-         "pricing.py",   # (THE PRICES: the buy rule and the list price, asked by central_server._judge_order; 2026-12-14)
-         "buy_level.py", "level_store.py",   # (our buy level on the Fair and Variants tabs, and the feed's step 2: 2026-12-15)
-         "low_offers.py", "low_history.py",   # (the lowest other offers: imported by central_server.py, 2026-12-09)
-         "market_rows.py",   # (/api/rows: any window's rows, streamed; imported by central_server.py, 2026-12-09)
+         "pricing.py",   # (THE PRICES: the buy rule and the list price, asked by central_server._judge_order)
+         "buy_level.py", "level_store.py",   # (our buy level on the Fair and Variants tabs, and the feed's step 2)
+         "low_offers.py", "low_history.py",   # (the lowest other offers)
+         "market_rows.py",   # (/api/rows: any window's rows, streamed)
          "review/review.html", "review/market.html",
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",
          "review/spots.html", "review/deviation.html", "review/equip_deviation.html", "review/pcs.html", "review/variants.html", "variants.py",
-        "whispers.py", "review/whispers.html",   # (the Whispers tab, 2026-12-22)
-         "gear.py", "review/gear.html",   # (the Gear tab, 2026-12-25)
-         "never_sold.py",   # (what was offered but never sold, on the Fair and Variants tabs: 2026-12-23)
+        "whispers.py", "review/whispers.html",   # (the Whispers tab)
+         "gear.py", "review/gear.html",   # (the Gear tab)
+         "never_sold.py",   # (what was offered but never sold, on the Fair and Variants tabs)
          "review/tabsrefresh.js"]   # (the Deviation and Equipment tabs' Refresh button)
-# The Backtest and Scalp tabs' data isn't code: research/optimize/refresh_scalp.py runs research/optimize/export_scalp.py
-# and research/backtest/export_web.py, which write central/scalp_web and central/backtest_web, and
-# deploy/push_backtest.py copies them to DATA/scalp_web and DATA/backtest_web (no restart needed).
+# The tabs' data isn't code: the server's own refresh writes it into DATA (deploy/setup_refresh_server.py), or
+# deploy/push_backtest.py copies it there from a PC (no restart needed).
 APP, DATA = "/srv/market/app", "/srv/market/data"
 
 SETUP = r"""

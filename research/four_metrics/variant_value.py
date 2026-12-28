@@ -24,7 +24,7 @@ src, state, points, replay, table_path, live_py = sys.argv[1:7]
 db = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
 st = sqlite3.connect(f"file:{state}?mode=ro", uri=True)
 pdb = sqlite3.connect(f"file:{points}?mode=ro", uri=True)
-PREM, LP = F.PREMIUM["equipment"], math.log10(F.PREMIUM["equipment"])
+PREM = F.PREMIUM["equipment"]
 M = lambda v: f"{v / 1e6:,.1f}M"   # noqa: E731
 comb = lambda ns, nq: ns + F.Q_SAY * nq   # noqa: E731
 
@@ -55,7 +55,7 @@ def side_at(a, t, limits):
 
 
 def values(gid, t):
-    """(fair x combined N, sales median x Ns, sold ever?) of a variant as of t."""
+    """(fair x combined N, sales median x Ns, sold ever?, sales median x combined N) of a variant as of t."""
     s, q = load(gid)
     ns, sm = side_at(s, t, F.SALES)
     nq, qm = side_at(q, t, F.QUOTES)

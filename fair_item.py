@@ -1,7 +1,7 @@
 """An item's whole series on the Fair price tab, put together from the files the lean refresh keeps
-(research/lean/fair.py: its recent file, written again at every run, and its history file, only ever added to), as
-research/fairprice/export_fair.py's item/<key>.json. The central server answers /api/fair/item with it (review_server.py):
-standard library only.
+(research/lean/sales_fair.py: its recent file, written again by every run with something new of it, and its history file,
+only ever added to), as research/fairprice/export_fair.py's item/<key>.json. The central server answers /api/fair/item
+with it (review_server.py): standard library only.
 """
 import json
 import os
@@ -9,9 +9,8 @@ import os
 
 def forward(pts):
     """The fair line's points [t ms, fair, low, high] in place, each at its own time or the newest one's before it, if later:
-    a run's points for sales uploaded late carry those sales' first sight, hours before the line it adds to (2430045, run
-    19 on 2026-12-06: points at 01:48 UTC after 19:58, the chart running back flat; owner: "the fair line goes horizontal
-    multiple times? thats a bug right"). The fair is drawn where it was known, never back in time. Returns pts."""
+    until 2026-12-18 a run's points for sales uploaded late carried those sales' first sight, hours before the line it
+    added to (2430045 on 2026-12-06: the chart ran back flat). Returns pts."""
     m = 0
     for p in pts:
         p[0] = m = max(p[0], m)
@@ -20,8 +19,8 @@ def forward(pts):
 
 def assemble(out, key, asks=True):
     """export_fair.py's item/<key>.json from the item's history lines and its recent file; None: no such item. asks False:
-    the sales and the fair line only, no quote points, offers or time-limited offers (the Fair tab, owner 2026-12-03: "it
-    no longer shows asks. it just shows sales. that way loading it should be much faster"; ~2/3 of a busy item's 7 days)."""
+    the sales and the fair line only, no quote points, offers or time-limited offers (the Fair tab; owner,
+    2026-12-03, so it loads faster: they were ~2/3 of a busy item's 7 days; none written since 2026-12-06)."""
     try:
         with open(os.path.join(out, "item", f"{key}.json"), encoding="utf-8") as fh:
             recent = json.load(fh)
@@ -109,10 +108,9 @@ DAY_MS = 86_400_000
 
 
 def trim(d, since_ms):
-    """assemble's item cut to what a chart from since_ms on needs (owner, 2026-12-02: the Fair tab "by default 7 days so
-    less history is loaded each time"; the busiest item, Orange Potion, was 10.3 MB whole): the quote points, sales and
-    time-limited rows from since_ms, the fair line from its last point before it, the offers still seen at or after it,
-    each one's equipment columns with it. In place; returns d."""
+    """assemble's item cut to what a chart from since_ms on needs (owner, 2026-12-02: the Fair tab shows 7 days by default;
+    the busiest item was 10.3 MB whole): the quote points, sales and time-limited rows from since_ms, the fair line from its
+    last point before it, the offers still seen at or after it, each one's equipment columns with it. In place; returns d."""
     keep = lambda rows, at: [i for i, r in enumerate(rows) if r[at] is not None and r[at] >= since_ms]
     kq, ks = keep(d["q"], 0), keep(d["sales"], 0)
     ko = [i for i, r in enumerate(d["quotes"]) if r[1] is None or r[1] >= since_ms]   # (no last sight: still up)
@@ -134,6 +132,6 @@ def trim(d, since_ms):
 
 def since_for(d, days):
     """The cut for a chart of the last `days` days from the export's time, an hour more (the chart's window ends at the
-    data's snapshot, a little before the export; each sale carries its own sold-after time, the fair line its point
-    before the cut)."""
+    data's snapshot, a little before the export, or now once our buy level is in; each sale carries its own sold-after
+    time, the fair line its point before the cut)."""
     return int(d["generated_ms"] - float(days) * DAY_MS - 3_600_000)

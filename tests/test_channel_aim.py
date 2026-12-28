@@ -1,6 +1,5 @@
 """Opening the Change Channel window: a cursor in the game menu's place goes straight to the next channel's button, not
-up to the sky and back (owner, 2026-12-02: "the mouse moves very high then back to the channel itself"). Offline: the
-screen, keys and mouse stubbed.
+up to the sky and back (owner, 2026-12-02). Offline: the screen, keys and mouse stubbed.
 
     python tests/test_channel_aim.py      ends with FAILURES: 0
 """

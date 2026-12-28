@@ -198,7 +198,7 @@ if __name__ == "__main__":
             if name.startswith("as written"):
                 continue
             if name == "today":
-                a2 = K["NEW, P 80 + ONE number per item (layer 2 S)"] if "NEW, P 80 + ONE number per item (layer 2 S)" in K else None
+                a2 = K.get("NEW, P 80 + ONE number per item (layer 2 S)")
                 if a2:
                     r = [boot(b[1], a2[1], ID), boot(b[1], a2[1], GAP), boot(b[2], a2[2], GAP & T.late)]
                     print(f"  {'NEW P 80 + S minus TODAY':56s} L1+2 ID {r[0][0]:+5.1f} / {r[0][1]:+5.1f} / {r[0][2]:+5.1f}   GAP {r[1][0]:+5.1f} / {r[1][1]:+5.1f} / {r[1][2]:+5.1f}   "

@@ -8,11 +8,10 @@ _W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     #
 import pickle, sys, collections
 import numpy as np
 sys.path.insert(0, _e)
-import cells, fundamental as fu
 S = _W
 D, X, L, F = pickle.load(open(S + "/dx.pkl", "rb"))
 g = pickle.load(open(S + "/diag.pkl", "rb"))
-E, stat, m, lv, P = g["E"], g["stat"], g["m"], g["lv"], g["P"]
+stat, P = g["stat"], g["P"]
 B = 10 ** X.b
 gap = ~np.isfinite(L)
 print("segment table at the kept numbers, split by how the copy is priced")

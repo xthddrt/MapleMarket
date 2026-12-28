@@ -1,7 +1,6 @@
 """One row per equipment copy SOLD (central.db sales with the game server's scroll count, `upgrades`): what a scrolled
-copy is made of, for fitting its fair price (owner, 2026-11-16: "the fair value of an equipment should be some sort of
-function of equip_base_value, additional stats vs base item, scrolls used (success), slots left, scrolls failed, cost
-of scrolls succeeded, percent chance of success of scroll that succeeded"; "use the fair price of scrolls at time").
+copy is made of, for fitting its fair price (owner, 2026-11-16: a function of the item's base value, the stats above it,
+scrolls taken, slots left, scrolls failed, and the cost and chance of those that took, at the scrolls' fair price then).
 
     python research/equip_scrolled/build.py [central/central.db] > rows.jsonl
     python research/equip_scrolled/build.py --listings [central/central.db] > asks.jsonl   # listed copies (asks):
@@ -47,7 +46,6 @@ DESC = dict(TIP, **{"Max HP": "HP", "Max MP": "MP", "Crit. Rate": "CR", "Crit. D
 COL = {"STR": "str", "DEX": "dex", "INT": "int", "LUK": "luk", "HP": "max_hp", "MP": "max_mp", "WATK": "weapon_attack",
        "MATK": "magic_attack", "WDEF": "weapon_def", "MDEF": "magic_def", "ACC": "accuracy", "EVA": "evasion",
        "SPD": "speed", "JMP": "jump", "CR": "critical_rate", "CD": "critical_damage"}
-BACK = {v: k for k, v in TIP.items()}
 ARMOR_PREFIX = {"Bottom": "bottomwear", "Top": "topwear", "Outfit": "overall armor", "Earrings": "earring", "Hat": "hat",
                 "Shoes": "shoes", "Gloves": "gloves", "Cape": "cape", "Shield": "shield"}
 FAIR_DIR = os.path.join(ROOT, "central", "fair_web", "item")
@@ -55,10 +53,9 @@ FAIR_DIR = os.path.join(ROOT, "central", "fair_web", "item")
 
 def serial_key(serial):
     """A copy's serial as every reading of it has it: its first 10 hex digits. The readings of 2026-11-15 to 11-18 hold
-    '000000' and those 10 (the serial read 3 bytes early, until packet_shop's fix of 11-18; tools/repair_serials.py was
-    never run on them): 86,534 of those are the first 10 of a later reading's serial, and no two of 764,644 full
-    serials share theirs (2026-11-22). Until then a copy read in both forms was two copies: 1,027 sales counted the
-    copy's own earlier sale as another copy's."""
+    '000000' and those 10 (the serial read 3 bytes early; tools/repair_serials.py was never run on them): 86,534 of
+    those are the first 10 of a later reading's serial, and no two of 764,644 full serials share theirs (2026-11-22).
+    Unmatched, a copy read in both forms is two copies: 1,027 sales counted the copy's own earlier sale as another's."""
     if not serial:
         return serial
     return serial[6:] if serial.startswith("000000") else serial[:10]
@@ -94,7 +91,7 @@ class Fair:
         if iid not in self.cache:
             path = os.path.join(FAIR_DIR, f"{iid}.json")
             line = json.load(open(path))["fair"] if os.path.exists(path) else []
-            if self.prices is None:   # (every item's sale prices in one read: sales has no item_id index, 37 ms an item)
+            if self.prices is None:   # (every item's sale prices in one read: sales has no item_id index)
                 self.prices = collections.defaultdict(list)
                 for i, p in self.db.execute("SELECT item_id, unit_price FROM sales WHERE unit_price > 0"):
                     self.prices[i].append(p)
@@ -107,7 +104,7 @@ class Fair:
 
 
 def assign(D, base, k, opts):
-    """The k scrolls (with repetition) of opts [(id, tier, p, gains, cost)] that best explain the stat gains D over
+    """The k scrolls (with repetition) of opts [(id, tier, p, gains, cost, ...)] that best explain the stat gains D over
     base: (penalty, cost, [option index...]) or None. Penalty = sum |clean roll| / max(1, 10% of base)."""
     stats = sorted({s for o in opts for s in o[3]} | set(D))
     w = {s: 1 / max(1.0, 0.1 * base.get(s, 0)) for s in stats}
@@ -198,10 +195,7 @@ def main():
         if k:
             if not opts:
                 continue
-            a = assign(D, base, k, [(o[0], o[1], o[2], o[3], o[4]) for o in opts])
-            if a is None:
-                continue
-            pen, _, picks = a
+            pen, _, picks = assign(D, base, k, opts)
         took = [opts[j] for j in picks]
         gain = {}
         for o in took:

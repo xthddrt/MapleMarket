@@ -1,13 +1,13 @@
 """Google's sign-in after the account choice (account_recover_mac.sign_in_with_google, play): asked for the address
-again, the owner's (owner, 2026-11-29: "when it asks for email that is when you prompt me to enter it"), nothing typed;
-Google's "Sign in to continue to Nexon account" title not taken for the hand-back; while PLAY is waited for, Google's
-page looked at in front: the address asked, the owner's; open GOOGLE_STALL_S asking nothing, started again. Offline: the
-pages faked.
+still after Back, the owner's (owner, 2026-11-29), nothing typed; Google's "Sign in to continue to Nexon account" title
+not taken for the hand-back; while PLAY is waited for, Google's page looked at in front: the address asked, the owner's;
+open GOOGLE_STALL_S asking nothing, started again. Offline: the pages faked.
 
     python tests/test_google_address_page.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -15,8 +15,8 @@ import account_recover_mac as ar  # noqa: E402
 ACCOUNT = "someone@gmail.com"
 saved = {n: getattr(ar, n) for n in ("_launcher_windows", "_windows", "_chrome_signin", "_find_and_click", "_grab",
                                      "_words", "_shot", "_front", "_nudge_if_blank", "_launcher_shows_play",
-                                     "_google_words", "GOOGLE_STALL_S")}
-saved["sleep"], saved["LINUX"] = ar.time.sleep, ar.LINUX
+                                     "_google_words", "GOOGLE_STALL_S", "LAUNCHER_WAIT_S", "LINUX")}
+real_sleep = ar.time.sleep
 saved_keys = (ar.gio.key_down, ar.gio.key_up, ar.gio.find_window, ar.gio.list_windows)
 
 
@@ -67,7 +67,6 @@ try:
     def play_with(page_words, stall_s=40):
         ar.LINUX = True
         ar.GOOGLE_STALL_S = stall_s
-        ar.gio.find_window = lambda title: None
         ar.gio.list_windows = lambda onscreen_only=True: []   # (no PLAY: what else is there, logged; no X display here)
         ar._launcher_windows = lambda: [{"title": "Nexon Global Launcher"}]
         ar._google_words = lambda: page_words
@@ -81,30 +80,18 @@ try:
         except ar.Stuck as e:
             return "Stuck: started again" if "still open" in str(e) else f"Stuck: {e}"
 
-    real_find, real_wait = ar.gio.find_window, ar.LAUNCHER_WAIT_S
-    try:
-        checks.append(("play: Google's page asks for the address: the owner's, at once (not 180 s of no PLAY)",
-                       play_with("sign in email or phone forgot email? next"), f"owner's turn: {ar.EMAIL_ASKED}"))
-        checks.append(("play: Google's page asks nothing of the owner and stays: started again after GOOGLE_STALL_S",
-                       play_with("sign in to continue to nexon account choose an account", stall_s=0),
-                       "Stuck: started again"))
-        checks.append(("play: the browser handing back ('Returning'): no early stop, the PLAY wait as before",
-                       play_with("returning to the launcher"),
-                       "Stuck: the launcher's PLAY button didn't show (its page didn't load)"))
-    finally:
-        ar.gio.find_window, ar.LAUNCHER_WAIT_S = real_find, real_wait
+    checks.append(("play: Google's page asks for the address: the owner's, at once (not 180 s of no PLAY)",
+                   play_with("sign in email or phone forgot email? next"), f"owner's turn: {ar.EMAIL_ASKED}"))
+    checks.append(("play: Google's page asks nothing of the owner and stays: started again after GOOGLE_STALL_S",
+                   play_with("sign in to continue to nexon account choose an account", stall_s=0),
+                   "Stuck: started again"))
+    checks.append(("play: the browser handing back ('Returning'): no early stop, the PLAY wait as before",
+                   play_with("returning to the launcher"),
+                   "Stuck: the launcher's PLAY button didn't show (its page didn't load)"))
 finally:
     ar.gio.key_down, ar.gio.key_up, ar.gio.find_window, ar.gio.list_windows = saved_keys
+    ar.time.sleep = real_sleep
     for n, v in saved.items():
-        if n == "sleep":
-            ar.time.sleep = v
-        else:
-            setattr(ar, n, v)
+        setattr(ar, n, v)
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -76,3 +76,4 @@ except subprocess.TimeoutExpired:
 check("a waiting uploader whose scraper ended goes", out, "parent gone before the lock")
 holder_parent.kill(), h.kill()
 print(f"FAILURES: {len(fails)}")
+sys.exit(1 if fails else 0)

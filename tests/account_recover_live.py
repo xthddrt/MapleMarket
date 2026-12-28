@@ -1,20 +1,18 @@
-"""Live: the 'account has not been verified' fix run once on purpose (owner, 2026-10-14: "yes do a live test and do it
-as many times as you want until you are confident in it working"): account_recover.run (close the game and the
+"""Live: the 'account has not been verified' fix run once on purpose: account_recover.run (close the game and the
 launcher, sign in with Google, PLAY), then login.ensure_in_game on the new game until it's in. Ends with
-"LIVE TEST OK" or "LIVE TEST FAILED: ...". Run it through the task (the runner's rights)."""
+"LIVE TEST OK" or "LIVE TEST FAILED: ...". Run it with task_runner.py --script."""
 import os
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import login
-import shop_reader as sr
 
 account_recover = login.recover_module()   # (the Mac: account_recover_mac)
 
 t0 = time.time()
 account_recover._state["last"] = 0.0
-if os.path.exists(account_recover.GUARD_FILE):   # (a test on purpose: the 30-min guard doesn't apply)
+if os.path.exists(account_recover.GUARD_FILE):   # (a test on purpose: the restart guard doesn't apply)
     os.remove(account_recover.GUARD_FILE)
 hwnd = account_recover.run(print, "live test (on purpose)")
 if hwnd is None:

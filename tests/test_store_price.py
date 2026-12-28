@@ -1,9 +1,8 @@
-"""What our store lists at: the blend, then a cut at each set-up after another half hour in the store (owner, 2026-12-15:
-"have it fully replace all other listing price logic in terms of price adjustments. you just list at blended fair. and then
-use this to cut every 30min"; "dont force a store reopen"; OWNER_DECISIONS 227): pricing.store_fair, store_floor,
-list_price, cuts_due, could_list_at; the clocks (store.listed_spans, time_stood, opening_rows, copy_openings;
-store_policy.held_since, last_sales); store.plan's prices; the set-up's record (note_list_rule, set_ups) and a store row
-told by it (item_id_of_row). Offline: the store's spans, its record, the stock and the equipment table faked.
+"""What our store lists at: the blend, then a cut at each set-up after another half hour in the store (owner, 2026-12-15;
+OWNER_DECISIONS 227): pricing.store_fair, store_floor, list_price, cuts_due, could_list_at; the clocks
+(store.listed_spans, time_stood, opening_rows, copy_openings; store_policy.held_since, last_sales); store.plan's prices;
+the set-up's record (note_list_rule, set_ups) and a store row told by it (item_id_of_row). Offline: the store's spans,
+its record, the stock and the equipment table faked.
 
     python tests/test_store_price.py      ends with FAILURES: n
 """
@@ -13,6 +12,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import buyer_report  # noqa: E402
@@ -21,6 +21,8 @@ import pricing as P  # noqa: E402
 import storage  # noqa: E402
 import store  # noqa: E402
 import store_policy  # noqa: E402
+
+P.CUT_MOST, P.CUT_FAIR = 0.10, 500_000   # (the rule is tested, with these numbers whatever the owner's are now: pricing.py's self-check holds those)
 
 M, H, T0 = 60, 3600, int(time.time()) - 3 * 86400   # (three days ago: inside the logs' 14 days)
 TMP = tempfile.mkdtemp()
@@ -128,9 +130,7 @@ checks.append(("29 minutes in the store: still the blend; 30: one cut; 8 hours i
                [plan([(0, m)], old)["S"] for m in (29, 30, 480)], [(499_999, 0, 0.48), (474_999, 1, 0.5), (474_999, 1, 8.0)]))
 checks.append(("openings of 30 minutes: a cut at each set-up after one: 475,000, 451,250, 428,687, rounded down; then on, no 70% floor",
                [plan(half(n), old)["S"][:2] for n in (1, 2, 3, 40)], [(474_999, 1), (450_999, 2), (427_999, 3), (P.store_price(P.list_price(500_000, 40)), 40)]))
-# (owner, 2026-12-15: "say you listed for 1.2 hours, then relist, you can't just cut double the cut amount as you haven't
-#  even given it a chance at one cut ... once it hits the next cut, you don't keep adding on to it until you reslist it at
-#  that cut")
+# (never two cuts at once: each price gets its half hour in the store first; owner, 2026-12-15)
 checks.append(("1.2 hours, then a relist: one cut, not two; 25 more minutes: the same price (the timer from 0 at that relist, "
                "nothing carried over); 5 more: the second cut",
                [plan(o, old)["S"][:2] for o in ([(0, 72)], [(0, 72), (80, 105)], [(0, 72), (80, 105), (110, 115)])],
@@ -216,9 +216,4 @@ checks.append(("twins by price: the one whose cuts can give it; one both can hav
 store.note_list_rule([{"item_id": T2, "name": "t", "kind": "scroll", "count": 1, "fair": 480_000, "price": 479_999}], now=time.time() + 1)
 checks.append(("... the last set-up's own price first", which(479_999), T2))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {g!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

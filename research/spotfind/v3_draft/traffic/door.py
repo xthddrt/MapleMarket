@@ -20,15 +20,14 @@ def door_spots(room, stores):
     for y, a, b in R.free(room, stores):
         if y != fy or b - a < R.WIDTH: continue
         lo, hi = max(a, dx - NEAR), min(b, dx + NEAR)
-        if hi - lo >= 0 and (b - a) >= R.WIDTH:
-            x = min(max(dx, lo), hi) if not lo <= dx <= hi else dx
+        if hi - lo >= 0:
             x = lo if abs(lo - dx) < abs(hi - dx) else hi
             out.append((abs(x - dx), x))
     return sorted(out)
 if __name__ == "__main__":
     print("the door and its floor:", {r: DOOR[r] for r in (1, 2, 5, 7)})
     hist = collections.defaultdict(lambda: [0, 0, 0])        # (ch, room) -> looks, with a door spot, with the nearest place (under 100 px)
-    hours = collections.defaultdict(lambda: [0, 0]); latest = {}
+    hours = collections.defaultdict(lambda: [0, 0])
     for line in open(S + "/looks2.jsonl"):
         l = json.loads(line)
         if l["room"] > 7: continue

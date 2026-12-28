@@ -77,12 +77,3 @@ records.
   more unit of item i.
 - **The buy rule:** buy item i when price ≤ mu_i / (1 + pi_M x WORK_H).
 - **The wealth split:** how much of M goes to trading stock, to each held item, and to cash.
-
-## How the data enters, in one line each
-
-- **Deals:** every listing our scrapers first saw at a price at or under 0.80 x fair is a deal, the share V(B) of them for B scrapers (measured).
-- **Selling:** how fast listings at each price/fair sold in the whole market (all sales over listing-hours, the unseen
-  hours of first-sight listings corrected).
-- **Demand:** no more than the market's buyers at or above our price.
-- **Inflation and held items:** price drifts on the fair grid.
-- **Liquidity:** mesos volume per item.

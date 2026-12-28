@@ -1,15 +1,12 @@
 """A least fair on top of bid = 0.80 x fair x N / (N + A) - C: which cutoff per kind uses the mesos and the slots best
-(owner, 2026-12-01: "this is as if we don't have the S part of the S curve. and no price limit minimum on the items we
-buy ... what different minimum fair cutoffs is most capital efficient and slot efficent. i imagine with 2 accounts, the
-minimum can be lower for the categories vs what we have live. but how much lower at what benefit").
+(owner, 2026-12-01: with two accounts, how much lower than live's can the least fair be, at what benefit?).
 
     MM_SELL=0.99 <repo>/.venv-research/bin/python min_fair.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
 tabs_basic.py's replay (two accounts, 0.25 of daily volume, stacks to their limit), A and C as fitted with C never under
-100 a slot-hour, one kind's least fair moved at a time with the others at none. Live's: scrolls and Etc 10,000, NX
-40,000, equipment 60,000 (the equipment rows hold nothing under 60,000: only higher cutoffs can be tried there).
+100 a slot-hour, one kind's least fair moved at a time with the others at BASE_MIN. Live's: scrolls and Etc 10,000, NX
+40,000, equipment 60,000 (lower ones need EQ_ROWS=rows_all.pkl: the default rows hold no equipment under 60,000).
 """
-import numpy as np
 import flat_cost_all_kinds as FC
 import tabs_basic as TB
 

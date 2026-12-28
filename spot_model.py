@@ -1,14 +1,13 @@
-"""The v2 store-spot model in the live store search (owner, 2026-10-13: "use the v2 model in the live store search").
-Everything here comes from research/spotfind (results/spot_model_v2_2026-10-13.json: learned from 5,162 complete
-crawls, no hand-made spot rules; README there):
-  - the spacing: a place is blocked by a store whose sign is within exclusion(|dy|) sideways: 120 px for stores under
-    ~150 px apart in height, none beyond (booths and balloons alike);
+"""The v2 store-spot model of the live store search (owner, 2026-10-13), learned from 5,162 complete crawls with no
+hand-made spot rules (research/spotfind, README there; results/spot_model_v2_2026-10-13.json):
+  - the spacing: a place is blocked by a store whose sign is within exclusion(|dy|) sideways: about 120 px for stores
+    less than 160 px apart in height, none beyond (booths and balloons alike);
   - each room's floors: where a store can stand at all: from the room's first store sign to its last on that floor,
     outside the no-store zones (portals, their landing spots, the entrance: no owner within ~69 px), at a place stores
     have stood (ever_stood), taken at least take_rate_threshold of the times it was free.
-Coordinates are the room's entrance view, as the crawls see it (sign points; our own sign = our name tag + store.
-SIGN_FROM_TAG). Places are scored where the model was learned: x 130-1236 (stores just past the screen's edge can't
-be seen).
+Coordinates are the room's entrance view, as the crawls see it (sign points; our own sign = our name tag +
+store.SIGN_FROM_TAG). Places are scored where the model was learned: x 130-1236 (stores just past the screen's edge
+can't be seen).
 """
 import json
 import os
@@ -91,10 +90,10 @@ def take_rate(room, sign_y, x):
 
 
 def free_spots(room, sign_y, signs, slack=0, bad=(), bad_tol=10):
-    """The places a store could open on the floor at sign_y now: allowed (allowed_mask) and no sign within the learned
+    """The places a store could open on the floor at sign_y now: allowed (_allowed_mask) and no sign within the learned
     exclusion (+ slack px). One place per free stretch, its middle; [(sign x, take rate, stretch width px)], most often
-    taken first. signs: [(x, y)] seen now (entrance view, camera-corrected); bad: sign x positions the game refused
-    before (skipped within bad_tol)."""
+    taken first. signs: [(x, y)] of the room's stores (entrance view, camera-corrected); bad: sign x positions the game
+    refused before (skipped within bad_tol)."""
     b = floor_index(room, sign_y)
     if b is None:
         return []

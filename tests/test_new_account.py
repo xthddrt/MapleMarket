@@ -1,7 +1,6 @@
 """A new account with no character, met at character select: the runner makes its character and walks it to the FM
-(new_account.py, new-to-fm/new_to_fm.py --from create), once, then goes on (owner, 2026-12-12: "automatically point it
-to new to fm logic if it doesn't see a character created ... so i can just say run scraper and it gets it done end to
-end"). Offline: a stand-in new_to_fm.py in a temporary checkout; the login's screens, OCR and clicks stubbed.
+(new_account.py, new-to-fm/new_to_fm.py --from create), once, then goes on (owner, 2026-12-12). Offline: a stand-in
+new_to_fm.py in a temporary checkout; the login's screens, OCR and clicks stubbed.
 
     python tests/test_new_account.py      ends with FAILURES: n
 """
@@ -10,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import alerts  # noqa: E402
@@ -32,13 +32,21 @@ sys.exit(code)
 '''
 
 
+def put(root, name, text="x\n"):
+    with open(os.path.join(root, name), "w") as f:
+        f.write(text)
+
+
+def put_later(s, root, name):
+    threading.Timer(s, put, (root, name)).start()
+
+
 def checkout():
     """A temporary display checkout: logs/, and new-to-fm/new_to_fm.py the stand-in."""
     root = tempfile.mkdtemp()
     os.makedirs(os.path.join(root, "logs"))
     os.makedirs(os.path.join(root, "new-to-fm"))
-    with open(os.path.join(root, "new-to-fm", "new_to_fm.py"), "w") as f:
-        f.write(STAND_IN)
+    put(root, "new-to-fm/new_to_fm.py", STAND_IN)
     na.ROOT = root
     return root
 
@@ -56,25 +64,25 @@ try:
     # -- had_character: a display that read a room, was in the game, or reached the FM has one
     r = checkout()
     a = na.had_character()
-    open(os.path.join(r, "logs", "crawl_2026-12-12_010000.log"), "w").write("Started\n  login: on the character screen\n")
+    put(r, "logs/crawl_2026-12-12_010000.log", "Started\n  login: on the character screen\n")
     b = na.had_character()
-    open(os.path.join(r, "logs", "crawl_2026-12-12_020000.log"), "w").write("Room 1: x\nDone: 3 of 4 shops logged\n")
+    put(r, "logs/crawl_2026-12-12_020000.log", "Room 1: x\nDone: 3 of 4 shops logged\n")
     c = na.had_character()
     checks.append(("had a character: none, a log with no room read, a log with a room read (then had_character written)",
                    (a, b, c, has(r, "logs", "had_character")), (False, False, True, True)))
     r = checkout()
-    open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")
+    put(r, "logs/new_to_fm.done")
     checks.append(("had a character: a new-to-fm run reached the FM here", na.had_character(), True))
-    # -- a display given to another account (owner, 2026-12-20, :7 litendo131 -> honolulurichard): the old marks aren't its
+    # -- a display given to another account (owner, 2026-12-20): the old marks aren't its
     r = checkout()
-    cfg = lambda acc: open(os.path.join(r, "config.local.json"), "w").write('{"google_account": "%s"}' % acc)
+    cfg = lambda acc: put(r, "config.local.json", '{"google_account": "%s"}' % acc)
     cfg("old@gmail.com")
-    open(os.path.join(r, "logs", "crawl_2026-12-12_020000.log"), "w").write("Done: 3 of 4 shops logged\n")
+    put(r, "logs/crawl_2026-12-12_020000.log", "Done: 3 of 4 shops logged\n")
     na.mark_in_game()
     old = na.had_character()
     cfg("New@gmail.com")
     new = na.had_character()
-    open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-12 23:00:00 old@gmail.com\n")
+    put(r, "logs/new_to_fm.started", "2026-12-12 23:00:00 old@gmail.com\n")
     na.mark_in_game()
     checks.append(("another account's marks: the old one had a character, the new one hasn't, then has its own",
                    (old, new, na.had_character(), open(os.path.join(r, "logs", "had_character")).read().split()[2],
@@ -115,30 +123,30 @@ try:
     # -- a stop: waits for a look (alert, "stopped for the owner"), goes on once a run by hand reaches the FM
     r, lines = checkout(), []
     os.environ["STAND_IN_EXIT"] = "3"
-    threading.Timer(0.6, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+    put_later(0.6, r, "logs/new_to_fm.done")
     t0 = time.time()
     got = na.make(lines.append)
     checks.append(("a stop: waited (the alert, 'stopped for the owner') until the FM was reached by hand",
                    (got, list(alerted), any("new_to_fm stopped (exit 3); stopped for the owner" in ln for ln in lines),
                     time.time() - t0 >= 0.5), (True, ["new_to_fm_stopped"], True, True)))
 
-    # -- once: a run that started and didn't reach the FM isn't started again by itself
+    # -- once: a run that started and didn't reach the FM, its stage not noted, isn't started again by itself
     r, lines = checkout(), []
-    open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-12 23:00:00\n")
-    threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+    put(r, "logs/new_to_fm.started", "2026-12-12 23:00:00\n")
+    put_later(0.3, r, "logs/new_to_fm.done")
     got = na.make(lines.append)
     checks.append(("once: an earlier run that didn't reach the FM: not run again, waited for a look",
                    (got, has(r, "new-to-fm", "ran.txt"), any("didn't reach the FM (stage ?; never made twice" in ln for ln in lines)),
                    (True, False, True)))
     # -- resume: a run cut short after its character was made (logs/new_to_fm.stage setup, route or fm) runs again with
     #    --resume, up to RESUMES times; cut short in create: held as before (owner, 2026-12-20)
-    exit_was = os.environ.pop("STAND_IN_EXIT", None)   # (the stand-in reaches the FM)
+    os.environ.pop("STAND_IN_EXIT")   # (the stand-in reaches the FM)
     for stage, want_args in (("fm", "--slot 1 --resume"), ("route", "--slot 1 --resume"), ("create", None)):
         r, lines = checkout(), []
-        open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-20 11:00:00\n")
-        open(os.path.join(r, "logs", "new_to_fm.stage"), "w").write(stage + "\n")
+        put(r, "logs/new_to_fm.started", "2026-12-20 11:00:00\n")
+        put(r, "logs/new_to_fm.stage", stage + "\n")
         if want_args is None:
-            threading.Timer(0.3, lambda r=r: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+            put_later(0.3, r, "logs/new_to_fm.done")
         got = na.make(lines.append)
         try:
             ran = open(os.path.join(r, "new-to-fm", "ran.txt")).read().split("|")[0]
@@ -147,17 +155,15 @@ try:
         checks.append((f"resume: cut short at {stage}: " + ("new_to_fm --resume, then in the FM" if want_args else
                        "held for a look, not run again"), (got, ran), (True, want_args)))
     r, lines = checkout(), []
-    open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-20 11:00:00\n")
-    open(os.path.join(r, "logs", "new_to_fm.stage"), "w").write("fm\n")
-    open(os.path.join(r, "logs", "new_to_fm.resumed"), "w").write("1\n2\n3\n")
-    threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+    put(r, "logs/new_to_fm.started", "2026-12-20 11:00:00\n")
+    put(r, "logs/new_to_fm.stage", "fm\n")
+    put(r, "logs/new_to_fm.resumed", "1\n2\n3\n")
+    put_later(0.3, r, "logs/new_to_fm.done")
     got = na.make(lines.append)
     checks.append(("resume: after RESUMES resumes, held for a look", (got, has(r, "new-to-fm", "ran.txt")), (True, False)))
-    if exit_was is not None:
-        os.environ["STAND_IN_EXIT"] = exit_was
     r, lines = checkout(), []
-    open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("x\n")
-    threading.Timer(0.3, lambda: open(os.path.join(r, "stop_now.txt"), "w").write("x\n")).start()
+    put(r, "logs/new_to_fm.started")
+    put_later(0.3, r, "stop_now.txt")
     try:
         na.make(lines.append)
         stopped = False
@@ -165,7 +171,6 @@ try:
         stopped = True
     checks.append(("stop_now.txt while waiting: the runner stops ('stop_now.txt found', the keeper's word)",
                    (stopped, lines[-1].startswith("stop_now.txt found")), (True, True)))
-    os.environ.pop("STAND_IN_EXIT")
 
     # -- the exit moved in create before a name was taken (MOVED_UNMADE): no hold, the client restarted on a new exit
     #    (GameRestarted: create again at the next character select), MOVED_RETRIES times, then held as any stop
@@ -188,14 +193,14 @@ try:
         checks.append(("moved exit, nothing made: restarted on a new exit (fresh, past the guard) each time, the "
                        "started mark taken away, no alert", (outs, restarts, alerted[alerts_before:]),
                        ([("restarted", False)] * na.MOVED_RETRIES, [(True, True, True)] * na.MOVED_RETRIES, [])))
-        threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+        put_later(0.3, r, "logs/new_to_fm.done")
         got = na.make(lines.append)
         checks.append(("... the next one past MOVED_RETRIES: held for the owner, no more restarts",
                        (got, len(restarts), any("moved in create" in ln and "stopped for the owner" in ln for ln in lines)),
                        (True, na.MOVED_RETRIES, True)))
         r, lines = checkout(), []
         login.restart_or_stop = lambda *a, **k: False   # (the restart couldn't be done)
-        threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+        put_later(0.3, r, "logs/new_to_fm.done")
         got = na.make(lines.append)
         checks.append(("... the restart couldn't be done: held, the started mark back (never run twice by itself)",
                        (got, has(r, "logs", "new_to_fm.started")), (True, True)))
@@ -203,8 +208,8 @@ try:
         login.restart_or_stop = rsaved
         os.environ.pop("STAND_IN_EXIT")
 
-    # -- the login: character select with Select a character unanswered -> make, then GameRestarted; a display that had a
-    #    character goes on as before (Select clicked again); an answer ("Connecting") starts the wait over
+    # -- the login: character select on a display that never had a character -> make at once, then GameRestarted; one
+    #    that had a character: Select a character clicked, again while it shows
     W = {"character": [("Character", 300, 100), ("Select a", 900, 500)], "connecting": [("Connecting to server", 600, 400)],
          "game": [("Lv.", 300, 750)]}
     lsaved = (sr.grab, sr.click, login.words, login.in_game, login._forget_place, login.time.sleep,
@@ -238,7 +243,7 @@ try:
         checks.append(("login: an account with no character -> its character made, then the runner's next turn",
                        (got, list(made)), ("restarted", [1])))
         made.clear()
-        open(os.path.join(r, "logs", "had_character"), "w").write("x\n")
+        put(r, "logs/had_character")
         got = run(["character", "character", "character", "game"])
         checks.append(("login: a display that had a character: Select a character again, never a new one",
                        (got, list(made)), (True, [])))
@@ -261,9 +266,4 @@ finally:
     os.environ.clear()
     os.environ.update(saved_env)
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

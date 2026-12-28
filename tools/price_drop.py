@@ -1,10 +1,7 @@
-"""Ask runners' stores for a price drop by hand, on a group of listings by fair (owner, 2026-12-14: "make it so i can
-manually request a price drop at any time for any items by fair price grouping. so in future you can easily implement
-it"; OWNER_DECISIONS 210). ONLY ON THE OWNER'S WORD, AND A ONE-OFF (owner, 2026-12-14: "its not automatic. its a one off
-thing. and its something only i can decide"): a drop takes the stock held now (bought before this run) and nothing
-bought later. It is kept in each checkout's store_drops.json (price_drops.py) until cleared or its --hours run out,
-so every plan of that store takes it while that stock lasts; a quick relist is asked at once (tools/relist.py) unless
---no-relist.
+"""Ask runners' stores for a price drop by hand, on a group of listings by fair (owner, 2026-12-14; OWNER_DECISIONS
+210). ONLY ON THE OWNER'S WORD, AND A ONE-OFF: a drop takes the stock held now (bought before this run) and nothing bought
+later. It is kept in each checkout's store_drops.json (price_drops.py) until cleared or its --hours run out, so every
+plan of that store takes it while that stock lasts; a quick relist is asked at once (tools/relist.py) unless --no-relist.
 
     .venv/bin/python tools/price_drop.py 8 9 11 --kind equip --fair-max 250000 --pct 15
                         every equipment copy of fair 250,000 or less listed 15% under its fair

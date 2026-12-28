@@ -1,8 +1,8 @@
 #!/bin/bash
 # Waits until Claude's server answers: the Wi-Fi, the name lookup and the server are all there. A user service can't wait for
 # the network by itself (After=network-online.target says nothing in a user's unit), and Claude Code's Remote Control that
-# starts without one gives up once and runs on with nobody able to reach it (linux-home-2's reboot, 2026-12-17: started at
-# 08:21:03, given up at 08:21:07.0, the Wi-Fi there at 08:21:07.2; owner: "the home-2-NA session disappearing ... fix it").
+# starts without one gives up once and runs on with nobody able to reach it (linux-home-2's reboot, 2026-12-17: given up
+# 0.2 s before the Wi-Fi was there).
 # Both of a PC's ways to run Claude without the app use it: linux/claude-remote-control.service, linux/claude_session.sh.
 #   linux/net_wait.sh          waits as long as it takes
 #   linux/net_wait.sh --once   one look: exit 0 when it's there

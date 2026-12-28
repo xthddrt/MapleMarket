@@ -92,8 +92,7 @@ bundles = 0 is sold out. The row to double-click is i (scroll position = i minus
 4. The next S 0x578 for row i: bundles dropped by n. This is also true when someone else buys, so it is not proof on
    its own. 1+2+3 are ours only.
 
-All of these arrived within 150 ms of the buy, compared with the 1.4 s "bought seen" and the 5.7 s mesos OCR
-check in the trace.
+All of these arrived within about 150 ms of the buy; the trace's "bought seen" took 1.4 s, its mesos OCR check 5.7 s.
 
 (d) **Failures.** Seen: sold-out rows (bundles 0; three in Lawyers' list), and visit refusals (S 0x577 action 2,
 result != 0, 10 B; codes 0x12 / 0x1d appear in client-server's scraper data). None of the following was seen. If a

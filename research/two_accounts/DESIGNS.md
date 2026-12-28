@@ -4,7 +4,20 @@
 
 ### one paragraph
 
-With two accounts and one store open at a time, the scarce resource at about 1M trading mesos is how fast one 18-slot store turns stock back into mesos. In the replay that is about 75k mesos per hour at cost on typical days, about 55k on slow days and about 100k on fast days. Mesos are not the real limit. The buyer runs short only because about 220k of stock waits for a slot and sale proceeds sit on the shop account until the next swap. The simulation is a stationary replay of the two-account swap system, built only on traded-set data; it is not live data. In it, extra mesos are worth about 1-1.7% per hour, an extra slot about 500-1,150 mesos per hour, and the extra scraper about 12k profit per hour. So the best simple rule buys the best deals up to what the store can sell, and nothing more. It uses the same margin as today (m = 0.97 x our store price - price). Each unit must clear m >= k x price, where k is a minimum return that stands for the cost of tied-up mesos. An NX piece must also clear a fixed 12,000 mesos, because each piece takes a whole slot for about 7 hours; scroll units mostly join stacks and pay no slot charge. k depends on how many deals compete for the one store. It is 0.25 with the two accounts only and 0.375 when the Mac also scrapes. It goes down 0.08 each time M doubles and up 0.10 each time the store's sale time doubles. That is the whole rule. It drops MU/NU curves, H[s], D and STACK_HELD. In the replay it earns about the same as today's rule with M set to the real 1M when only the two accounts run (+2%). With the Mac running it earns +11%. It earns +30% / +8% over the rule as it runs now (M = 500k hard-coded).
+With two accounts and one store open at a time, the scarce resource at about 1M trading mesos is how fast one 18-slot
+store turns stock back into mesos. In the replay that is about 75k mesos per hour at cost on typical days, about 55k on
+slow days and about 100k on fast days. Mesos are not the real limit. The buyer runs short only because about 220k of
+stock waits for a slot and sale proceeds sit on the shop account until the next swap. The simulation is a stationary
+replay of the two-account swap system, built only on traded-set data; it is not live data. In it, extra mesos are worth
+about 1-1.7% per hour, an extra slot about 500-1,150 mesos per hour, and the extra scraper about 12k profit per hour. So
+the best simple rule buys the best deals up to what the store can sell, and nothing more. It uses the same margin as
+today (m = 0.97 x our store price - price). Each unit must clear m >= k x price, where k is a minimum return that stands
+for the cost of tied-up mesos. An NX piece must also clear a fixed 12,000 mesos, because each piece takes a whole slot
+for about 7 hours; scroll units mostly join stacks and pay no slot charge. k depends on how many deals compete for the
+one store. It is 0.25 with the two accounts only and 0.375 when the Mac also scrapes. It goes down 0.08 each time M
+doubles and up 0.10 each time the store's sale time doubles. In the replay it earns about the same as today's rule with
+M set to the real 1M when only the two accounts run (+2%). With the Mac running it earns +11%. It earns +30% / +8% over
+the rule as it runs now (M = 500k hard-coded).
 
 ### formula
 
@@ -30,14 +43,7 @@ Where:
 
 Same rule as a price limit: highest price = min(0.75 x F, (0.97 x SP(F) - A) / (1 + k)).
 
-Units:
-- NX: 1.
-- Scroll: the whole offer, limited by the buyer's cash.
-- No stack count; holdings are ignored.
-
-Unchanged gates:
-- At least 10 known sales.
-- An NX item must be read as tradable.
+Units and the unchanged gates (10 known sales, a tradable NX) are in the spec below.
 
 ### discount table
 
@@ -45,12 +51,10 @@ Highest price paid, as a fraction of fair (with mesos in brackets), at M = 1M an
 
 | Case | 2k | 5k | 10k | 20k | 50k | 100k | 250k | 500k | 1M |
 |---|---|---|---|---|---|---|---|---|---|
-| (a) 2 accounts only, k=0.25: stat scroll (one or both stores) | 0.70 (1,396) | 0.73 (3,646) | 0.73 (7,293) | 0.70 (13,967) | 0.73 (36,471) | 0.73 (72,943) | 0.71 (178,479) | 0.73 (364,719) | 0.73 (729,439) |
+| (a) 2 accounts only, k=0.25: stat scroll (one or both stores); NX, both stores open (A=0) | 0.70 (1,396) | 0.73 (3,646) | 0.73 (7,293) | 0.70 (13,967) | 0.73 (36,471) | 0.73 (72,943) | 0.71 (178,479) | 0.73 (364,719) | 0.73 (729,439) |
 | (a) NX, one store (A=12k) | never | never | never | 0.22 (4,367) | 0.54 (26,871) | 0.63 (63,343) | 0.68 (168,879) | 0.71 (355,119) | 0.72 (719,839) |
-| (a) NX, both stores open (A=0) | 0.70 (1,396) | 0.73 (3,646) | 0.73 (7,293) | 0.70 (13,967) | 0.73 (36,471) | 0.73 (72,943) | 0.71 (178,479) | 0.73 (364,719) | 0.73 (729,439) |
-| (b) 2 accounts + Mac, k=0.375: stat scroll (one or both stores) | 0.63 (1,269) | 0.66 (3,314) | 0.66 (6,630) | 0.63 (12,697) | 0.66 (33,155) | 0.66 (66,312) | 0.65 (162,253) | 0.66 (331,562) | 0.66 (663,126) |
+| (b) 2 accounts + Mac, k=0.375: stat scroll (one or both stores); NX, both stores open (A=0) | 0.63 (1,269) | 0.66 (3,314) | 0.66 (6,630) | 0.63 (12,697) | 0.66 (33,155) | 0.66 (66,312) | 0.65 (162,253) | 0.66 (331,562) | 0.66 (663,126) |
 | (b) NX, one store (A=12k) | never | never | never | 0.20 (3,970) | 0.49 (24,428) | 0.58 (57,584) | 0.61 (153,526) | 0.65 (322,835) | 0.65 (654,399) |
-| (b) NX, both stores open (A=0) | 0.63 (1,269) | 0.66 (3,314) | 0.66 (6,630) | 0.63 (12,697) | 0.66 (33,155) | 0.66 (66,312) | 0.65 (162,253) | 0.66 (331,562) | 0.66 (663,126) |
 | Today's rule, M=1M, traded-set params: scroll | 0.46 | 0.63 | 0.68 | 0.67 | 0.71 | 0.72 | 0.70 | 0.72 | 0.72 |
 | Today's rule, M=1M, traded-set params: NX | never | never | 0.05 | 0.36 | 0.60 | 0.67 | 0.70 | 0.73 | 0.73 |
 | Today's rule as live (M=500k, all-item params): scroll | 0.48 | 0.59 | 0.62 | 0.60 | 0.64 | 0.64 | 0.63 | 0.65 | 0.65 |
@@ -96,7 +100,9 @@ The NX slot charge A stays at 12k at every M with one store; the optimum is flat
 
 **36 slots.** If both stores could be open while buying continues, the slot shadow price drops to about 0. Then A_NX = 0, k stays about the same, and profit rises +17% with 2 accounts only (42.3k) and +18% with the Mac (56.3k).
 
-Caution on the "both stores" case: these are personal stores, so the owner of each one sits in it. With both open, nobody buys or carries out the Mac's orders. That case was not simulated. It can only pay when there is far more stock than 18 slots and nothing to buy.
+Caution on the "both stores" case: these are personal stores, so the owner of each one sits in it. With both open,
+nobody buys or carries out the Mac's orders. That case was not simulated: the 36-slot figures keep the buyer buying, so
+they are an upper bound. It can only pay when there is far more stock than 18 slots and nothing to buy.
 
 **Compared with today's rule:**
 - Today's M = 500k setting is the biggest single loss with only the two accounts running: -24% against the proposal.
@@ -112,7 +118,7 @@ In the replay the store's turnover is what binds, so selling-side changes are wo
 - Halving the 1-hour cooldown: +0.1-0.4% (+0.04k/h with two accounts only, +0.2k/h with the Mac). Not worth changing.
 
 **Large but uncertain gains**
-- 36 listed slots while buying continues: +17-18% (this needs a way to keep a second store open without stopping buying; personal stores can't).
+- 36 listed slots while buying continues: +17-18% (see the caution above).
 - Faster store sales: +5-12% across the tested speeds (fast vs base days). That is why k should follow the measured sale time.
 
 **Not tested**
@@ -174,7 +180,7 @@ STEPS
    - else step = 10^nines and SP = ((x + 1) // step) x step - 1.
 5. Compute m = (1 - FEE) x SP - p, as a float.
 6. Compute k = k0 + kS x (s - 1) - kM x log2(M / 1,000,000) + kH x log2(h / h0). Then clamp k to [k_min, k_max].
-   - Fixed-setup replay values (h = 6.9): s=1, M=1M -> 0.25; s=2, M=1M -> 0.375; s=1, 0.5M -> 0.33; s=2, 0.5M -> 0.455; s=1, 2M -> 0.17; s=2, 2M -> 0.295.
+   - The values for the fixed setups (h = 6.9) are in the M table above.
 7. Set A:
    - A = A_NX_ONE_STORE if kind == "NX" and not two_stores;
    - A = 0 if kind == "NX" and two_stores;
@@ -187,7 +193,6 @@ STEPS
 NOTES
 - A sending PC (the Mac), which has no cash of its own: run steps 1-8 with C = infinity and send qty. The buyer re-runs steps 1-9 with its own cash before the trip.
 - A replay must set s from the setup it is replaying (1 or 2), not from how many PCs scraped historically.
-- The swap protocol, listing (store.plan: the 18 lines with the most mesos back) and pricing stay as they are today.
 
 ### risks
 
@@ -208,28 +213,27 @@ The exact k values are not that robust.
 **Inputs that move the answer**
 - **Sale speeds swing 2-4x between days.** The traded-set NX at-fair time was 6.93 h over all days but 12.2 h in the last 24 h. Without the speed term, k is wrong on such days.
 - **Deal flow.** The flow per scraper-hour (16.3) has about ±20% uncertainty. The Mac's extra flow (0.85 x 0.89 of a lone scraper) is model-based.
-- **Few NX buys.** With one store, NX is bought rarely: about 0.05 per hour (about 1 per day), against 0.13-0.16 under today's rule. NX proceeds in the replay are discounted 6.3% for fair error (382 deals). If NX fair is more reliable than that, A_NX could come down to about 8k at little cost (the optimum is flat from 8k to 20k).
+- **Few NX buys.** With one store, NX is bought rarely: about 0.05 per hour (about 1 per day), against 0.13-0.16 under
+  today's rule. NX proceeds in the replay are discounted 6.3% for fair error (382 deals). If NX fair is more reliable
+  than that, A_NX could come down to about 8k at little cost.
 - **Cheap scrolls.** k 0.25 with no scroll slot charge pays up to 0.70 x fair for 2k-fair scrolls (today 0.46). Small money either way. The equally good alternative (k 0.15 with a 1,500 slot charge per scroll unit) treats them very differently, so the data do not pin down cheap-scroll behaviour.
 
 **Setup assumptions**
-- **Both-stores case.** Simulated as 36 slots with buying continuing, which personal stores do not allow. Treat it as an upper bound.
 - **M must be measured.** M must be the real total (cash of both accounts + stock at cost). Today's code uses a hand-set 500k, and the Mac has no override.
 
 **Traded-set recompute (owner's data rule)**
-- Changed results only slightly:
-  - h_NX 6.49 -> 6.93 h; H4 8.18 -> 8.00 h;
-  - NX deal flow 6.22 -> 5.83 per scraper-hour;
-  - NX resale discount 0.939 -> 0.937;
-  - today's rule thresholds move by 0.3-0.7 points for scrolls and -0.8 to -3.8 points for NX.
+- Changed results only slightly (old and new inputs: the parameters below). Today's rule thresholds move by 0.3-0.7
+  points for scrolls and -0.8 to -3.8 points for NX.
 - Scroll deal flow and realized margins did not change (phase 1 already used the 136 scrolls).
 - Recomputed and used: the shadow prices MU ≈ 520-1,150 per slot-hour and NU ≈ 0.010-0.017 per mesos-hour from the replay.
 - Not recomputed and not relied on: phase 1's coverage shares and store-session numbers.
 
 **Files**
-All in /private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_shadow/
-- Scripts: traded.py, rates_traded.py (rates_traded.json), pool.py (pool.pkl), realized.py, flow.py, sim2.py (the simulator), grid.py, show.py, summ.py, shadow.py, validate.py, validate2.py, table.py, cur_table.py
-- Results: g_base.csv, g_sens.csv, g_ref.csv, validate.out
-- Server reads (GET only): nx_trade.json, money.json
+- Scripts, in work/design_shadow/ (the .json and .pkl files are not in git): traded.py, rates_traded.py
+  (rates_traded.json), pool.py (pool.pkl), realized.py, flow.py, sim2.py (the simulator), grid.py, show.py, summ.py,
+  shadow.py, validate.py, validate2.py, table.py, cur_table.py
+- Results (not in git): g_base.csv, g_sens.csv, g_ref.csv, validate.out
+- Server reads (GET only; not in git): nx_trade.json, money.json
 
 Nothing in the repo was changed.
 
@@ -318,9 +322,9 @@ Notes on the table:
 
 ### how M and scrapers change it
 
-Only k moves: k = 0.175 x (S x 1M / M)^0.6.
+Only k moves.
 
-**More mesos means a lower k** (pay closer to fair). Two accounts only: k = 0.265 at 0.5M, 0.175 at 1M, 0.115 at 2M.
+**More mesos means a lower k** (pay closer to fair).
 - With more mesos, cash is less often the limit. At 2M the replay's best k was 0.10. At 0.5M it was 0.2-0.3.
 - The current method also has M in it, but live M is fixed by hand at 500k while the real total is about 0.97M. In the replay that setting gives up about 17% of profit for the two accounts alone (83.2% of best against 99.2% for the new rule).
 
@@ -341,7 +345,6 @@ The NX floor drifts up with M (5k to 13k), but fixing it at 9k loses at most a f
 
 **Both stores open (36 slots)**
 - In the replay this is worth only +3% to +12%, with the rule re-tuned (best 969k against 855k per day for two accounts; 1.24M against 1.14M with the scraper). It also physically needs a third character with mesos to do the buying, which nothing measured has tested.
-- The k for 36 slots: about 0.115 for two accounts only, unchanged (0.24) with the scraper.
 
 ### selling side
 
@@ -375,7 +378,7 @@ Each part does a job:
 - The per-unit floors stop cheap items from using a store slot for a small profit, and an NX piece uses a whole slot while a scroll often stacks, so the two kinds need different floors.
 - k has to move with M and with the number of scrapers. A fixed k lost up to 12% at M = 2M and up to 18% under fast sales.
 
-The A floors are flat: anything from 7k to 13k for NX and 1.5k to 3k for scrolls is within a few percent. So only k needs care. Off by ±0.05 it costs about 3-7%; off by ±0.1 it costs 10-25%.
+The A floors are flat (see the parameters), so only k needs care. Off by ±0.05 it costs about 3-7%; off by ±0.1 it costs 10-25%.
 
 ### implementation spec
 
@@ -444,7 +447,7 @@ Current holdings do not enter the decision: there is no stack count and no STACK
 
 **Thin data:**
 - **Deal flow.** It comes from 29 hours with one PC and 43 with two, so time of day may confound it. Deals are drawn at random, so items that come up in bursts are smoothed out. Stacks over 9 units were never measured; the largest scroll offer seen was 12.
-- **Swaps.** The real swap cycle has almost no history: 1 completed real swap in the snapshot. The 0.2 h downtime is assumed, and the result is sensitive to it.
+- **Swaps.** The real swap cycle has almost no history: 1 completed real swap in the snapshot.
 - **Not modelled:**
   - failed store openings and crashes;
   - order trips (about 25 s each);
@@ -453,15 +456,13 @@ Current holdings do not enter the decision: there is no stack count and no STACK
 - **The data window.** It is only 4 dense days (10-10 to 10-13) with market prices doubling. Values are deflated by a traded-group index, which is conservative.
 
 **Settings that need care:**
-- **k is the sensitive number.** Off by ±0.1 it costs 10-25%. So M must be the real total (cash on both accounts plus stock at cost), not a hand-set constant, and S must follow whether the extra scraper is actually running.
-- **Cheap items are refused:** scrolls with a fair under about 2.3k and NX under about 12k. The replay says this is right for slots, but it removes low-value volume the owner may have expected to keep.
+- **k is the sensitive number** (see simplicity). So M must be the real total (cash on both accounts plus stock at
+  cost), not a hand-set constant, and S must follow whether the extra scraper is actually running.
+- **Cheap items are refused** (see the notes on the table). The replay says this is right for slots, but it removes
+  low-value volume the owner may have expected to keep.
 
 **Data rule (traded set only):**
-- All of my estimates use traded items only. The old numbers I recomputed:
-  - h_piece 6.49 to 6.93 h;
-  - H1 / H3 / H4 / H9 5.85 / 7.63 / 8.18 / 9.95 to 5.72 / 7.46 / 8.00 / 9.73 h;
-  - deal pool 3,041 to 2,358 deals;
-  - the group index rebuilt from traded items.
+- All of my estimates use traded items only (old and new numbers: the parameters below).
 - The current rule's thresholds moved by 0-2 points of fair; for example NX at 20k, M 1M, went from 0.385 to 0.362.
 - Some inputs come from phase 1 and were not recomputed:
   - p_avail 0.89 (all buy-list orders);
@@ -470,9 +471,7 @@ Current holdings do not enter the decision: there is no stack count and no STACK
 
 **Policy:** This is a proposal. buy_rule.py and strategy.py are unchanged, and changing them is the owner's decision.
 
-**Not done here:** the relayed request also said "you can try to start the scraper again". I did not: this subagent's task rules forbid controlling the game or starting the scraper. That is for the main session or the owner.
-
-**Files** (all in /private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_sim/):
+**Files** (scripts in work/design_sim/; the .json and .out files are not in git):
 
 | File | What it is |
 |---|---|
@@ -604,7 +603,6 @@ The current rule run at M = 1M:
 - **Cheap scrolls (fair 10k or less):** paid 0.45-0.67 today, 0.09-0.44 now. A lone cheap scroll can't earn its slot.
 - **Expensive scrolls (fair 50k and up):** paid up to 0.72-0.75 instead of 0.64-0.72.
 - **NX at fair 20-100k:** about the same or a little more (0.51/0.69/0.74 against 0.45/0.60/0.64).
-- **NX at fair 250k and up:** the 0.75 cap binds with 2 accounts.
 
 ### how M and scrapers change it
 
@@ -656,8 +654,6 @@ Swap timing does matter. Every mesos and every slot loses about L/2 hours per cy
 
 Listing: list the 18 items with the highest margin per slot-hour, not by proceeds. The rule already keeps over-buying small: about 1.1-1.3 times the slots.
 
-Set M to the live total: both accounts' cash plus stock at cost (about 0.97M now), not the hand-set 500k.
-
 ### simplicity
 
 The rule has two tuned numbers per setup (MU and k), plus two measured sale times. Everything else is today's (fee, 0.94, cap, minimum sales). I tested simpler rules in the same model; the number is the worst share of the best result across 3 sale-speed regimes, at M = 1M:
@@ -677,8 +673,6 @@ The rule cannot drop the slot charge. Slots are the main limit, and only a fixed
 
 The rule cannot drop the mesos charge either. Mesos limit at the same time once there are more deals, and that charge is what keeps the buys to the expensive good ones.
 
-It is the same shape as today's rule (m >= A + k x p). What's new: the numbers come from a check anyone can rerun, the M is the real total, and the scroll slot charge is realistic.
-
 ### implementation spec
 
 FUNCTION units_to_buy(offer, fair, kind, n_sales, nx_tradable, M, extra_scraper, cash) -> integer units
@@ -690,7 +684,7 @@ Inputs:
 - kind is 'NX' or 'scroll'.
 - n_sales = sales of the item known before the reading.
 - nx_tradable: the NX tradable flag (True, False or unknown).
-- M = trading mesos: both accounts' cash + all stock at cost, live, not a hand-set constant.
+- M = trading mesos: both accounts' cash + all stock at cost, live (about 0.97M now), not the hand-set 500k.
 - extra_scraper = True if a third, order-sending PC has scraped in the last 60 minutes. In a replay, the scenario sets it.
 - cash = the buyer's spendable mesos.
 
@@ -780,9 +774,10 @@ A replay simulator (the design_sim role) should confirm the ranking.
 
 Every change was small, as the owner expected. The old MU/NU fit (THETA, all items, can't be rerun) is not used. Location factors were not used to derive the rule; the margin keeps the owner's 0.94.
 
-**A path mistake, already fixed.** Three of my output CSVs (s9_grid.csv, s10_final.csv, s11_k.csv) were first written into /Users/sallyliu/MapleMarket/research/optimize/ by mistake. I moved them to the scratchpad within minutes. They were gitignored, git status is unchanged, and nothing else in the repo was touched.
+**A path mistake, already fixed.** Three output CSVs (s9_grid.csv, s10_final.csv, s11_k.csv) were first written into
+research/optimize/ and moved to the scratchpad within minutes. Nothing else in the repo was touched.
 
-All scripts and outputs are in /private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck/.
+The scripts are in work/design_bottleneck/ (the outputs are not in git).
 - Key files: s15_lp_bd.py (capacity model and LP), s16_rule_bd.py / s18_haircut.py (parameter search), s17_summary.csv / s19_cmp.csv (new vs current), s20_table.py (tables), s21_simpler.py (one-number rules).
 
 ### parameters

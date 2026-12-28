@@ -93,8 +93,7 @@ def fair_ok(item_fair, ref):
 
 
 EDGE = os.environ.get("MM_EDGE", "20")   # "20": 20%+ under fair (the first run); "scurve": at or under the item's own S-curve
-                                        # bid (owner, 2026-12-05: "instead of atleast 20% edge i want atleast the discount factor
-                                        # S curve required edge for that item")
+                                        # bid (owner, 2026-12-05)
 STACKABLE = {}                          # item id -> stacks (the game data's max stack over 1): which S-curve (main() fills it)
 
 
@@ -312,7 +311,7 @@ def main():
         w = csv.DictWriter(f, cols, extrasaction="ignore")
         w.writeheader()
         w.writerows(out)
-    # (everything we don't buy, one row an item and reason, owner 2026-12-05: "i want to see everything": the rows above
+    # (everything we don't buy, one row an item and reason (owner, 2026-12-05): the rows above
     #  but the yardstick's, every untraded item with nothing counted (0), and the equipment with unpriced copies only)
     have = {r["item_id"] for r in out}
     every = [r for r in out if r["reason"] != BOUGHT]

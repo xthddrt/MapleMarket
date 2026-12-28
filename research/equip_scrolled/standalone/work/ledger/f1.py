@@ -4,15 +4,13 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 from ledger import *
 import collections
-T, Q = std.load("sales"), std.load("quotes")
-V = vectors(T, Q)
+T = std.load("sales")
 gp = std.groups(T)
 st = T.tree_stat
 unit, c, p, a = family(T, st)
-B, u0, N, L, P = 10 ** T.b, 10 ** T.u0_type, T.N.astype(float), T.L.astype(float), T.price
+B, u0, N, P = 10 ** T.b, 10 ** T.u0_type, T.N.astype(float), T.price
 fin = gp["finished"] & np.isfinite(st)
 idm = fin & np.isfinite(T.ref_ident)
 def show(name, pred, m1=fin, m2=idm):
@@ -44,7 +42,7 @@ print(f"\nmeasured level / the ledger's level, per item and stat with 3+ finishe
 print(f"  {'item':24s} {'stat':5s} lvl {'clean':>10s} {'n':>4s} {'mesos':>6s} {'measured':>10s} {'ledger':>10s} {'ratio':>6s} {'tree':>6s}  scrolled share: this stat / any")
 for r in sorted(rows, key=lambda r: -r[0])[:40]:
     print(f"  {r[1][:24]:24s} {r[2]:5s} {r[3]:3d} {r[4]:10,.0f} {r[5]:4d} {r[0] / tot:6.1%} {r[6]:10,.0f} {r[7]:10,.0f} {r[6] / r[7]:6.2f} {r[6] / r[8]:6.2f}   {r[9]:.2f} / {r[10]:.2f}")
-lr = np.array([np.log10(r[6] / r[7]) for r in rows]); w = np.array([r[0] for r in rows]); sh = np.array([r[9] for r in rows]); sa = np.array([r[10] for r in rows])
+lr = np.array([np.log10(r[6] / r[7]) for r in rows]); w = np.array([r[0] for r in rows]); sh = np.array([r[9] for r in rows])
 print(f"\nall {len(rows)}: weighted median ratio {10 ** wmedian(lr, w):.2f}; by the item's scrolled share in that stat:")
 for lo, hi in ((0, 0.01), (0.01, 0.03), (0.03, 0.06), (0.06, 0.12), (0.12, 0.25), (0.25, 1.01)):
     k = (sh >= lo) & (sh < hi)

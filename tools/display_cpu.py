@@ -14,8 +14,6 @@ the counted intervals, so a slower or broken scraper shows next to its CPU.
 Two windows compare when nothing else changed between them: the same PC, the same number of displays running, the
 monitor on (or off) in both. The desktop alone is 11-12% of a core with the monitor on and 0 with it off (linux-B,
 2026-12-12), and the same code measured ±10-20% runner CPU from one 10-minute window to the next.
-(owner, 2026-12-12: "we will have mini-1-NA completely restart their wayland with it and see the before and after effects
-of this upgrade")
 """
 import argparse
 import json

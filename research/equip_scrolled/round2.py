@@ -304,7 +304,6 @@ def slots_left(D):
     print(f"  alone, price-weighted miss / each sale equal / lean:{'':10s}" + "".join(f"{n:>30s}" for n, _ in cols))
     for k, v in V.items():
         print(f"    {k:62s}" + "".join(f"{D.score(v, m)[1]:10.1f}% {D.score(v, m)[2]:6.0f}% {D.score(v, m)[3]:+7.0f}%" for _, m in cols))
-    D.LT = V
     real = T.value(floor=False, real_only=True)
     m = part & np.isfinite(real)
     if m.sum() >= 5:
@@ -355,7 +354,7 @@ def slots_left(D):
     for k, v in C.items():
         print("  " + D.line(f"  {k}", v, seg3) + f"   [{D.score(v)[1]:.1f}%; slots left, no points {D.score(v, (D.seg == 4) & part)[1]:.1f}%]")
     ok = seg3 & np.isfinite(D.F0)
-    D.best1 = check(D, "the slots-left price in the combination", C, ok)
+    check(D, "the slots-left price in the combination", C, ok)
     check(D, "the same, in the gaps only", C, ok & gap)
     check(D, "the same, every scrolled copy with a slot left (with or without points)", C, part & np.isfinite(D.F0))
     kept = {k: C[k] for k in ("round one (formula, nearest match)", "1b. fitted tree and round one's gap price, half each", KEEP1)}
@@ -379,7 +378,6 @@ def slots_left(D):
         print("  " + D.line("  on the lowered prices: after", capped, low))
     print("  " + D.line("  overall with the ceiling", capped) + f"   (without: {D.score(fin1)[1]:.1f}%)")
     check(D, "the parent-cell ceiling", {"without": fin1, "with": capped}, hit)
-    D.ceil = cap
 
 
 # ---- 2. sales with no price ---------------------------------------------------------------------------------------
@@ -490,7 +488,7 @@ def no_price(D, level):
                 b2 = np.where(ok, b + (mv - F), b)
                 sub = [dict(rows[i], _b=10 ** b2[i]) for i in idx]
                 F[idx] = ov2.Pairs2(D.d, sub, bfun=bf, **FORMULA).value()
-        return combo(D, nearest(D, F)), fill
+        return combo(D, nearest(D, F))
     print("  round one's final with the missing clean price filled (on the sales that had no price at all; and overall):")
     V = {"round one (no fallback)": fin1}
     for name, order, scale in (("1-2 earlier clean normal sales", ["1-2 earlier clean normal sales"], False),
@@ -502,14 +500,12 @@ def no_price(D, level):
                                ("sales, asks, the fair line", ["1-2 earlier clean normal sales", "live clean normal asks, lowest 10%", "the fair line"], False),
                                ("sales, asks, the fair line, similar items", list(cands), False),
                                ("sales, asks, the fair line, similar items moved", list(cands), True)):
-        v, fill = priced(order, scale)
-        V[name] = v
+        v = V[name] = priced(order, scale)
         new = un & np.isfinite(v)
         c, a, bq, lean = D.score(v, new)
         print(f"    {name:48s} newly priced {new.sum():5d} sales ({D.w[new].sum() / D.w.sum():5.1%} of all the mesos): miss {a:6.1f}%, each sale equal "
               f"{bq:6.1f}%, lean {lean:+6.1f}% | overall priced {D.score(v)[0]:.1%}, miss {D.score(v)[1]:.1f}%, each sale equal {D.score(v)[2]:.1f}%")
-    # the choice among orders, on the sales the fullest version newly prices (each version scored where it has a price is
-    # not comparable; so: on the sales all of the listed versions price)
+    # the choice between the two orders, on the sales both newly price (scores over different sales don't compare)
     for a, b in (("sales, then asks", "asks, then sales"),):
         check(D, f"order: {a} / {b}", {a: V[a], b: V[b]}, un)
     kept = V[KEEP2]
@@ -532,7 +528,6 @@ def no_price(D, level):
     left = un & ~np.isfinite(V["the kept fallback, then the nearest earlier sales as they are"])
     print(f"  with neither: {left.sum()} sales, {D.w[left].sum() / D.w.sum():.1%} of the mesos (items never sold clean normal before, and no sale near enough)")
     check(D, "similar items: moved or not", {"plain": V["similar items"], "moved": V["similar items, moved by the item's other sales"]}, un)
-    D.V2 = V
     return V
 
 
@@ -668,8 +663,6 @@ def main(D, db):
 
 def self_check():
     """A made-up glove: the local tree's value from real cell prices, and the ceiling from the parent cell."""
-    import json
-    st = lambda a, left: json.dumps({"Weapon Attack": {"value": a}, "Remaining Enhancements": {"value": left}})
     row = lambda i, t, price, a, left: {
         "id": i, "item": 1, "name": "x", "type": "Gloves", "t": t * H, "price": price, "N": 5, "L": left, "k": None,
         "final": {"WATK": a}, "typical": int(a == 0 and left == 5), "B": {"n_prior": 0, "nA": 0}, "scroll": {"60": 100.0}}

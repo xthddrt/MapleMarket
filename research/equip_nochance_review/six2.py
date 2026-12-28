@@ -4,7 +4,6 @@ ALL = json.load(open(D + "feat5.json")); DAY = 864e5
 first = {}; cnt = {}
 for line in open(D + "quote.tsv"):
     k, pts = line.rstrip("\n").split("\t", 1)
-    if any(1 for _ in ()) : pass
     p = json.loads(pts); first[k] = min(x[0] for x in p); cnt[k] = len(p)
 for r in ALL:
     k = r["key"]; r["part"] = (not r["q_cut"]) and cnt.get(k, 0) >= 300 and r["t"] < first[k] + 12 * DAY

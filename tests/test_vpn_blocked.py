@@ -1,7 +1,6 @@
-"""linux/vpn_netns.sh BLOCKED_EXITS: exit IPs never used (owner, 2026-12-17: "VPN exit 174.95.3.110 the quebec one, please
-put this in blocked ip addresses as in ones we will nto use"). A connect that comes out on one goes on to the next place; a
-saved connection and a tunnel already up on one are connected again; the final tries pass it over; `check` fails on one and
-`allowed` refuses one, so linux/sandbox.sh starts no sandbox there.
+"""linux/vpn_netns.sh BLOCKED_EXITS: exit IPs never used (owner, 2026-12-17). A connect that comes out on one goes on to
+the next place; a saved connection and a tunnel already up on one are connected again; the final tries pass it over;
+`check` fails on one and `allowed` refuses one, so linux/sandbox.sh starts no sandbox there.
 Offline: the script's own connect, check and allowed, run in bash with Mysterium, WireGuard and the reach check faked.
 
     python tests/test_vpn_blocked.py      ends with FAILURES: n
@@ -14,6 +13,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = open(os.path.join(ROOT, "linux", "vpn_netns.sh"), encoding="utf-8").read()
 BLOCKED = "174.95.3.110"
+LISTED = re.search(r'^BLOCKED_EXITS="(.*?)"', SCRIPT, re.M).group(1).split()
 
 
 def part(pattern):
@@ -73,10 +73,9 @@ def check(name, got, want):
     print(("ok   " if got == want else "FAIL ") + name + ("" if got == want else f": {got!r}, not {want!r}"))
 
 
-check("the owner's IP is on the list", BLOCKED in re.search(r'^BLOCKED_EXITS="(.*?)"', SCRIPT, re.M).group(1).split(), True)
+check("the owner's IP is on the list", BLOCKED in LISTED, True)
 check("the owner's four of 2026-12-18 (OWNER_DECISIONS 289) are on it",
-      set(re.search(r'^BLOCKED_EXITS="(.*?)"', SCRIPT, re.M).group(1).split()),
-      {"174.95.3.110", "184.144.208.228", "24.202.142.123", "76.65.184.97"})
+      set(LISTED), {"174.95.3.110", "184.144.208.228", "24.202.142.123", "76.65.184.97"})
 check("a connect that comes out on it: the next one", run("connect", "9", IPS=f"{BLOCKED} 5.5.5.5")[:3], (0, "5.5.5.5", 2))
 check("twice in a row: the one after", run("connect", "9", IPS=f"{BLOCKED} {BLOCKED} 6.6.6.6")[:3], (0, "6.6.6.6", 3))
 check("the saved connection is on it: a new one", run("connect", "9", SAVED=BLOCKED, IPS="5.5.5.5")[:3], (0, "5.5.5.5", 1))

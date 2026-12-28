@@ -120,7 +120,6 @@ def table(L, price_col, label, out):
     out.append(f"\n=== {label}: {len(L):,} listings, {int(L.sold.sum()):,} sold, {L.exposure.sum():,.0f} listing-days")
     out.append(f"halves agree (correlation): channels {np.corrcoef(ca.reindex(cb.index).fillna(0), cb)[0, 1]:.2f}, "
                f"rooms {np.corrcoef(ra.reindex(rb.index).fillna(0), rb)[0, 1]:.2f}")
-    g = L.groupby("channel")
     out.append("channel  rate vs avg  (+-1 se)   1st half  2nd half   listings  sold  sold/listing-day")
     for c in ch.index:
         x = L[L.channel == c]
@@ -131,7 +130,6 @@ def table(L, price_col, label, out):
         x = L[L.room == r]
         out.append(f"  {r:>4}   {pct(rm[r]):>6}    ({100 * srm[r]:.0f}%)    {pct(ra.get(r, 0)):>6}   {pct(rb.get(r, 0)):>6}"
                    f"   {len(x):>7,}  {int(x.sold.sum()):>5,}  {x.sold.sum() / x.exposure.sum():.3f}")
-    return ch, rm
 
 
 if __name__ == "__main__":
@@ -143,11 +141,10 @@ if __name__ == "__main__":
     pb = pd.cut(L.r, BINS)
     out.append("price vs fair (log10 bins): sold per listing-day " +
                ", ".join(f"{b}: {x.sold.sum() / x.exposure.sum():.3f} ({len(x):,})" for b, x in L.groupby(pb, observed=True)))
-    res = {}
     for grp in ("both", "NX", "scroll"):
         x = L if grp == "both" else L[L.group == grp]
-        res[(grp, "A")] = table(x, "r", f"{grp}: A, at the same price vs fair", out)
-        res[(grp, "B")] = table(x, "r_loc", f"{grp}: B, at the same price vs the location-adjusted fair (our store's pricing)", out)
+        table(x, "r", f"{grp}: A, at the same price vs fair", out)
+        table(x, "r_loc", f"{grp}: B, at the same price vs the location-adjusted fair (our store's pricing)", out)
     out.append(f"\n({time.time() - t:.0f} s)")
     os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
     path = os.path.join(HERE, "results", f"conversion_by_location_{time.strftime('%Y-%m-%d')}.txt")

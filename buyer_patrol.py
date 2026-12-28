@@ -1,12 +1,5 @@
-"""The buyer's patrol (owner, 2026-12-07: "there should be a scraper patrol code where you go into a channel and then
-check all the stores another account showed was middle of listing the store itself. i think you should choose 1.5min to
-2min as time where if theres atleast 2 (maybe 3? what do you think) shops an account goes patrol it. and instead of a
-scraper doing it, i think you should code it so the buyer account who normally doesn't do anything in FM goes do it";
-OWNER_DECISIONS 99; then 2026-12-13, OWNER_DECISIONS 203: "add a toggle for the trader when they are in buyer mode that
-they also go patrol ... roughly 60s to 90s since (you should always aim for the half mark range of the full revisit
-which currently is ~160s)"; "of course you open any other shops in the room you go and that is also logged in the
-scanned shop list so the other scrapers don't rescrape something the buyer did. and ofcourse buyer can buy whatever
-gets buy triggered"; "BUY on the SPOT. but add it as a buy order so server logs it after the fact").
+"""The buyer's patrol (owner, 2026-12-07 and 2026-12-13; OWNER_DECISIONS 99 and 203): the buyer account, idle between
+its orders, goes to the shops the scrapers saw being set up.
 
 The buyer of two or more live accounts keeps no store and waits in the Entrance for buy orders (the server's buyer).
 While it waits, it asks the server every ASK_S for a patrol stop (POST /api/patrol/buyer; central_server.buyer_patrol):
@@ -22,11 +15,8 @@ serves it the usual way (task_runner), then waits again.
 The switch is the server's (one for whichever account is the buyer): the file buyer_patrol_on in its data folder, its
 number the least shops a stop needs (central_server.BUYER_PATROL_ON). Off: the server answers "off" to every ask.
 """
-import json
-import os
 import time
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
 ASK_S = 10           # the idle buyer asks the server for a stop this often
 ASK_TIMEOUT_S = 5    # one ask's limit: a slow server costs the wait for orders nothing more
 CHANNEL_TRIES = 2    # the stop's channel tried this many times while full, then the stop is given up
@@ -47,8 +37,9 @@ def route_rooms():
 
 
 def ask(here=None, log=print):
-    """The server's next stop for this buyer: {"channel", "rooms", "shops"}, or None (none due, not the buyer, or the
-    server out of reach; a failure is logged once until one answers). While the switch is off, asked every OFF_ASK_S."""
+    """The server's next stop for this buyer: {"channel", "rooms", "shops", "window"}, or None (none due, not the
+    buyer, or the server out of reach; a failure is logged once until one answers). While the switch is off, asked every
+    OFF_ASK_S."""
     import sync_client
     import traders
     if time.time() < _state["off_until"]:
@@ -64,10 +55,11 @@ def ask(here=None, log=print):
             log(f"      the buyer's patrol: the server didn't answer ({msg})")
         return None
     _state["warned"] = None
-    if str(r.get("why") or "").startswith("off") != str(_state["why"] or "").startswith("off"):
-        log(f"      the buyer's patrol: {'off on the server' if str(r.get('why') or '').startswith('off') else 'on'}")
+    off = str(r.get("why") or "").startswith("off")
+    if off != str(_state["why"] or "").startswith("off"):
+        log(f"      the buyer's patrol: {'off on the server' if off else 'on'}")
     _state["why"] = r.get("why")
-    if str(r.get("why") or "").startswith("off"):
+    if off:
         _state["off_until"] = time.time() + OFF_ASK_S
     if r.get("channel") is None or not r.get("rooms"):
         return None

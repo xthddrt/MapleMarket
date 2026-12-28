@@ -1,5 +1,5 @@
 """Factory: rebuild each selected candidate exactly as it was scored (fit on events truncated at T_CUTOFF)."""
-import importlib.util, json, os, sys
+import importlib.util, os, sys
 H = '/Users/sallyliu/MapleMarket/research/fairprice/harness'
 C = '/Users/sallyliu/MapleMarket/research/fairprice/candidates'
 sys.path.insert(0, H)

@@ -72,7 +72,7 @@ def err(f, y, w, m=None):
 if __name__ == "__main__":
     out, repo = sys.argv[1], sys.argv[2]
     D = items(pickle.load(open(f"{out}/parts.pkl", "rb")), repo); E = pickle.load(open(f"{out}/parts_equip.pkl", "rb"))
-    cands = [(s, 0, 1, "none") for s in SS] + [c for c in itertools.product(SS, WS[1:], MS, FS)]
+    cands = [(s, 0, 1, "none") for s in SS] + list(itertools.product(SS, WS[1:], MS, FS))
     for excl in ("own", "copy"):
         D["Equipment copies"] = equipment(E, excl)
         mid = float(np.median(np.concatenate([D[k][3] for k in KINDS])))

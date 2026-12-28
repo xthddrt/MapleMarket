@@ -12,13 +12,10 @@ import pandas as pd
 
 import load
 
-FUNGIBLE = {"Etc", "Use", "Setup", "Cash", "Pet"}
-
 
 def item_key(df):
     """Item identity: item_id (name when no id). Equipment stats are NOT part of the key here (see the equip check)."""
-    k = df["item_id"].astype("string").fillna("name:" + df["item_name"].astype("string"))
-    return k
+    return df["item_id"].astype("string").fillna("name:" + df["item_name"].astype("string"))
 
 
 def quote_lines():
@@ -48,25 +45,16 @@ def quote_lines():
     return load._cached("quote_lines", b)
 
 
-def session_next_seen():
-    """For each session: its last scan time, and the seller's next usable scan time after it (any session)."""
-    sc = load.scans()
-    sc = sc[sc.usable == 1].sort_values(["who", "t"])
-    last = sc.groupby("session_id").agg(sess_last=("t", "max"), who=("who", "first")).reset_index()
-    return last
-
-
 def sale_events():
     def b():
         s = load.sales().copy()
         c = load.crawls()
         cs = load.crawl_shops()
-        # the sale scan's crawl start
         c_f = c[(c.finished_all == 1) & (c.channel_confirmed.fillna(1) != 0)].sort_values("t0")
         s["sa_src"] = np.where(s.sa.notna(), "sold_after", None)
         need = s[s.sa.isna()].copy()
-        sale_crawl_t0 = need.merge(c[["crawl_id", "t0"]], on="crawl_id", how="left")["t0"].values
-        need["crawl_t0"] = sale_crawl_t0
+        # the sale scan's crawl start
+        need["crawl_t0"] = need.merge(c[["crawl_id", "t0"]], on="crawl_id", how="left")["t0"].values
         # previous finished crawl of the same room before this sale's crawl
         bounds = []
         crawl_by_room = {k: v for k, v in c_f.groupby(["channel", "room"])}

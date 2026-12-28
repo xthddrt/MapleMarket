@@ -1,8 +1,6 @@
-"""Buyer profiles (owner, 2026-11-29: "log it in terms of buyers who actually buy something. to get a list of buyer
-profiles"): a player's level, guild and fame from S user_enter_field, their look (gender, job, every item worn, pet)
-from S mini_room_member action 0, kept by name in the feed, and written with each sale of our store. Offline, on
-made-up bodies laid out as client-server docs/reference/fields/s-users.md and s-shops.md say (checked on :8's
-recording, 10 of 10 sales of 2026-11-29 profiled).
+"""Buyer profiles (owner, 2026-11-29): a player's level, guild and fame from S user_enter_field, their look (gender,
+job, every item worn, pet) from S mini_room_member action 0, kept by name in the feed, and written with each sale of our
+store. Offline, on made-up bodies laid out as client-server docs/reference/fields/s-users.md and s-shops.md say.
 
     python tests/test_buyer_profiles.py      ends with FAILURES: n
 """
@@ -10,6 +8,7 @@ import os
 import struct
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -76,9 +75,4 @@ for i in range(5):
     f._note_person(f"p{i}", {"level": i}, i)
 checks.append(("the oldest dropped past PEOPLE_MAX", sorted(f.people), ["p2", "p3", "p4"]))
 
-bad = 0
-for n, got_, want in checks:
-    ok = got_ == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), n, "" if ok else f"(got {got_!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

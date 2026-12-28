@@ -3,7 +3,7 @@
 the bad trades named; the +10 attack Work Gloves' bid now and 9 days after its last sale."""
 import json, math, pickle, sqlite3, sys
 from datetime import datetime
-import numpy as np, pandas as pd
+import pandas as pd
 sys.path[:0] = ["/home/bob/MapleMarket/research/optimize", "/home/bob/MapleMarket"]
 import scurve_cap_fit as CF, equip_feed as EF
 S = "/tmp/claude-1000/-home-bob-MapleMarket/0bce0e9c-bbec-430d-b53f-15173a8f06ba/scratchpad/eq"
@@ -19,7 +19,7 @@ out = {}
 HS = [int(v) for v in sys.argv[1].split(',')] if len(sys.argv) > 1 else [3, 4, 5]
 AS = [int(v) for v in sys.argv[2].split(',')] if len(sys.argv) > 2 else [1, 2, 3]
 for h in HS:
-    R = pickle.load(open(f"{S}/grid/replay_h{h}.pkl", "rb")); rows = sorted(R["rows"], key=lambda z: z["t"]); days = R["days"]
+    rows = sorted(pickle.load(open(f"{S}/grid/replay_h{h}.pkl", "rb"))["rows"], key=lambda z: z["t"])
     for a in AS:
         d = pd.read_pickle(f"{S}/grid/lots_h{h}_a{a}.pkl"); d = d[d.F >= EF.MIN_FAIR].reset_index(drop=True)
         x, r, w, t = d.x.values, d.r.values, d.w.values, d.t.values
@@ -42,12 +42,11 @@ for h in HS:
             J = [z for z in B if z["R"] is not None]; gg = [NET * z["R"] - z["p"] for z in J]
             U = [z for z in B if z["R"] is None]; lost = [v for v in gg if v < 0]
             res[m] = {"buys": len(B), "paid": sum(z["p"] for z in B), "gain": sum(gg), "losing": len(lost), "lost": -sum(lost),
-                      "unsold": len(U), "unsold_paid": sum(z["p"] for z in U),
-                      "bad": [(names.get(z["copy"][0], "?"), round(z["p"]), round(z["F"]), round(z["N"], 1),
-                               "no later sale" if z["R"] is None else f"loss {round(z['p'] - NET * z['R']):,}") for z in B
-                              if z["R"] is None or NET * z["R"] < z["p"]]} if m == 1.0 else \
-                     {"buys": len(B), "paid": sum(z["p"] for z in B), "gain": sum(gg), "losing": len(lost), "lost": -sum(lost),
                       "unsold": len(U), "unsold_paid": sum(z["p"] for z in U)}
+            if m == 1.0:
+                res[m]["bad"] = [(names.get(z["copy"][0], "?"), round(z["p"]), round(z["F"]), round(z["N"], 1),
+                                  "no later sale" if z["R"] is None else f"loss {round(z['p'] - NET * z['R']):,}") for z in B
+                                 if z["R"] is None or NET * z["R"] < z["p"]]
         wg = {}
         for lab, now, u in (("now", T("2026-11-28T08:17:00"), 26_999_999), ("9 days on", T("2026-12-04T23:50:00"), None)):
             v, N = value(WG, now, h)

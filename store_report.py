@@ -1,12 +1,11 @@
-"""The money account's buy vs sell ledger (owner, 2026-10-12: "actively tracking the buy vs sell profit as more data come
-and we use all data"): everything bought (logs/buys.jsonl) and every store session (logs/store_sessions.jsonl), the
-rates store_policy.py decides with now, and its recent decisions (logs/store_policy.jsonl).
+"""The money account's buy vs sell ledger (owner, 2026-10-12): every buy of a traded item, not equipment
+(logs/buys.jsonl), every recorded store session (logs/store_sessions.jsonl), the rates store_policy.py decides
+with now, and its recent decisions (logs/store_policy.jsonl).
 
     .venv\\Scripts\\python.exe store_report.py [--decisions 10]
 """
 import argparse
 import json
-import os
 
 import store_policy as P
 

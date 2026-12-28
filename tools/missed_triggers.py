@@ -1,15 +1,14 @@
-"""Offers the buy trigger should have fired on but no PC acted on (owner, 2026-10-15: "check if there is any items that
-we did NOT fire a buy trigger when we should have").
+"""Offers the buy trigger should have fired on but no PC acted on (owner, 2026-10-15).
 
-Every live offer of a traded item (every stat scroll, tradeable NX) any PC read in the window, against the trigger as
-it is now (pricing.bid on that fair) with the item's fair price at that reading (fair_simple, causal: only
-what was known before it, as the feed had it, give or take its 15 minutes). An offer is one seller's item at one price
-and bundle; it counts as acted on if any PC's log (the server's pc_log) has a decision line for it ("WOULD BUY",
-"BUY ORDER sent", "BUY <outcome>", "buy skipped: <reason>") under that seller's shop; the PC it runs on, its own crawl logs
-too (the server keeps each PC's last 50,000 lines only). An offer read only by PCs whose log of that time is gone is
-"can't be checked", not a miss. Each miss gets the buyer's own reasons it would have passed it over (not read
-exactly, fewer than 10 sales known, our own store), else "?". Misses a few % under the limit are within the live
-feed's fair vs this after-the-fact fair (2026-10-15: equal at the median, 5% lower for 1 offer in 10).
+Every live offer of an item we buy (trade_items.buy_ids) any PC read in the window, against the trigger's cap and
+minimum profit as they are now (pricing.bid, without the chance it sells) on the item's fair price at that reading
+(fair_simple, the Fair tab's model until 2026-12-06; causal: only what was known before it). An offer is one seller's
+item at one price and bundle; it counts as acted on if a
+PC's log (the server's pc_log, and this PC's own crawl logs) has a decision line for it ("WOULD BUY", "BUY ORDER sent",
+"BUY <outcome>", "buy skipped: <reason>") under that seller's shop. An offer read only by PCs whose log of that time is
+gone is "can't be checked", not a miss. Each miss gets the buyer's own reasons it would have passed it over (not read
+exactly, fewer than 10 sales known (its least is 5 now), our own store), else "?". Misses a few % under the limit are
+within the live feed's fair vs this after-the-fact fair (2026-10-15: equal at the median, 5% lower for 1 offer in 10).
 Seller names are never printed.
 
 Needs the frozen snapshot and the model's events of it (as refresh_scalp makes them):
@@ -56,7 +55,8 @@ CLOCK = re.compile(r"\b(\d\d):(\d\d):(\d\d)\b")
 
 def local_lines(machine, since_jd, utc_offset_h=-6):
     """(machine, jd, line) of this PC's own crawl logs (logs/crawl_<date>_<time>.log: the whole day, where the server
-    keeps only each PC's last 50,000 lines); a line's time is the last clock time printed before it."""
+    keeps only each PC's last 50,000 lines and its decision lines); a line's time is the last clock time printed before
+    it."""
     out = []
     for path in sorted(glob.glob(os.path.join(ROOT, "logs", "crawl_*.log"))):
         m = re.search(r"crawl_(\d{4}-\d\d-\d\d)_(\d\d)(\d\d)(\d\d)\.log$", path)
@@ -134,7 +134,6 @@ def main():
     import strategy as ST
     ev = fair_v3.item_events(H.load_events(index=False))
     model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev)
-    stack = ST.stackable([str(i) for i in traded], mm_paths.DB)
     sales_t = collections.defaultdict(list)
     s = H.load_events(index=False).sales
     for i, t in zip(s.item_id.astype(int), s.t_known.astype(float)):
@@ -161,20 +160,20 @@ def main():
         ts = np.array(sorted(set(ts)))
         f, _ = model.predict(str(item), ts)
         fair_at.update({(item, t): 10 ** v if np.isfinite(v) else None for t, v in zip(ts, f)})
-    try:   # (this PC's own crawl logs, under its machine name: the whole day, not just the server's last lines)
+    try:   # (this PC's own crawl logs count under its machine name)
         import sync_client
         me = sync_client.load_config().get("machine")
     except Exception:   # noqa: BLE001
         me = None
     dec, by_slot = decisions(db, names, since, local_lines(me, since) if me else ())
-    # where each PC's decisions can be checked from: its first line on the server (it keeps the last 50,000), or the
-    # window's start for this PC (its own logs)
-    covered = {m: t for m, t in db.execute("SELECT machine, min(julianday(at)) FROM pc_log GROUP BY machine")}
+    # where each PC's decisions can be checked from: its first line on the server, or the window's start for this PC
+    # (its own logs)
+    covered = dict(db.execute("SELECT machine, min(julianday(at)) FROM pc_log GROUP BY machine"))
     if me:
         covered[me] = since
 
     kind_of = {i: pricing.fair_kind(i, c, cash) for i, c, cash in db.execute("SELECT item_id, category, is_cash FROM game_items")}
-    bid_at = lambda item, fair: pricing.bid(kind_of.get(int(item), "NX"), fair)   # noqa: E731  (the rule as it is now)
+    bid_at = lambda item, fair: pricing.bid(kind_of.get(int(item), "NX"), fair)   # noqa: E731  (today's cap and minimum profit alone)
     qualifying, missed, unknown = [], [], []
     for (seller, item, each, bundle), reads in offers.items():
         hits = [r for r in reads if fair_at.get((item, r[0])) and

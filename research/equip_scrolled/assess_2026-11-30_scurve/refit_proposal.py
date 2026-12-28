@@ -3,14 +3,15 @@ for ONE account and for TWO, on the last 14 days, the store listing at 0.99 x fa
 
     MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python refit_proposal.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
-Every (A, C) of a kind is scored ONCE (owner: "score it by mesos profit and number of runs per A, C choice and then
-combine the end metrics"): the kind is replayed through tabs_basic.py's store, the other three kinds buying as live
-does, for TRIPS, the lots it buys, and GAINED, what it adds: the profit of the units sold less what was paid for the
-units still unsold TAIL_DAYS after the window. (Profit "if sold" alone will not do: a thin item's copies resell on paper
-but sit in the store; nor the kind alone in the store: the kinds share its 18 slots.) No search and no C floor. One A per kind for one account and for two (the A with the most GAINED - L x TRIPS summed
-over the two scenarios), then C per scenario: for each L (what a trip must earn at least) each kind's C with the most
-GAINED - L x TRIPS, the four kinds replayed together; of those picks the fewest trips that keep 95% of the most gained.
-The sale time is tts_blend.py's estimate (sale_time.json). What is still unsold counts as lost at cost.
+Every (A, C) of a kind is scored ONCE (owner: by mesos profit and buy trips, the end metrics combined after): the kind
+is replayed through tabs_basic.py's store, the other three kinds buying as live does, for TRIPS, the lots it buys, and
+GAINED, what it adds: the profit of the units sold less what was paid for the units still unsold TAIL_DAYS after the
+window. (Profit "if sold" alone will not do: a thin item's copies resell on paper but sit in the store; nor the kind
+alone in the store: the kinds share its 18 slots.) No search and no C floor. One A per kind for one account and for two
+(the A with the most GAINED - L x TRIPS summed over the two scenarios), then C per scenario: for each L (what a trip
+must earn at least) each kind's C with the most GAINED - L x TRIPS, the four kinds replayed together; of those picks
+the fewest trips that keep 95% of the most gained. The sale time is tts_blend.py's estimate (sale_time.json). What is
+still unsold counts as lost at cost.
 """
 import os
 os.environ.setdefault("TTS_FILE", "sale_time.json")      # the sale time: tts_blend.py's 50/50 of the market's curve and ours
@@ -18,18 +19,16 @@ import numpy as np
 import flat_cost_all_kinds as FC
 import tabs_basic as TB
 import speed_fit as SF
-# how the stores sell (owner, 2026-12-01: "yes i like that. for 2 accounts set that up as the logic of selling"): two
-# accounts keep both stores open, the one holding fewer items makes each buy trip and sells what it buys; a store over
-# 18 items lists the most profit per hour on the shelf first
+# how the stores sell (owner, 2026-12-01): two accounts keep both stores open, the one holding fewer items makes each
+# buy trip and sells what it buys; a store over 18 items lists the most profit per hour on the shelf first
 TB.TWO = os.environ.get("TWO", "both"); TB.LIST_ORDER = os.environ.get("LIST_ORDER", "value")
 
 AS = (0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 40, 60, 80)
 CS = (0, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 12000, 16000, 20000, 24000, 32000, 48000)
-LS = [float(x) for x in os.environ.get("LS", "0,500,1000,1500,2000,3000,4000,6000,8000,12000,16000,24000,32000").split(",")]
 NAMES = ("Stat scrolls", "NX", "Etc", "Equipment"); D = TB.DAYS
 RATIO = SF.ratios(); TB.WAIT = SF.waits(RATIO)
 NONE = (0, 1e18)        # a kind that buys nothing
-A_MIN = {}              # (equipment 2 for one run; owner, 2026-12-01: "you can remove A never under 2 constraint. we will see what is recommended")
+A_MIN = {}              # kind -> the least A it may take (equipment 2 for one run, dropped by the owner, 2026-12-01)
 A_FIX = {}              # kind -> the one A it may take (the A shared by one account and two)
 KEEPS = [float(x) for x in os.environ.get("KEEP", "0.95,0.90").split(",")]
 A_GIVEN = os.environ.get("A_GIVEN")      # "scrolls,NX,Etc,equipment": the A's measured from the data (a_from_data.py); only C is fitted then
@@ -112,4 +111,3 @@ if __name__ == "__main__":
         for lam_, b_, r_ in sorted((x for x in cand if x[2]["earned"] >= KEEP * top), key=lambda x: sum(x[2]["nb"])):
             print(f"   {sum(r_['nb']) / D:4.0f} | {FC.M(r_['earned'])} ({r_['earned'] / top:5.1%}) | {r_['left'] / 1e6:5.2f}M | {slots(r_, a)} | {show(b_)}")
         table(f"THE CHOICE (a trip must earn {lam:,.0f})", r, a, b); table("LIVE S-curves", live, a)
-    A_FIX.clear()

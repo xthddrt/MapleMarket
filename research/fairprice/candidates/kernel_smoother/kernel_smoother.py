@@ -30,7 +30,6 @@ Optional NX drift (nx_index=True): for Cash/NX keys every observation is moved t
   causal drift beta(t) (log10 per day, _NXSlope): x_i + nx_mult * beta(t) * (t - t_i). This is a local-linear
   kernel smoother whose slope is shared by all Cash/NX items, so the kernel's lag (~h) on the NX uptrend goes.
 """
-import os
 import sys
 
 import numpy as np
@@ -284,9 +283,9 @@ def _kde_rows(X, W, p, b, n_iter=60, tol=1e-11):
 class _NXSlope:
     """Causal pooled drift of Cash/NX prices, beta(t) in log10 per day, smooth in t.
 
-    At each point g of a fixed 15-min grid (origin T_END - 3 d), a within-key weighted least-squares slope of
-    log10 price on time over every Cash/NX sale known strictly before g (fat fingers left out), weights
-    exp(-(g - t_i) / H), each sale clipped to +-0.3 around its key's running median (robust):
+    At each point g of a fixed 15-min grid (origin: 3 d before the end of the 2026-10-10 12:20 snapshot), a
+    within-key weighted least-squares slope of log10 price on time over every Cash/NX sale known strictly before g
+    (fat fingers left out), weights exp(-(g - t_i) / H), each sale clipped to +-0.3 around its key's running median (robust):
         beta(g) = sum_k sum_i w_i (t_i - tbar_k)(x_i - xbar_k) / sum_k sum_i w_i (t_i - tbar_k)^2.
     beta(t) = linear interpolation at t - STEP of the grid values, so it uses only grid points <= t, each of
     which uses only sales strictly before itself: causal and continuous in t."""

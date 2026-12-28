@@ -1,13 +1,14 @@
-"""The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its items (trade_items.HOLD_IDS, HOLD_COPIES; 4 since 2026-12-23, 316) are bought at
-a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291 on: since 344 the whole blend for the ring and the scepter, 0.95 x
-for GFA 60%, 0.97 x for the Work Gloves copy; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
-rule (cap, minimum profit, chance, sales count, the 12.5% buy line), by the server (_rule, _judge_order), the
-equipment rule (equip_feed.decide_key) and the buyer's own check (buyer.order_units); every other item as before.
+"""The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its 4 items (trade_items.HOLD_IDS, HOLD_COPIES) are bought at
+their share of the blend, the smoothed fair (pricing.held_bid; OWNER_DECISIONS 291, 344: the whole blend for the ring and
+the scepter, 0.95 x for GFA 60%, 0.97 x for the Work Gloves copy), in place of the usual rule (cap, minimum profit, chance,
+sales count, the 10% buy line), by the server (_rule, _judge_order), the equipment rule (equip_feed.decide_key) and the
+buyer's own check (buyer.order_units); every other item by the usual rule.
 Offline: a temp server database, the feed and the equipment table stood in. Prints each check and ends with "FAILURES: n"."""
 import os
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -38,10 +39,11 @@ HELD = dict(group, bl=round(1.05 * BASE, 6), bl0=BASE)   # (the refresh's smooth
 STATS = {"Type": "Sword", "Weapon Attack": {"value": 20}, "Remaining Enhancements": {"value": 7}}
 KEQ = low_offers.key_of(EQ, STATS, True)
 KOTHER = low_offers.key_of(EQ, dict(STATS, **{"Weapon Attack": {"value": 21}}), True)
-TABLE = {"items": {str(EQ): {KEQ.split("|", 1)[1]: HELD, KOTHER.split("|", 1)[1]: HELD}}}
+CK, CK_OTHER = KEQ.split("|", 1)[1], KOTHER.split("|", 1)[1]   # (the copies' keys without the item id)
+TABLE = {"items": {str(EQ): {CK: HELD, CK_OTHER: HELD}}}
 cs._equip_table = lambda: TABLE
 EF.excluded = lambda: {}
-trade_items.HOLD_COPIES[EQ] = {KEQ.split("|", 1)[1]}   # (this sword's copy held, as the Work Gloves variant is live)
+trade_items.HOLD_COPIES[EQ] = {CK}   # (this sword's copy held, as the Work Gloves variant is live)
 P.HOLD_BIDS[EQ] = P.HOLD_BIDS[1082000]   # (... at the Work Gloves copy's share, 0.97: OWNER_DECISIONS 298)
 
 
@@ -61,15 +63,15 @@ checks.append(("held GFA 60%: a buy at 0.95 x the blend (2.09M; OWNER_DECISIONS 
                 P.units(rows[GFA], 3, 2_090_000, item_id=GFA)[0]), (None, True, 3)))
 p0 = EF.price(HELD, "Dave", None, NOW)
 ff, bl = p0["fair_formula"], p0["blend"]
-held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
-held_no = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl + 1, "Dave", None, now_ms=NOW)
-other = EF.decide_key(TABLE, EQ, KOTHER.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
+held_ok = EF.decide_key(TABLE, EQ, CK, 0.97 * bl, "Dave", None, now_ms=NOW)
+held_no = EF.decide_key(TABLE, EQ, CK, 0.97 * bl + 1, "Dave", None, now_ms=NOW)
+other = EF.decide_key(TABLE, EQ, CK_OTHER, 0.97 * bl, "Dave", None, now_ms=NOW)
 checks.append(("held copy: a buy at 0.97 x its smoothed blend (5% over the formula's: bid_now so), not over; the other copy refused at it",
                (round(bl) == round(1.05 * BASE), held_ok[0], round(held_ok[2]["bid_now"]) == round(0.97 * bl), held_no[0], other[0]),
                (True, True, True, False, False)))
 checks.append(("... the server asks the same: the held copy's order a buy, the other's refused",
                (rule(EQ, 0.97 * bl, KEQ), rule(EQ, 0.97 * bl, KOTHER) is not None), (None, True)))
-# the buy line (12.5% under the lowest other offer of 60 min), switched on: a held item's order is never refused by it
+# the buy line (10% under the lowest other offer of 60 min), switched on: a held item's order is never refused by it
 open(cs.LOW_LINE_ON, "w").close()
 cs.LOW_EQUIP.add(EQ)
 cs.LOWS.add_scan(NOW - 60_000, 77, "Zed", [{"item_id": RING, "price": 8_000_000, "bundle_size": 1, "sold": 0},
@@ -101,26 +103,19 @@ checks.append(("hold list: the 2 NX, GFA 60% and the Work Gloves WATK 10 / WDEF 
                (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
                ([1112223, 1702048, 2040801], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048, 2040801])))
 # the bid line (buy_level: the Fair and Variants tabs' green line and We'd pay now): the formula's for every item, the held
-# ones too, as if they weren't held (owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we
-# have for all items. which is the formula. so even the held items list will show that line"); what we really pay for them,
-# the held share of the blend, beside it as a note (central_server.held_now)
+# ones too (owner, 2026-12-21; OWNER_DECISIONS 307); what we really pay for them beside it as a note (central_server.held_now)
 import buy_level  # noqa: E402
 lv = {i: buy_level.item_level(rows[i], 1_000_000.0) for i in (RING, SCEPTER)}
 plain = {i: buy_level.item_level(dict(rows[i], item_id=OTHER), 1_000_000.0) for i in (RING, SCEPTER)}
-cv = cs.buy_level_now(EQ, KEQ.split("|", 1)[1])
+cv = cs.buy_level_now(EQ, CK)
 checks.append(("the bid line: the ring, the scepter and the held copy by the formula, as any item (never \"held\")",
                ([lv[i]["why"] == "held" for i in (RING, SCEPTER)], [(round(lv[i]["pay"]), lv[i]["why"]) for i in (RING, SCEPTER)],
                 cv["why"] == "held"),
                ([False, False], [(round(plain[i]["pay"]), plain[i]["why"]) for i in (RING, SCEPTER)], False)))
 checks.append(("...what we really pay beside it: the blend (the ring, the scepter), the held copy 0.97 x its own; none for another item or copy",
-               (cs.held_now(RING), cs.held_now(SCEPTER), cs.held_now(EQ, KEQ.split("|", 1)[1])[0] == round(0.97 * bl),
-                cs.held_now(OTHER), cs.held_now(EQ, KOTHER.split("|", 1)[1])),
+               (cs.held_now(RING), cs.held_now(SCEPTER), cs.held_now(EQ, CK)[0] == round(0.97 * bl),
+                cs.held_now(OTHER), cs.held_now(EQ, CK_OTHER)),
                ([round(P.row_blend(rows[RING])), round(P.row_blend(rows[RING]))],
                 [round(P.row_blend(rows[SCEPTER])), round(P.row_blend(rows[SCEPTER]))], True, None, None)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {bad}")
+conclude(checks)

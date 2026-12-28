@@ -1,17 +1,15 @@
 """Check everything recorded in market.db against its evidence:
 - item names against the game's item list (exact spelling)
 - quantity, bundle size, price and sold against a fresh read of each scan's saved row image
-- equipment stats against a fresh read of the saved tooltip, and against the item's base stats
-Prints every disagreement. Read-only: it doesn't change the database.
+- equipment stats: lines the scan left unread or unverified, and values against the item's base stats
+Prints the disagreements by kind: how many, and the first 25 of each. It changes nothing recorded.
 
-    python audit.py [--since 2026-11-12T15:43]
+    python audit.py [--since 2026-11-12T15:43]      (only the scans from then on; default: all)
 """
 import sys
-import glob
 import json
 import os
-import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 import cv2
 
@@ -20,12 +18,8 @@ import shop_reader as sr
 
 def main():
     db = sr.open_db()
-    game = {r[0]: r for r in db.execute(
-        "SELECT name, weapon_attack, magic_attack, weapon_def, magic_def, str, dex, int, luk, max_hp, "
-        "max_mp, accuracy, evasion, speed, jump, critical_rate, critical_damage, knockback_chance, "
-        "upgrade_slots FROM game_items")}
+    game = {r[0] for r in db.execute("SELECT name FROM game_items")}
     problems = defaultdict(list)
-    # (--since 2026-11-12T15:43: only the scans from then on, e.g. one run's; default: all)
     since = sys.argv[sys.argv.index("--since") + 1] if "--since" in sys.argv else ""
     scans = db.execute("SELECT id, scanned_at, channel, room, seller, shop_title, image_path FROM scans "
                        "WHERE scanned_at >= ? ORDER BY id", (since,)).fetchall()
@@ -46,7 +40,7 @@ def main():
             elif not l[7]:
                 problems["name is a game item but marked unverified"].append(f"{where}: {name!r}")
         # 2. fields against a fresh read of the saved row image (not for a shop read from the game server's data,
-        #    packet_shop: its image is only the first page as evidence, and nothing in its rows was read from it)
+        #    packet_shop: nothing in its rows was read from an image, and none is saved since 2026-11-24)
         from_server = db.execute("SELECT COUNT(*) FROM listings WHERE scan_id = ? AND raw_price LIKE '%(server data)'",
                                  (sid,)).fetchone()[0]
         if listings and from_server == len(listings):
@@ -62,8 +56,7 @@ def main():
         for l, f in zip(listings, fresh):
             _, pos, name, qty, bundle, price, sold, *_ = l
             label = f"{where}: slot {pos + 1} {name!r}"
-            shown = re.sub(r"(\.+|…)$", "", f["item_name"]).rstrip()
-            if not name.startswith(shown) and not f["item_name"].startswith(re.sub(r"(\.+|…)$", "", name).rstrip()):
+            if not name.startswith(sr.name_start(f["item_name"])) and not f["item_name"].startswith(sr.name_start(name)):
                 problems["name differs from row image"].append(f"{label}: image reads {f['item_name']!r}")
             if price != f["price"]:
                 problems["price differs from row image"].append(f"{label}: db {price}, image {f['price']}")
@@ -80,7 +73,7 @@ def main():
                "INT": 7, "LUK": 8, "MaxHP": 9, "MaxMP": 10, "Accuracy": 11, "Evasion": 12, "Speed": 13,
                "Jump": 14, "Critical Rate": 15, "Critical Damage": 16, "Knockback Chance": 17}
     # Base stats by game id: a name can belong to several items (e.g. a regular and an NX Red Headband).
-    by_id = {r[0]: (None,) + r[1:] for r in db.execute(
+    by_id = {r[0]: r for r in db.execute(
         "SELECT item_id, weapon_attack, magic_attack, weapon_def, magic_def, str, dex, int, luk, max_hp, "
         "max_mp, accuracy, evasion, speed, jump, critical_rate, critical_damage, knockback_chance, "
         "upgrade_slots FROM game_items")}

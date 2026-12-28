@@ -1,7 +1,7 @@
 """Which cut makes the best buy base once the S-curve is refitted to it: every variant at the same number of buys.
 A: today's S-curve shape, its level moved (rank by price / bid). B: the cheapest offers taken at each price level
 separately (rank by price / base inside a fair band, as deep in each band as the live rule goes): what a refit does."""
-import collections, math, pickle, statistics as st, sys
+import collections, math, pickle, sys
 sys.path.insert(0, "/home/bob/MapleMarket")
 import equip_feed as EF
 d = pickle.load(open(sys.argv[1], "rb")); rows, days = d["rows"], d["days"]

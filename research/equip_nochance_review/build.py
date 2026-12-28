@@ -22,7 +22,7 @@ out, pid = [], 0
 for k in keys:
     s = [(r[0], round(10 ** r[1]), r[3], r[4]) for r in grp[k]]
     q = quotes.get(k, [])
-    line, _ = V.fair_line(s, q)
+    line = V.fair_line(s, q)
     fl, last = [], None
     for t, f in line:
         f = round(f)

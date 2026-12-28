@@ -1,5 +1,4 @@
 """Trade-level diff: clean-room buys/fills vs engine trades_default.csv for the clean-room keys."""
-import numpy as np
 import pandas as pd
 pd.set_option('display.width', 250); pd.set_option('display.max_columns', 40); pd.set_option('display.max_rows', 500)
 B = '/Users/sallyliu/MapleMarket/research/backtest/'

@@ -2,20 +2,20 @@
 listed Nov 15-25 (fair 40k+, 3+ identical sales by others), bought when its ask is at or under the curve's bid on fair used
 (the lower of fair and the cheapest unsold identical copy of the 3 days before; no identical sale in 24 h: also the lowest
 of the last 3, as live since 53612cb), judged by the middle of the next 5 identical sales by others.
-    python eq_q.py <state.db>"""
+    python eq_scurve_replay.py <state.db> [fits.json of research/optimize/scurve_free_fit.py --out]"""
 import bisect, collections, json, math, sqlite3, sys
 import numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket")
 import equip_feed as EF
 
-CURVES = {"live (0.25)": (0.25, 1_097_637, 1.90),                    # (floor, half-way, steepness; ceiling 0.75 all)
+CURVES = {"live (0.25)": (0.25, 1_097_637, 1.90),                    # (floor, half-way, steepness), fitted under a 0.75 ceiling
           "1% (0.25)": (0.25, 2_887_417, 3.45), "2% (0.25)": (0.25, 1_778_954, 2.45),
           "3% (0.25)": (0.25, 926_121, 1.60), "4% (0.25)": (0.25, 501_899, 1.22),
-          "1% (0.20)": (0.20, 2_632_566, 3.24), "2% (0.20)": (0.20, 1_474_415, 1.97), "2.5% (0.20)": (0.20, 971_269, 1.47),     # (owner, 2026-11-27: "make it floor is
-          "3% (0.20)": (0.20, 705_156, 1.28), "4% (0.20)": (0.20, 379_691, 1.03)}         #  .2 instead of .25")
+          "1% (0.20)": (0.20, 2_632_566, 3.24), "2% (0.20)": (0.20, 1_474_415, 1.97), "2.5% (0.20)": (0.20, 971_269, 1.47),   # (0.20 floor: owner, 2026-11-27)
+          "3% (0.20)": (0.20, 705_156, 1.28), "4% (0.20)": (0.20, 379_691, 1.03)}
 HI = EF.CURVE["hi"]
 CURVES = {k: (v[0], HI, v[1], v[2]) for k, v in CURVES.items()}   # (floor, ceiling, half-way, steepness)
-if len(sys.argv) > 2:   # research/optimize/scurve_free_fit.py --out: its equipment fits too
+if len(sys.argv) > 2:   # (that file's equipment fits too)
     for k, c in json.load(open(sys.argv[2]))["equipment"].items():
         if k != "live":
             CURVES[k] = (c["floor"], c["ceiling"], c["half_way"], c["steepness"], c.get("cap", 9.0))

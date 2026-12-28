@@ -1,10 +1,9 @@
 # The buy / sell / shop research pipeline (operations research)
 
-
-> **The website's Factors tab** (https://maplestory-market.com/factors) is made by ONE command, which re-runs
-> everything (inputs, π re-derived, the simple LP, the smooth factors, every item's factors) and pushes it:
+> **The website's Factors tab** (removed 2026-11-21) was made by ONE command, which re-runs everything (inputs, π
+> re-derived, the simple LP, the smooth factors, every item's factors) and pushes it:
 > `.venv-research/Scripts/python.exe research/optimize/refresh_factors.py --push` (`--pi 0.08` pins π;
-> `--skip-inputs` reuses steps 1–3). Page: review/factors.html; data: central/factors_web/factors.json.
+> `--skip-inputs` reuses steps 1–3). Data: central/factors_web/factors.json.
 
 > **Simple, general version: SIMPLE_LP.md / or_simple.py** (2026-10-16): five inputs, one LP. Within 0.02
 > (list) and 0.04 (buy) of the full model below on today's data. It also holds the audit of every piece.
@@ -56,7 +55,6 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 | Flexible shops, no search cost | 61.6k/h | 1.33 scrapers / 1.67 shops | 0.78/0.59 · 0.84/0.67 · 0.90/0.74 · 0.94/0.80 | 0.76/0.44 · 0.89/0.62 · 1.01/0.78 · 1.10/0.80 |
 | **Exactly 1 shop (owner's preference)** | **56.4k/h** | 2 / 1 | **0.70/0.52 · 0.77/0.60 · 0.84/0.68 · 0.90/0.75** | **0.67/0.38 · 0.78/0.52 · 0.92/0.70 · 1.03/0.80** |
 
-- r is the list price ÷ fair (live s = r ÷ the room's factor). b is the buy price ÷ fair, capped at 0.80.
 - One shop costs about 8% against flexible shops with no search cost, and 4–6% against flexible shops that spend
   1 hour searching per 3–6 hour stint. Searches of over an hour in busy times, and failed searches, aren't counted.
 - Spending was 105k/h with 1 shop, about 53k per scraper-hour.

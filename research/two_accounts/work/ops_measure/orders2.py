@@ -1,4 +1,4 @@
-import pandas as pd, numpy as np, sys
+import pandas as pd, sys
 from scipy.stats import beta
 D=sys.argv[1]
 b=pd.read_pickle(f'{D}/buy_orders.pkl')
@@ -18,4 +18,3 @@ print(look.groupby('cat').delay_s.median())
 # cost & expected profit of bought vs all real
 real['cost']=real.price*real.units
 print(real.groupby('cat').agg(n=('cost','size'),cost=('cost','sum'),exp_profit=('expected_profit','sum')))
-# orders/hour sent by mac on 10-13 by hour

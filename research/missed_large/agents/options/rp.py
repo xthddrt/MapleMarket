@@ -1,8 +1,8 @@
 """Shared pieces of the options replay: the day files of prep.py, the periods, and the deal-life arithmetic.
 A new shop opens at an unknown moment O inside what our visits bound; a deal in it is gone at once with chance p0,
 else lives an exponential time with mean L. P(read unsold at a read v >= O) = (1 - p0) * exp(-(v - O) / L)."""
-import sys, json, math, bisect, collections
-sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import D, BIG, ts, cst
+import sys, json, math
+sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import D, BIG, ts
 OUT = D + "agents/options/"
 SPLIT = ts("2026-12-13T09:00:00Z")            # 03:00 CST 12-13: 17 -> 26 scrapers
 # row fields of day_<name>.json

@@ -1,13 +1,7 @@
 # Archived working script (2026-11-17): paths made relative to the repo; see work/README.md. Not maintained.
-import os, sys
-_e = os.path.abspath(__file__)
-while os.path.basename(_e) != "equip_scrolled":
-    _e = os.path.dirname(_e)
-sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 from common import *
 g0 = pickle.load(open(S + "/diag.pkl", "rb")); ft = pickle.load(open(S + "/feat.pkl", "rb"))
-E, stat, m = g0["E"], g0["stat"], g0["m"]
+E, stat = g0["E"], g0["stat"]
 typ = D.d["typ"]
 def diff(r):
     t = typ[r["item"]]

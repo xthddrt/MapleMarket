@@ -1,8 +1,7 @@
-"""Live: a tour of the Free Market rooms with the movement the scraper uses (owner, 2026-11-12: the pinned bottom-right
-minimap checked room by room, 1-20). For each room given: to the Entrance, into the room (enter_room: the floors, the
-portal, the room's name read), a step away from where we arrived (left or right, --wander s), back to the room's
-entrance and out (leave_room), each step timed. A failed step: a screenshot (captures/<day>/failed/tour_*) and the next
-room from the Entrance. Nothing else is pressed: no shop is opened.
+"""Live: a tour of the Free Market rooms with the movement the scraper uses. For each room given: to the Entrance, into
+the room (enter_room: the floors, the portal, the room confirmed), a step away from where we arrived (left or right,
+--wander s), back to the room's entrance and out (leave_room), each step timed. A failed step: a screenshot
+(captures/<day>/failed/*_tour_*) and the next room from the Entrance. Nothing else is pressed: no shop is opened.
 
     DISPLAY=:5 MM_NESTED=1 .venv/bin/python tests/room_tour_live.py 1 2 3 ... [--wander 0.6]
 """

@@ -46,7 +46,6 @@ q = S.loc[tot.index, 'quantity']
 print("sales over quantity", int((tot > q + 1e-9).sum()))
 # a sale fills lots in at most one channel and one key
 print("sales hitting >1 key", int((x.groupby('sale_id').key.nunique() > 1).sum()))
-# equip: sale's stat sign consistent with key? (key built by item_key; just check same sign suffix exists)
 # self-sale: sale seller == seller of one of OUR bought lots of the same key, bought before the sale was seen
 bs = pd.read_sql("SELECT id scan_id, lower(seller) who FROM scans", db).set_index('scan_id').who
 b2 = b.copy(); b2['who'] = bs.loc[b2.scan_id.astype(int)].values
@@ -63,5 +62,5 @@ for r in x.itertuples():
 same = pd.DataFrame(same)
 print("fills from a shop we bought the same key from (earlier):", len(same))
 if len(same):
-    print(same.drop(columns=[]).to_string())
+    print(same.to_string())
 x.to_pickle("/Users/sallyliu/MapleMarket/research/backtest/audit_fill2/fills_joined.pkl")

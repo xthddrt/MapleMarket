@@ -1,6 +1,5 @@
-"""The buyer/seller accounts' schedule, one of two (central_server.TRADE_SCHEDULES; owner, 2026-12-24: "i want two sets of times
-one is what we have now with 1 hour one trader option and second is old set of full over lap 2 trader at any one point in
-time. So we can easily switch between them"; OWNER_DECISIONS 327). SWITCHED ONLY ON THE OWNER'S WORD.
+"""The buyer/seller accounts' schedule, one of two (central_server.TRADE_SCHEDULES; owner, 2026-12-24, OWNER_DECISIONS 327).
+SWITCHED ONLY ON THE OWNER'S WORD.
 
     .venv/bin/python tools/trader_schedule.py             which one is on, who is in until when, the next login
     .venv/bin/python tools/trader_schedule.py solo        7 h in, 5 h out: one trader alone, only buying, the hour before each login
@@ -8,7 +7,7 @@ time. So we can easily switch between them"; OWNER_DECISIONS 327). SWITCHED ONLY
 
 The logins are the same in both, every 4 hours. It counts at once, no deploy and no restart: to overlap, the one in longest
 stays an hour more (one logged out already in that hour comes back at its next login); to solo in the hour before a login, the
-one past its 7 hours is logged out at this PC's next look (every 15 minutes).
+one past its 7 hours is logged out at its runner's next beat.
 --config FILE: the PC config with the server and token (default: this checkout's, else a runner's, ~/MapleMarket-N)."""
 import argparse
 import glob

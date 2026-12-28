@@ -2,7 +2,7 @@
 [new T_START, old T_END] and C = new-only [old T_END, new T_END] (new snapshot). Buys in the segment; fills to the
 snapshot's end. Same strategy as best_items.py.
     MM_DB=central/research_s1.db MM_TAG=s1 python segments.py A ;  python segments.py BC
-The segment times come from the named snapshots (code review 2.10: they were hardcoded julian days, already stale):
+The segment times come from the named snapshots (code review 2.10):
 old = central/research_s1.db, new = central/research.db; a segment runs only on its own snapshot, and each seg_<X>.csv
 records the snapshot it came from (seg_<X>.csv.meta.json)."""
 import os

@@ -1,5 +1,5 @@
 """What the scripts here share: the pulled data as the Deviation tab's offers, the fair when each was seen, the rules."""
-import bisect, collections, math, os, sys
+import bisect, collections, os, sys   # (collections: for the scripts that import * from here)
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 import buy_rule as BR
 from load import load

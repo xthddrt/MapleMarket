@@ -1,12 +1,10 @@
 """Per kind, the A and B of   bid for a lot = 0.80 x fair x N / (N + A) - B   that earn the most with no losing and no
-never-resold buy (owner, 2026-12-01: "per each category you can choose a and b ... that maximizes profit while having no
-losing trades"; "a good thorough search backed by a logical intuitive reasoning (so don just search all pairs and overfit
-that way)"; "i want it to be fitted over all data").
+never-resold buy (owner, 2026-12-01: per category, fitted over all data, by a reasoned search and not all pairs, which
+would overfit).
 
     <repo>/.venv-research/bin/python fit_ab.py <repo> <cache dir with all_offers.pkl> [<equipment scratch: rows_zero.pkl, state.db> [floor]]
 
-floor: B never under what a buy costs us (owner, 2026-12-01: "for C value, there is a floor. the floor is cost of the trip
-to go buy it and the cost of listing it and holding a slot up ... use that as a limit"): FLOOR, from floor_cost.py.
+floor: B never under what a buy costs us, the trip and the slot it holds (owner, 2026-12-01): FLOOR, from floor_cost.py.
 
 What each number is for, and how it is found (no grid of pairs):
   A  how many recent sales' worth of doubt the fair carries: with few sales the fair overstates what a lot resells for.
@@ -135,8 +133,7 @@ def equipment(scratch, repo):
         grp.append(f"{item}:{c[0]}" if c and c[0] is not None else f"{item}:{serial}:{seller}")
     g = pd.DataFrame({"key": R["item"].astype(str), "t": R.t / 86400e3 + 2440587.5, "price": R.p, "units": 1.0, "Ft": fc, "F": R["list"], "N": R.N, "grp": grp,
                       "later": R.R, "cid": R.cid, "kind": "equipment", "sell": R.sell, "next_h": R.next_h})
-    # (R["list"] is the store's price at 0.98 of the copy's list fair, R.sell; at fair: the store's price of R.sell itself)
-    # (was 0.97 x SELL x min(R["list"], R.R) until 2026-12-01: R["list"] already is the store's price, so the discount was taken twice)
+    # (R["list"] already is the store's price, 0.98 of the copy's list fair R.sell: until 2026-12-01 the gain took SELL off it a second time)
     g["gain"] = np.where(R.R.notna(), 0.97 * np.fmin(FC.list_price(R.sell), R.R) - R.p, np.nan)
     c = EF.CURVE; base = fc * R.N / (R.N + EF.CHANCE_A)
     g["live"] = np.where(R.sell >= EF.MIN_FAIR, np.minimum(c["cap"], c["lo"] + (c["hi"] - c["lo"]) / (1 + (c["mid"] / base) ** c["g"])) * base, 0.0)   # (live: list fair 60,000+)

@@ -4,8 +4,7 @@ sys.path[:0] = ["/home/bob/MapleMarket/research/optimize", "/home/bob/MapleMarke
 import scurve_cap_fit as CF
 import equip_feed as EF
 S = "/tmp/claude-1000/-home-bob-MapleMarket/0bce0e9c-bbec-430d-b53f-15173a8f06ba/scratchpad/eq"
-R = pickle.load(open(f"{S}/replay2.pkl", "rb")); rows, days = R["rows"], R["days"]
-rows = sorted(rows, key=lambda z: z["t"])
+rows = sorted(pickle.load(open(f"{S}/replay2.pkl", "rb"))["rows"], key=lambda z: z["t"])
 NET = 0.97 * 0.98
 print(f"{'factor':10s} {'bids':>5s} {'buys':>5s} {'paid':>8s} {'gain':>9s} {'losing (lost)':>16s} {'never resold (paid)':>21s} {'gain per mesos':>14s}")
 for a in ("0.5", "1", "2", "3", "4", "5", "6"):

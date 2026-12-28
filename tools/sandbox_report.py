@@ -1,11 +1,11 @@
 """Every game display's account, role, VPN exit and sandbox identity on this PC, as one JSON document, for comparing all
-PCs (owner, 2026-11-28: "get all their vpn and sandbox stats per account. i want to make sure there is no overlaps.
-overlaps in ip is ok if its not between buyer/seller acc and the scrapers"). Read-only: the sandboxes' state folders
-(~/.config/maple-sandbox-<N>: linux/sandbox.sh, linux/sandbox_identity.py) and the checkouts' config.local.json.
-Identity values are given as short hashes (the same value on two PCs gives the same hash); the exit IP and the account
-as they are. Since 2026-12-02 (owner: "never any overlap") also each display's Wine prefix: built fresh or not, and the values a
-copy carries (linux/display_walls.py: mntemp, the launcher's key, Wine's graphics and sound ids; the same hash on two PCs: one
-prefix copied from the other), and each account's maple_ur and the account number its device stamp names, hashed.
+PCs: no two accounts may share an identity (owner, 2026-11-28); an exit IP may be shared (owner, 2026-12-07). Read-only:
+the sandboxes' state folders (~/.config/maple-sandbox-<N>: linux/sandbox.sh, linux/sandbox_identity.py) and the
+checkouts' config.local.json. Identity values are given as short hashes (the same value on two PCs gives the same hash);
+the exit IP, the account, the graphics card and the memory as they are. Also each display's Wine prefix: built fresh or
+not, and the values a copy carries (linux/display_walls.py: mntemp, the launcher's key, Wine's graphics and sound ids;
+the same hash on two PCs: one prefix copied from the other), and each account's maple_ur and the account number its
+device stamp names, hashed.
 
     python3 tools/sandbox_report.py        (from anywhere; no checkout change needed:
                                             git show origin/main:tools/sandbox_report.py > /tmp/sr.py && python3 /tmp/sr.py)
@@ -36,7 +36,7 @@ def read(path, as_json=False):
 
 
 def roles():
-    """{account: {checkout, machine, roles}} from every checkout's config.local.json."""
+    """{account: [{checkout, machine, roles, vpn_netns}]} from every checkout's config.local.json."""
     out = {}
     for cfg in sorted(glob.glob(os.path.join(HOME, "*", "config.local.json"))):
         c = read(cfg, True) or {}

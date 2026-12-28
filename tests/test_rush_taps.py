@@ -1,15 +1,16 @@
-"""room_mover.rush_through_portal at a room's portal (packets=True), owner 2026-11-30: "i only want 3 up presses ... be more
-accurate in how you press them": no Up in the first RUSH_UP_AFTER_S of a rush, at most RUSH_TAPS Ups, and a rush that
-begins on the portal (straight back into the room just left, a channel change there) stands and taps instead of walking
-off it. Floor portals (packets False) as before. A rush stops as past the portal only on two readings in a row past
-it, and a miss says why. Offline: a made-up game where Up takes the portal only as it goes down
-on the portal's zone, and not in the first IGNORE_S after the arrival (live on :6: ~0.25-0.5 s).
+"""room_mover.rush_through_portal at a room's portal (packets=True; owner, 2026-11-30): no Up in the first RUSH_UP_AFTER_S
+of a rush, at most RUSH_TAPS Ups, and a rush that begins on the portal (straight back into the room just left, a channel
+change there) stands and taps instead of walking off it. Floor portals (packets False): neither limit on the Ups.
+A rush stops as past the portal only on two readings in a row past it, and a miss says why. Offline: a made-up game where
+Up takes the portal only as it goes down on the portal's zone, and not in the first IGNORE s after the arrival (live on
+:6: ~0.25-0.5 s).
 
     python tests/test_rush_taps.py      ends with FAILURES: n
 """
 import os
 import sys
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm  # noqa: E402
@@ -84,17 +85,12 @@ checks.append(("walking, never taking: passed the spot after 3 Ups, keys let go"
 IGNORE[0] = 0.0
 got, g, logs = run(60.0, 71.5, packets=False)
 checks.append(("a floor portal: in, its taps as before", got, True))
-# (passed: two readings in a row; one alone can be another dot drawn over ours, a player at the portal: rooms 9 and 19
-#  missed 13 of 31 rushes on 2026-11-15 with no portal message sent; was tests/test_rush_pass.py)
+# (passed: two readings in a row; one alone can be another player's dot drawn over ours: rooms 9 and 19 missed 13 of 31
+#  rushes on 2026-11-15)
 got, g, logs = run(60.0, 71.5, packets=False, stray=(20,))
 checks.append(("one stray reading past the spot (another dot): the rush goes on and gets in", (got, logs), (True, [])))
 got, g, logs = run(60.0, 71.5, packets=False, stray=(20, 21))
 checks.append(("two readings past it: stopped, and the miss says why",
                (got, len(logs), "passed the spot" in logs[0] if logs else None), (False, 1, True)))
 
-bad = 0
-for name, got_, want in checks:
-    ok = got_ == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got_!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """Finished copies: how much of the gap to the identical median closes with (1) a ladder measured per type and stat from
 OTHER items, (2) the item's own ladder level from its copies that are not similar."""
 from sim import *

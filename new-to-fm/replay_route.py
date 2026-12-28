@@ -1,14 +1,14 @@
-"""Walk a route exactly as the owner did, from the owner's recording (owner, 2026-11-27: "the goal is to get to the map
-i did. so you have to follow the route exactly. and there are some areas where you need precise jumps and arrow
-keys"; the route: data/route.json, the owner's Maple Road walk, maps 0 -> 10 -> 20 -> 30 -> 40).
+"""Walk a route exactly as the owner did, from the owner's recording (owner, 2026-11-27; the route: data/route.json, the
+owner's Maple Road walk, maps 0 -> 10 -> 20 -> 30 -> 40).
 
 From the recording: on each map, every arrow and jump key the owner held, when (seconds after that map's "set field"
 arrived) and for how long; and where the owner was (the client's own move messages, every ~0.5 s). Live: the same keys
 at the same times after our own "set field" for that map (packet_shop's feed of the display's packet recording), so
 each map starts again from its fixed arrival spot. Each of our move messages on the ground then moves the timing to
 when the owner was at that x (at that height), so jumps go where the owner jumped; two in a row off the owner's way and
-every key is let go and it stops. The first map has no arrival to time from: it starts when asked, after walking to
-where the owner stood (the login's spot varies), the owner's wait before the first key cut to START_S.
+every key is let go and the map is tried again (RETRIES times, then it stops). The first map has no arrival to time
+from: it starts when asked, after walking to where the owner stood (the login's spot varies), the owner's wait before
+the first key cut to START_S.
 
     DISPLAY=:9 MM_NESTED=1 python new-to-fm/replay_route.py [--packets captures/packets]
     python new-to-fm/replay_route.py --show      (the route; nothing pressed)
@@ -26,10 +26,11 @@ import packet_shop as ps
 GROUND = lambda fh: fh not in (None, 0) and fh < 65532   # (0: in the air, where a move message gives the jump's start;
                                                          #  65532-65534: ropes and ladders)
 START_S = 0.4        # the first map: the first key this long after the start
-RETRIES = 2          # a map tried again this many times (from where the owner entered it) before the route stops
+RETRIES = 2          # a map tried again this many times before the route stops
 UP_MIN_S = 0.25      # a portal's Up held at least this long: the owner's 64 ms tap on map 10 went unseen by a game drawing
-                     # slower than that (work-1 :5, 2026-12-03 14:44, two games and a runner on 4 cores: "map 20 didn't come")
-ARRIVE_S = 6.0       # a map's "set field" must come this long after the last key on the map before
+                     # slower than that (work-1 :5, 2026-12-03)
+ARRIVE_S = 6.0       # waited this long for a map's "set field" after the last key on the map before; then Up again and once
+                     # more this long
 NEAR_WAY_PX = 400   # off the owner's way at the same height by this much at most: walked onto it, the owner's keys from there
 WALK_PX_S = 154      # walking speed on the ground (the owner's move messages: 77 px each 0.5 s)
 
@@ -72,9 +73,7 @@ def owner_time(where, x, y, around, slack=1.5):
 
 def resume_time(where, x, y):
     """When the owner, on the ground at our height (y), was at x, at any time on the map (the first): where the owner's
-    keys can be taken up again from where we stand. None: not on the owner's way. (Owner, 2026-12-10, HOME-2 :12's
-    JuniperFinch 7 s behind on map 30, sent back toward the map's entry it couldn't walk to: "i already have a good script
-    for you can you not see where it can be applied again")"""
+    keys can be taken up again from where we stand. None: not on the owner's way."""
     ground = [(w0, w1) for w0, w1 in zip(where, where[1:]) if abs(w1[2] - w0[2]) <= 64]   # (not a jump or a climb
     #  between two steps: map 30's 1360 -> (1434, -25) up the rope; joined there, the jump was already "over")
     t = next((w0[0] + (x - w0[1]) / (w1[1] - w0[1]) * (w1[0] - w0[0]) for w0, w1 in ground
@@ -87,15 +86,14 @@ def resume_time(where, x, y):
 
 
 def nearest_way(where, x, y):
-    """The x of the owner's nearest ground step at our height (y), or None: where a walk puts us on the owner's way (HOME-2
-    :12 on map 30, 2026-12-10: 120 px past the owner's last ground step before the rope)."""
+    """The x of the owner's nearest ground step at our height (y), or None: where a walk puts us on the owner's way."""
     xs = [w[1] for w in where if abs(w[2] - y) <= 6]
     return min(xs, key=lambda wx: abs(wx - x)) if xs else None
 
 
 def walk_to(gio, x, near=10):
     """Walk along the ground to x: hold the arrow for the distance at walking speed, read the move message the client
-    sends as we stop, again until within near px (the login's spot isn't fixed: -189 then -94 on map 0, 2026-11-27)."""
+    sends as we stop, again until within near px. (x, y) there; None: no move message yet, or not there in 8 walks."""
     for _ in range(8):
         ps.FEED.poll()
         mv = ps.FEED.moved
@@ -137,8 +135,8 @@ def main():
     if ps.FEED.map == maps[-1]:   # (already on the route's last map: a run again after its portal came late; nothing to do)
         print(f"  on map {ps.FEED.map}, the route's end: done", flush=True)
         return
-    if ps.FEED.map in maps[1:-1]:   # (a route stopped on a later map: on from that map, from where the owner entered it;
-        route = route[maps.index(ps.FEED.map):]   # owner, 2026-12-03: "upgrade the launch code", :5 stopped on map 10)
+    if ps.FEED.map in maps[1:-1]:   # (a route stopped on a later map: on from that map; owner, 2026-12-03)
+        route = route[maps.index(ps.FEED.map):]
         print(f"  on map {ps.FEED.map}: the route from there", flush=True)
 
     def let_go():
@@ -155,8 +153,8 @@ def main():
             if not keys:
                 return None
         # (the owner's times; live = anchor + owner time, the anchor moved by every ground move message to where
-        #  the owner was at that x: a jump goes where the owner jumped, not just when; 2026-11-27 14:1x, by time
-        #  alone map 0 was 26 px behind at the first jump and the second hit the ledge's wall)
+        #  the owner was at that x: by time alone map 0 was 26 px behind at the first jump and the second hit the
+        #  ledge's wall, 2026-11-27)
         events = sorted([(t, "down", k) for t, h, k in keys] +
                         [(t + (max(h, UP_MIN_S) if k == "up" else h), "up", k) for t, h, k in keys])
         moved, seen, misses = 0.0, None, 0
@@ -189,11 +187,10 @@ def main():
         print(f"  map {m}: {len(keys)} keys, timing moved by at most {moved * 1000:.0f} ms to the owner's places", flush=True)
         return None
 
-    # A map whose next map didn't come, or that went off the owner's way: back to where the owner entered it (its portal's
-    # spot) and its keys again, up to RETRIES times a map (owner, 2026-12-03: "if one room to another fails. retrace to
-    # original portal position and try again")
+    # A map whose next map didn't come, or that went off the owner's way: its keys again, from where we stand on the owner's
+    # way, else from where the owner entered it, up to RETRIES times a map (owner, 2026-12-03)
     t_start = time.time()
-    n, tries, from_entry = 0, 0, True   # (from_entry: map n played from where the owner entered it: the first, a retry)
+    n, tries, from_entry = 0, 0, True   # (from_entry: no "set field" to time map n from: the first, a retry)
     try:
         while n < len(route):
             m, keys, where, start = route[n]
@@ -207,8 +204,9 @@ def main():
                 # moment the owner stood there, not back to the map's entry (map 30's is 1300 px back, under ledges: the
                 # walk there never came, HOME-2 :12 2026-12-10). Not map 0: the login's spot comes before the owner's way.
                 mv = ps.FEED.moved
-                from_t = resume_time(where, mv[1], mv[2]) if m != maps[0] and mv is not None and GROUND(mv[3]) else None
-                near = nearest_way(where, mv[1], mv[2]) if m != maps[0] and mv is not None and GROUND(mv[3]) else None
+                from_t = near = None
+                if m != maps[0] and mv is not None and GROUND(mv[3]):
+                    from_t, near = resume_time(where, mv[1], mv[2]), nearest_way(where, mv[1], mv[2])
                 if from_t is None and near is not None and abs(near - mv[1]) <= NEAR_WAY_PX:   # (just off it: a walk onto it)
                     got = walk_to(gio, near)
                     mv = ps.FEED.moved

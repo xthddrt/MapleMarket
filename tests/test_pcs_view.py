@@ -1,8 +1,9 @@
-"""The PCs tab (owner, 2026-12-06: "we need much less than we use for pc tab"): who each PC is, a scraper's last room
-read, a buyer/seller's state, the sign-in flag (pc_signin_wait from the log lines) and the saved uptime dots. Temp folder, no server."""
+"""The PCs tab: who each PC is, a scraper's last room read, a buyer/seller's state, its shifts, the sign-in, emailed code
+and maintenance flags (from the log lines) and the saved uptime dots. Temp folder, no server."""
 import os
 import sys
 from datetime import datetime, timedelta, timezone
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tempfile  # noqa: E402
@@ -10,7 +11,7 @@ TMP = tempfile.mkdtemp()
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 import central_server as cs  # noqa: E402
-cs.BLOCKED_FIRST = ()   # (the clock's own checks, on displays some of which are blocked by now: tests/test_blocked_displays.py)
+cs.BLOCKED_FIRST = ()   # (no display blocked here; the Blocked list: tests/test_blocked_displays.py)
 
 checks = []
 # an account a PC's log names is kept in pc_accounts.json: still there once that line is gone and the server restarts
@@ -71,8 +72,7 @@ checks.append(("buyer/sellers: waiting in the FM, in its store (and since when),
                ("fm", "store", True, "order")))
 checks.append(("... the time of its last order bought", v["buy-a"]["order_at"] is not None, True))
 
-# the shifts on the tab (owner, 2026-12-07: "clump and group the scrapers into 2 buckets ... visually i need you to split
-# them into 2 on the pc tab as well"; "i want to remove home-1 buyer, and mini-3"; home-2-A and B: "Yes, remove both")
+# the shifts on the tab: the scrapers by their two sets; home-1's old buyer, mini-3, home-2-A and B off it (owner, 2026-12-07)
 for machine in ("linux", "linux-D", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H", "Linux-A",
                 "mini-8-8", "mini-4-9"):
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
@@ -81,7 +81,7 @@ cs.trader_beat({"account": "Brahma", "machine": "linux-home-2-H", "mesos": 1, "i
 cs._PCS[:] = [0.0, None]
 off_view = cs._pcs_make()
 open(cs.SHIFTS_ON, "w").close()   # (the shifts switched on)
-with open(cs.MINI_ROTATION_ON, "w") as f:   # (mini-1 on its 16 h shifts)
+with open(cs.MINI_ROTATION_ON, "w") as f:   # (mini-1 and mini-8 on their 16 h shifts)
     f.write("mini-1\nmini-8\n")
 cs._PCS[:] = [0.0, None]
 cs.set_trade_schedule({"schedule": "overlap"})
@@ -94,7 +94,7 @@ v = {p["machine"]: p for p in view["pcs"]}
 checks.append(("each scraper's shift set on its row (none: no set given), the set on now in the view; the four old rows gone",
                (v["linux"]["set"], v["linux-D"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
                 sorted(m for m in ("linux4", "mini-3-5", "linux-home-2", "linux-home-2-B") if m in v)),
-               (2, 1, None, True, [])))   # (home-1-B set 2, home-1-D set 1 since the swap of 2026-12-10 22:09 CST)
+               (2, 1, None, True, [])))   # (linux is home-1-B, linux-D home-1-D)
 checks.append(("the Minis' rows (owner, 2026-12-12: \"split scraper logic tracking on pc tab\"): each one's Mini, a Mini on its "
                "16 h shifts its shift on the row and in the view, one not moved yet none; WORK/HOME rows no Mini",
                (v["Linux-A"]["mini"], v["mini-8-8"]["name"], v["mini-8-8"]["mini"], sorted(v["Linux-A"]["rotation"]),
@@ -130,8 +130,7 @@ cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux-D', 'linux4'
               "'linux-home-2-H', 'Linux-A', 'mini-8-8', 'mini-4-9')")
 cs.DB.commit()
 
-# (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything else if down and
-#  some sort of color if no movement for say 5min like in shop"): closed once its beats stop, idle after 5 min with no move
+# a buyer/seller: down once its beats stop, idle after 5 min with no move (owner, 2026-12-07)
 for machine in ("buy-d", "buy-e", "buy-f"):
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
 cs.DB.commit()
@@ -162,11 +161,12 @@ cs.trader_beat({"account": "D", "machine": "buy-d", "mesos": 1, "store_open": 0,
 checks.append(("another channel: a move", moved("D") > ts_(1), True))
 checks.append(("a PC waiting for the owner's sign-in: signin, listed first", (v["sign"]["status"], cs._PCS[1]["pcs"][0]["machine"]),
                ("signin", "sign")))
+# (owner, 2026-12-06: the tab shows much less than it did)
 checks.append(("... no restarts, log lines or shops read any more", {"line", "starts_6h", "visits_1h", "active_24h"} & set(v["scr-on"]), set()))
 cs.trader_beat({"account": "B", "machine": "buy-b", "mesos": 1, "store_open": 0, "in_game": True})
 checks.append(("its store closed: no store-up time", o.execute("SELECT store_since FROM traders WHERE account = 'B'").fetchone()[0], None))
 checks.append(("... and a move", moved("B") > ts_(1), True))
-n = cs.pc_dots_update(force=True)
+cs.pc_dots_update(force=True)
 spans = cs.pc_dot_spans(cs._ops_ro())
 checks.append(("dots: a scraper's shop reads and a buyer/seller's lines; a scraper's log lines not",
                ("scr-on" in spans, "buy-a" in spans, sorted(s[1] - s[0] for s in spans.get("scr-off", []))), (True, True, [300])))
@@ -217,8 +217,7 @@ ts = [threading.Thread(target=cs.pcs_view) for _ in range(5)]
 [t.join() for t in ts]
 checks.append(("five pages at a cold start: one build, all answered from it", (len(made), cs.pcs_view()), (1, {"pcs": []})))
 
-# a PC waiting for the owner's sign-in (central_server.pc_signin_wait; owner, 2026-11-29: "have it in the pc tab log that
-# need manual sign in. instead of just green live"): from its log lines, the address masked
+# a PC waiting for the owner's sign-in (central_server.pc_signin_wait; owner, 2026-11-29): from its log lines, the address masked
 sdb = sqlite3.connect(":memory:")
 sdb.execute("CREATE TABLE pc_log (id INTEGER PRIMARY KEY, machine TEXT, at TEXT, line TEXT)")
 
@@ -264,8 +263,8 @@ checks.append(("Nexon's code the 3rd time in a row: a code wait, the account mas
                (w is not None, w and "@gmail" not in w[1], cs.pc_signin_wait(sdb, "k3", 0, cs.CODE_WAIT),
                 cs.pc_signin_wait(sdb, "k2", 0, cs.CODE_WAIT)), (True, True, None, None)))
 
-# the game's maintenance (central_server.pc_maintenance; owner, 2026-12-17: "on the pc website it will tell you that it is
-# undermaintenance for the information line"): from the runner's own lines, gone once it's back in the game
+# the game's maintenance (central_server.pc_maintenance; owner, 2026-12-17): from the runner's own lines, gone once it's back
+# in the game
 slog("m1", "Room 3: 07:01:02", POPUP, GREYED)
 slog("m8", "Room 3: 07:01:02", POPUP, "  login: not in the game (try 1 of 5); trying again in 30 s")
 slog("m2", "Started 2026-12-17 08:00:20 (by the shift)",
@@ -292,8 +291,4 @@ checks.append(("... a line sent just after its minute passed, and over the hour"
                             ("2026-12-17T13:10:03Z", "07:40"))],
                ["2026-12-17T13:40:00Z", "2026-12-17T14:10:00Z", "2026-12-17T14:10:00Z", "2026-12-17T13:40:00Z"]))
 
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

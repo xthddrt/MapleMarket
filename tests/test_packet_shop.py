@@ -1,4 +1,4 @@
-"""packet_shop: a shop read from the game server's messages (client-server's recording) instead of the screen.
+"""packet_shop: a shop read from the game server's messages (recorded by packet_proxy.py) instead of the screen.
 Messages are built here in the layout read from the 2026-11-15 recording (see packet_shop's docstring for how it was
 checked); the scan's screen parts are faked. Offline: no game, no clicks.
 
@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np  # noqa: E402
@@ -47,10 +48,9 @@ def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=N
     out += bytes([1 if cash else 0]) + (serial if cash else b"") + expiry + b"\xff\xff\xff\xff"
     if kind == 1:
         mask, values = 0, b""
-        for name, v in (stats or {}).items():
-            mask |= 1 << ps.EQUIP_STATS.index(name)
         for bit, name in enumerate(ps.EQUIP_STATS):
             if name in (stats or {}):
+                mask |= 1 << bit
                 values += struct.pack("<H", stats[name])
         out += b"\x01" + struct.pack("<I", mask) + values
         emask, evalues = 0, b""
@@ -81,9 +81,9 @@ def header(title, seller, obj=0x5231):
 def player(pid, title=None):
     """A player entering: account number pid at 2, character id pid + 1000 at 6 (the player leaving names that one)."""
     body = struct.pack("<HII", 0x229, pid, pid + 1000) + bytes(56)
-    if title is not None:
-        body += struct.pack("<III", 3, 0x5231, 2) + s(title) + b" " + b"nN\x00" + bytes(39)
-    return body + (b"" if title is not None else bytes(42))
+    if title is None:
+        return body + bytes(42)
+    return body + struct.pack("<III", 3, 0x5231, 2) + s(title) + b" nN\x00" + bytes(39)
 
 
 # --- the fake game data: Pan Lid (equipment, 7 slots), Arrows, Wolbi Throwing Stars, a pet ---
@@ -130,17 +130,9 @@ check("... a time-limited pet: its NX serial, end date, name and level",
       ("0b3fcf0000000000", time.strftime("%Y-%m-%d", time.localtime(1796000000)), "Brown Puppy", 0))
 
 
-def unknown_header(body):
+def unknown(body, parse=ps.parse_items):
     try:
-        ps.parse_header(body)
-    except ps.Unknown as e:
-        return str(e)
-    return None
-
-
-def unknown(body):
-    try:
-        ps.parse_items(body)
+        parse(body)
     except ps.Unknown as e:
         return str(e)
     return None
@@ -148,9 +140,8 @@ def unknown(body):
 
 check("bytes left after the last slot: not understood", unknown(LIST + b"\0") is not None, True)
 
-# The 2026-11-18 fixes (client-server's field-level reading of every recorded list): the stack's serial 4 bytes earlier
-# (it was read with 4 bytes of the next field: 3,632 stacks under 206 values), the regular equipment's at its own
-# place (3 bytes early before), flag bit 2 two bytes (a tag after it was read one byte early)
+# The places fixed on 2026-11-18 (client-server's field-level reading of every recorded list): the stack's serial, the
+# regular equipment's, and flag bit 2's two bytes (the tag comes after them)
 STAR = bytes.fromhex("1122334455667788")
 got = ps.parse_items(item_list(slot(2070001, 2, price=7, qty=800, serial=STAR)))[0]
 check("stars: the stack's own serial", (got["serial"], got["qty"]), (STAR.hex(), 800))
@@ -173,15 +164,12 @@ odd = bytearray(slot(1092002, 1, stats={"Weapon Def.": 48}))
 struct.pack_into("<I", odd, 40, (1 << 8) | (1 << 10))   # stat bit 8: never seen (the flags follow 39 bytes and a 1)
 check("an unknown stat bit: not understood", unknown(item_list(bytes(odd))), "equipment stat bit 8")
 check("an unknown item kind: not understood", unknown(item_list(slot(1092002, 4))), "item kind 4")
-try:
-    ps.listing(dict(slots[0], item_id=9999999), 0)
-    check("an item not in game_items: not understood", False, True)
-except ps.Unknown:
-    check("an item not in game_items: not understood", True, True)
+check("an item not in game_items: not understood",
+      unknown(dict(slots[0], item_id=9999999), lambda x: ps.listing(x, 0)) is not None, True)
 
 check("header", ps.parse_header(header("123", "NotAmy")),
       {"object_id": 0x5231, "title": "123", "seller": "NotAmy", "seller_id": 0x0B9E71FC})
-check("sign", (ps.parse_sign(player(7, "S> Spot 20k")), ps.parse_sign(player(8))), ("S> Spot 20k", None))
+check("sign", (ps.parse_shop(player(7, "S> Spot 20k"))["title"], ps.parse_shop(player(8))), ("S> Spot 20k", None))
 
 
 # --- the shop on screen vs the server's: one of each kind of the 18 cases sent to the screen on 2026-11-15 15:48-16:10
@@ -230,7 +218,7 @@ with open(rec, "w") as f:
     f.write(line("0x229", player(3), t0 + 3 * MS))
     f.write(json.dumps({"kind": "data", "direction": "server_to_client", "hex": "00"}) + "\n")
 feed = ps.Feed(tmp)
-feed.numbers = ps.packet_numbers.for_build(0x6AFD0604)   # (these bodies carry 2026-11-18's numbers; by today's time they'd be read as 2026-11-24's)
+feed.numbers = ps.packet_numbers.for_build(0x6AFD0604)   # (these bodies carry 2026-11-18's numbers, not the newest set's)
 ps.FEED = feed
 titles = lambda d: {k: v["title"] for k, v in d.items()}
 check("room signs: owner -> title", titles(ps.room_shops()), {1: "NX", 2: "cheap"})
@@ -273,11 +261,9 @@ check("a refused visit: its code (full)", feed.refused_since(t0 + 12 * MS), [ps.
 check("a refused visit: nothing before the click", feed.refused_since(t0 + 22 * MS), [])
 
 # --- scan(): the screen parts faked ---
-import nx_trade  # noqa: E402
-
 FRAME = np.zeros((768, 1366, 3), np.uint8)
 saved = (sr.grab, sr.find_anchor, sr.read_header, sr.row_images, sr.crop, sr.park_cursor, sr.parked_screen,
-         sr.BUY_HOOK, buyer.settings, nx_trade.status)
+         sr.BUY_HOOK, buyer.buys_live, nx_trade.status)
 sr.grab = lambda hwnd: FRAME
 sr.find_anchor = lambda frame: (100, 100)
 moved = []   # (owner, 2026-11-15: no mouse move to the scrollbar for a shop read from the server's data)
@@ -290,7 +276,7 @@ sr.row_images = lambda frame, anchor: [FRAME[:40, :200]] * 6
 sr.crop = lambda frame, anchor, box: FRAME[:20, :100]
 hooked = []
 sr.BUY_HOOK = lambda page, first, hwnd, anchor, seller, room: hooked.append((len(page), first, seller, sr.CURRENT_TITLE))
-buyer.settings = lambda: (False, False)
+buyer.buys_live = lambda: False
 logs = []
 since = t0 / 1e9
 try:
@@ -308,16 +294,15 @@ try:
     check("scan shot=False (the crawl's packet-driven visits): the server's data, no screenshot, no images, the buy "
           "check run", (got["seller"], got["title"], len(got["items"]), got["rows_img"], got["title_img"], len(grabs),
                         len(hooked) - n_hooked), ("NotAmy", "NX", 5, None, None, 0, 1))
-    del hooked[n_hooked:]
     sr.grab = lambda hwnd: FRAME
     screen["seller"] = ("NotAmi", True)
     check("scan: another seller on screen (read exactly): the server's data all the same (packets win, 2026-11-17)",
           (ps.scan(None, 17, since, log=logs.append)["seller"], "the server's data is used" in logs[-1]), ("NotAmy", True))
     screen["seller"], screen["title"] = ("NotAmy", True), ("NX", True)
-    buyer.settings = lambda: (True, False)
+    buyer.buys_live = lambda: True
     check("scan: a buy-order runner (live) scraping: the server's data (a scrape never buys)",
           ps.scan(None, 17, since, log=logs.append)["title"], "NX")
-    buyer.settings = lambda: (False, False)
+    buyer.buys_live = lambda: False
     buyer.TEST_ORDERS[:] = [{"id": 1}]
     check("scan: a test order's trip: the screen is read (the buyer clicks its row)", ps.scan(None, 17, since, log=logs.append), None)
     buyer.TEST_ORDERS.clear()
@@ -340,7 +325,7 @@ try:
     check("scan: a shop opened more than LATE_S before the click: the screen is read",
           (ps.FEED.used.clear(), ps.scan(None, 17, late + ps.LATE_S, log=logs.append))[1], None)
 
-    # NX items past the first page whose tradability isn't known: the buy check would hover rows not on screen
+    # NX items past the first page whose tooltip isn't read yet: the packet's record says if they can be traded, no hover
     sr.GAME_ITEMS["Item Megaphone"] = [(5070026, 0, 1, 1)]
     ps._NAMES.clear()
     sr.ITEM_IS_CASH[5070026] = True
@@ -366,7 +351,7 @@ try:
         f.write(line("0x579", nx_list[:30], t0 + 42 * MS))     # (a list cut short)
     check("scan: a list cut short: the screen is read, no exception",
           ps.scan(None, 17, (t0 + 39 * MS) / 1e9, log=logs.append), None)
-    check("scan: non-ASCII text isn't taken as exact", unknown_header(header("caf\xe9", "NotAmy")) is not None, True)
+    check("scan: non-ASCII text isn't taken as exact", unknown(header("caf\xe9", "NotAmy"), ps.parse_header) is not None, True)
 
     with open(rec, "a") as f:
         f.write(line("0x578", header("cheap", "Other"), t0 + 50 * MS))
@@ -401,7 +386,7 @@ try:
     check("scan: the mouse is never moved to the scrollbar", moved, [])
 finally:
     (sr.grab, sr.find_anchor, sr.read_header, sr.row_images, sr.crop, sr.park_cursor, sr.parked_screen, sr.BUY_HOOK,
-     buyer.settings, nx_trade.status) = saved
+     buyer.buys_live, nx_trade.status) = saved
 
 # the first look at a long recording: its last TAIL_BYTES, from a whole line
 big = tempfile.mkdtemp()
@@ -456,7 +441,6 @@ check("restart: a recording quiet for ACTIVE_S is let go", [os.path.basename(p) 
       ["proxy-20261115-204932.jsonl"])
 
 # The careful way buys a real order's offer (order 124, 2026-11-25: read in its shop, "WOULD BUY (dry run)", not bought)
-import buyer  # noqa: E402
 bought = []
 saved = buyer.buy_order_now, buyer.verified, buyer.clear_box, buyer.feed
 buyer.buy_order_now = lambda hwnd, anchor, o, row, q, room, checked=False: bought.append((o["id"], row, q)) or "bought"
@@ -472,9 +456,4 @@ checks.append(("careful way: the order's shop: its offer bought at its row, once
                (buyer.on_page(page, 0, None, None, "NINANONA", 9), bought, buyer.ORDERS), (1, [(124, 1, 1)], [])))
 buyer.buy_order_now, buyer.verified, buyer.clear_box, buyer.feed = saved
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

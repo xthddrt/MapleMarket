@@ -256,7 +256,7 @@ groups with the snapshot held fixed.
    - A sale at fair counts as neither buy nor sell.
    - Today it is 86.1 M (Scalp, 24 h) and 48.6 M (Backtest, 12 h).
 7. **Backtest tab = the Scalp strategy on the recent 12 h** (was the run.py default C2_any config: 277 buys, 527,305
-   realized on 17:32). Today: 2,362 buys, realized 663,894, J 413,638.
+   realized on 17:32). Today's numbers: section 2.
 8. **Duplicate sales are found by content**: on the current data this drops [26087, 26088] (Bronze Ore 10 @309,
    Topaz Ore 2 @349). It no longer drops 46676 and 46677, which are two genuine equipment sales.
 9. **Stackable rule** (game data OR ever listed with quantity > 1): 242 stackable keys now. Three Cash items were
@@ -266,21 +266,15 @@ groups with the snapshot held fixed.
     - Listing waits for the scan just read (ENG-7).
     - The scan is deduplicated (no change).
     - first-sight sales are joined to their time bounds on (listing_id, scan_id).
-11. **Starting cash (capital.py)**:
-    - Before: 1.54 M (perfect) / 1.68 M (float) mesos and 635,607 realized per 24 h, on the thin T-24h table and an
-      in-sample top-40 list.
-    - Now, cap 20k: 0.20-0.33 M (perfect) / 0.38-0.55 M (float) mesos, and 4k-298k per 24 h (12 h x 2) depending
-      on the item list.
+11. **Starting cash (capital.py)**: rewritten; section 3 has the numbers before (on an in-sample top-40 list)
+    and now.
 
 ## Caveats
 
 - **The previous 12 h is not measurable on this snapshot.** The pass rule, the out-of-sample store, the 24 h capital
   run and the tab's own walk-forward b choice all wait for about one more day of continuous scraping. They become
   measurable without any code change.
-- **Multi-unit listings**: A_rank still predicts about 1.4x the units they really sold out of sample (0.8x for
-  single units). Stackable J is optimistic.
-- **Sell-through under the owner's uncapped pricing is 2%**: most bought stock is still held at the end and only
-  counts against J. Capped pricing sells 51%.
-- **Capital** uses one constant listing delay, not the exact next-cycle end per buy. Its "per 24 h" is the 12 h
-  figure x 2. The two shop lists bracket the answer (causal-but-naive vs hindsight).
-- **Thin items in the top 15**: they are driven by 1-3 cheap buys and could be single outlier listings.
+- **J**: stackable J is optimistic. The thin items in the top 15 are driven by 1-3 cheap buys and could be single outlier
+  listings (section 1). Sell-through under the owner's uncapped pricing is 2%, with capped pricing 51% (section 4).
+- **Capital** (section 3): one constant listing delay, and "per 24 h" is the 12 h figure x 2. The two shop lists bracket
+  the answer (causal-but-naive vs hindsight).

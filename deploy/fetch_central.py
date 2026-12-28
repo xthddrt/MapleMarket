@@ -1,15 +1,15 @@
-"""Download a copy of the central database (everything every scraping PC has uploaded) to
-central/central.db, taken as a consistent snapshot on the server first. Needs the server's SSH key
-(~/.ssh/maple-lightsail.pem).
+"""Download a copy of the central database (every scraping PC's shop reads, offers and sales, and a day of
+room visits and log lines) to central/central.db, taken as a consistent snapshot on the server first. Needs the
+server's SSH key (~/.ssh/maple-lightsail.pem).
 
     python deploy/fetch_central.py
     python deploy/fetch_central.py --delta [--also central/research.db]   # only the rows added since the last fetch
                                               # (seconds, not a minute; anything unexpected: the whole copy, as without it)
     python deploy/fetch_central.py --images   # also the uploaded screenshots, to central/images/<machine>/
-                                              # (not this PC's own: its captures/ has them; for verify_central.py)
+                                              # (none any more: the server has kept none since 2026-11-24)
 
-Open central/central.db with any SQLite tool, or run the review page on it locally:
-    PowerShell: $env:MARKET_ROOT="central"; python central_server.py --port 8765
+Open central/central.db with any SQLite tool, or run the website on it locally (not on Windows, which has no fcntl):
+    MARKET_ROOT=central MARKET_LISTS=on python central_server.py --port 8765   # (on: its Sales and Quotes tabs too)
 """
 import gzip
 import json
@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-HOST = os.environ.get("MM_SERVER_HOST", "maplestory-market.com")   # (localhost: the refresh run on the server itself, deploy/setup_refresh_server.py)   # (by name: the server moved from 99.79.85.228 to 16.55.71.78, 2026-11-12, and the fixed address went nowhere)
+HOST = os.environ.get("MM_SERVER_HOST", "maplestory-market.com")   # (by name: its address changed on 2026-11-12; localhost: run on the server itself)
 KEY = os.path.expanduser(os.environ.get("MM_SSH_KEY") or os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(ROOT, "central", "central.db")
@@ -32,16 +32,16 @@ SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
 WHOLE = DEST + ".whole"   # (its time: when the whole file was last copied; --delta copies it whole again after WHOLE_EVERY_H)
 
 
-# ---- only what's new (owner, 2026-11-22: the refresh in a minute). The tables only grow: between two copies an hour apart
-# no row of scans, listings, sales, crawls or crawl_shops had changed, 16,595 of 3.3 M listings were new. So the server
-# sends the rows above this copy's last row of each table, from one read transaction, with what this copy must then
-# agree on, or nothing is kept and the whole copy is fetched as before:
-#   - every table: its last row; a table under BIG rows: its count too (a row removed anywhere shows)
+# ---- only what's new (owner, 2026-11-22). Rows read before hardly ever change, so the server sends the rows above this
+# copy's last row of each table, from one read transaction, with what this copy must then agree on, or nothing is kept
+# and the whole copy is fetched:
+#   - every table: its last row; a table whose last row number is under BIG: its count too (a row removed anywhere shows)
 #   - SUMS over the small tables the prices read (a scan excluded or put in another session, a crawl or a shop's
-#     outcome written later: all show). Not over listings, origin and sales: reading them took the server 64 + 20 of
-#     the fetch's 92 s. A sale is never changed, it is taken out and worked out again under a new id (the count shows
-#     it); a listing changes after its scan only by a correction or a removal,
-#   - and those are written down: TRACKS, the tables that record them. One that differs from this copy's: the whole copy.
+#     outcome written later: all show). Not over listings and sales: reading them took most of the fetch's
+#     time. A sale is never changed, it is taken out and worked out again under a new id (under BIG, the count shows it); a
+#     listing changes after its scan only by a correction or a removal,
+#   - and those are written down: TRACKS, the tables that record them (not a listing changed or removed on its PC: its
+#     scan is only sent again). One that differs from this copy's: the whole copy.
 # And the whole copy at least once a day (WHOLE_EVERY_H), whatever these say.
 WHOLE_MAX = 50_000    # a table with other columns than here is sent whole up to this many rows
 BIG = 1_000_000
@@ -56,7 +56,7 @@ SUMS = {
 # scan's session when its sales are worked out): the last AGAIN rows of this copy are sent again with the new ones.
 AGAIN = {"listings": 20_000, "origin": 20_000, "crawl_shops": 30_000}
 AGAIN_ROWS = 5_000    # (every other table)
-LEFT_OUT = ("pc_log",)   # the PCs' own activity log: the server trims it row by row, nothing here reads it; the whole copy brings it
+LEFT_OUT = ("pc_log",)   # the PCs' own activity log: the server trims it row by row, no refresh reads it; the whole copy brings it
 REMOTE_DELTA = r'''
 import gzip, json, os, shutil, sqlite3, sys, tempfile
 a = json.loads(sys.argv[1])
@@ -106,7 +106,7 @@ def _tables(con):
 
 def _apply_delta(dest, delta):
     """The server's new rows (the file delta) into dest, in one transaction; raises, dest as it was, unless dest then
-    agrees with the server on every table's count and ids and on SUMS. Returns the rows added."""
+    agrees with the server on every table's last row, its count (last row number under BIG) and SUMS. Returns the rows added."""
     con = sqlite3.connect(dest, isolation_level=None)
     try:
         con.execute("ATTACH DATABASE ? AS d", (delta,))
@@ -135,7 +135,7 @@ def _apply_delta(dest, delta):
                 names = ", ".join(m["cols"])
                 added += con.execute(f"INSERT INTO main.{t} (rowid, {names}) SELECT _row, {names} FROM d.{t}"
                                      if "id" not in m["cols"] else f"INSERT INTO main.{t} ({names}) SELECT {names} FROM d.{t}").rowcount
-                if m["how"] == "new" and m.get("min") is not None:   # (a log the server trims from its start: pc_log)
+                if m["how"] == "new" and m.get("min") is not None:   # (the server trims old rows)
                     con.execute(f"DELETE FROM main.{t} WHERE rowid < ?", (m["min"],))
                 top = con.execute(f"SELECT MAX(rowid) FROM main.{t}").fetchone()[0]
                 n = None if m["n"] is None else con.execute(f"SELECT COUNT(*) FROM main.{t}").fetchone()[0]
@@ -156,7 +156,7 @@ def _apply_delta(dest, delta):
 
 def same_rows(a, b):
     """True when the two files hold the same rows as far as _apply_delta checks: every table's last row, the count of
-    each under BIG rows, SUMS. (refresh_scalp.py: research.db needn't be copied again from central.db.)"""
+    each whose last row number is under BIG, SUMS. (refresh_scalp.py: research.db needn't be copied again from central.db.)"""
     try:
         got = []
         for path in (a, b):
@@ -273,11 +273,18 @@ def _machine():
         return socket.gethostname()
 
 
+def _drop_sides(dest):
+    """Remove the old copy's -wal and -shm: applied to the new one they corrupt it."""
+    for side in (dest + "-wal", dest + "-shm"):
+        if os.path.exists(side):
+            os.remove(side)
+
+
 def _rsync(remote, dest):
-    """The same consistent copy, sent as a delta (owner, 2026-11-19: the refresh as fast as possible; 108-210 s ->
-    ~30 s): the server backs remote up to a fixed file of this PC's own (two PCs fetching at once never share one),
-    rsync sends only the pages that differ from dest (the last fetch). Written to a temporary file and renamed, so a
-    failure leaves dest as it was. Raises when rsync isn't installed or fails (the caller falls back to _copy)."""
+    """The same consistent copy as _copy's, sent as a delta (~30 s): the server backs remote up to a fixed file of this
+    PC's own (two PCs fetching at once never share one), rsync sends only the pages that differ from dest (the last
+    fetch). Written to a temporary file and renamed, so a failure leaves dest as it was. Raises when rsync isn't
+    installed or fails (the caller falls back to _copy)."""
     if not shutil.which("rsync"):
         raise RuntimeError("rsync not installed")
     snap = f"/tmp/mm_snap_{''.join(c for c in _machine() if c.isalnum() or c in '-_')}.db"
@@ -285,24 +292,19 @@ def _rsync(remote, dest):
                     f"sudo rm -f {snap} {snap}-wal {snap}-shm && sudo python3 -c \"import sqlite3; s = sqlite3.connect("
                     f"'file:{remote}?mode=ro', uri=True); d = sqlite3.connect('{snap}'); s.backup(d); d.close()\" "
                     f"&& sudo chmod 600 {snap}"], check=True)
-    for side in (dest + "-wal", dest + "-shm"):   # the old copy's: applied to the new one they corrupt it
-        if os.path.exists(side):
-            os.remove(side)
+    _drop_sides(dest)
     subprocess.run(["rsync", "-z", "--no-whole-file", "--rsync-path=sudo rsync", "-e", " ".join(["ssh", *SSH]),
                     f"ubuntu@{HOST}:{snap}", dest], check=True)
     # (not left on the server: 1.6 GB a PC; four such files held 4.9 of its last 9 GB, 2026-11-22)
     subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", f"sudo rm -f {snap} {snap}-wal {snap}-shm"])
-    for side in (dest + "-wal", dest + "-shm"):   # (opened between the two, by a reader)
-        if os.path.exists(side):
-            os.remove(side)
+    _drop_sides(dest)   # (a reader may have opened dest meanwhile)
 
 
 def _copy(remote, dest):
-    """A consistent copy of the server's SQLite file remote at dest, in ONE backup step (owner, 2026-10-15, the feed as
-    fast as possible): the sqlite3 shell's .backup copies a few pages at a time and starts again whenever the live
-    database is written, 80-350 s for central.db; one step reads it in one transaction (WAL: the server's writers
-    aren't blocked), ~11 s. Sent gzipped (-1: 706 -> 222 MB) as it's made, unpacked here as it comes: ~25 s, was a
-    76 s scp. A cut-off stream raises: dest stays as it was."""
+    """A consistent copy of the server's SQLite file remote at dest, in ONE backup step: the sqlite3 shell's .backup
+    copies a few pages at a time and starts again whenever the live database is written (80-350 s for central.db); one
+    step reads it in one transaction (~11 s; WAL: the server's writers aren't blocked). Sent gzipped as it's made,
+    unpacked here as it comes. A cut-off stream raises: dest stays as it was."""
     tmp = dest + ".download"
     name = os.path.basename(remote)
     # (a file of its own on the server: two PCs fetching at once don't write the same copy)
@@ -317,9 +319,7 @@ def _copy(remote, dest):
         ssh.stdout.close()
         if ssh.wait() != 0:
             raise RuntimeError(f"the server's copy of {name} failed (ssh exit {ssh.returncode})")
-    for side in (dest + "-wal", dest + "-shm"):   # the old copy's: applied to the new one they corrupt it
-        if os.path.exists(side):
-            os.remove(side)
+    _drop_sides(dest)
     os.replace(tmp, dest)
 
 

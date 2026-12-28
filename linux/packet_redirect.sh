@@ -1,27 +1,24 @@
 #!/bin/bash
 # Inside linux/sandbox.sh's private network (pasta's namespace, before bubblewrap; root there, nobody outside): the
 # fence (no LAN), then the game's connections to ports 8400-8999 through packet_proxy.py, which records the channel
-# servers' shop messages for packet_shop.py; then runs the rest of its command line (bubblewrap) in this process.
+# servers' shop messages for packet_shop.py; then runs the rest of its command line (bubblewrap) and waits for it.
 #
-# The fence (owner, 2026-11-16: "i want everything within the wayland to stay within wayland"): pasta passes any
-# address on, and the LAN was reachable from inside (the router's web page and DNS, a printer's 80/631/9100). Now only
+# The fence (owner, 2026-11-16): pasta passes any address on, the LAN's too (the router's web page, a printer). Now only
 # the internet: private, shared, link-local, multicast and reserved IPv4 dropped, except pasta's DNS forwarder
 # (MM_DNS_ADDR, linux/sandbox.sh: the account's gateway address, 10.0.2.3 for an identity from before 2026-12-05) and anything
 # on its own loopback interface: the redirect's 127.0.0.1, and its own address (the account's own LAN address; 10.0.2.15
-# before), where the game's programs talk to each other (2026-11-16: dropped, PLAY showed "The game world is down for
-# maintenance"); IPv6 only on loopback. No fence, no sandbox.
+# before), where the game's programs talk to each other (dropped, PLAY says "The game world is down for maintenance");
+# IPv6 only on loopback. No fence, no sandbox.
 #
-# QUIC (UDP 443) refused in the fence itself, on every PC: web pages go over HTTPS on TCP at once. (linux-B :7, 2026-12-05:
-# www.nexon.com's HTTP/3 through its Toronto exit set up and then never answered, every time, while Google's and YouTube's
-# QUIC worked; Chrome and the launcher sat on Nexon's pages, the launcher's page ~2 min a start, the sign-in's hand-back
-# page never came back; with QUIC off the login page loaded in 6 s. Owner: "i feel like this wyalnd sandbox is way laggier
-# than the other ones": the others' PCs have client-server, whose recording below already refused QUIC; linux-B hasn't.)
+# QUIC (UDP 443) is refused in the fence itself, on every PC, so web pages go over HTTPS on TCP at once: through one VPN exit
+# www.nexon.com's HTTP/3 connected and then never answered, and Chrome and the launcher sat on Nexon's pages for minutes
+# (linux-B :7, 2026-12-05).
 #
 # The redirect is added only once the proxy listens, and taken away when the proxy ends: a connection never meets a
 # proxy that isn't there. Its own connections carry mark 0x4d4d and aren't redirected. No sudo: the rules live in
 # this namespace only.
 MM=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
-DNS=${MM_DNS_ADDR:-10.0.2.3}   # (pasta's DNS forwarder, the one private address let through; owner, 2026-12-05: one per account)
+DNS=${MM_DNS_ADDR:-10.0.2.3}   # (pasta's DNS forwarder, the one private address let through)
 case "$DNS" in *[!0-9.]*|"") echo "$(date '+%F %T') packet_redirect: MM_DNS_ADDR '$DNS' isn't an address: sandbox not started" >>"${MM:-.}/logs/packet_proxy.log"; exit 1 ;; esac
 PORT=18400
 LOG=$MM/logs/packet_proxy.log
@@ -51,7 +48,7 @@ EOF
       { date '+%F %T'; nft list set ip mm_fence dropped; nft list set ip6 mm_fence6 dropped; } >"$MM/logs/fence_dropped.txt" 2>&1
       sleep 10
   done ) &
-SANDBOX=$$   # (exec below: this process becomes the sandbox; the proxy ends with it)
+SANDBOX=$$   # (exec below: this process lives as long as the sandbox; the proxy ends with it)
 ( "$MM/.venv/bin/python" "$MM/packet_proxy.py" --port $PORT --until-gone $SANDBOX >>"$LOG" 2>&1
   nft delete table ip mm_packets 2>/dev/null ) &
 for _ in $(seq 50); do ss -Hltn "sport = :$PORT" | grep -q . && break; sleep 0.1; done
@@ -66,14 +63,13 @@ EOF
 then echo "$(date '+%F %T') packet_redirect: the game's ports 8400-8999 go through packet_proxy.py" >>"$LOG"
 else echo "$(date '+%F %T') packet_redirect: no redirect (proxy not listening, or nft failed): shops read from the screen" >>"$LOG"
 fi
-# The full recording, when client-server is on this PC (owner, 2026-11-16: "Capture inside sandbox"; its own capture,
-# analysis/game-proxy.sh, can't see into this namespace): every TCP connection out of the sandbox goes first through
-# client-server's proxy, which records every byte (CS/captures/sandbox-<display>-<time>.jsonl, mode 600, the format its
-# decoders and key readers read); its own connections (mark 0x4353) then meet the redirect above as the game's did.
-# QUIC (UDP 443) is refused, so web pages fall back to HTTPS over TCP, as game-proxy.sh does. Everything else (UDP: the
-# name lookups pasta's forwarder answers, the refused QUIC; ICMP) goes to <recording>-other.pcap, read off the sandbox's
-# interface (dumpcap, filter "not tcp and not arp"; the nflog route game-proxy.sh uses delivers nothing in this
-# namespace). MM_NO_CS_CAPTURE=1: off. (Not recorded: connections between the sandbox's own programs.)
+# The full recording, when client-server is on this PC (owner, 2026-11-16; its own capture, analysis/game-proxy.sh, can't see
+# into this namespace): every TCP connection out of the sandbox goes first through client-server's proxy, which records
+# every byte (CS/captures/sandbox-<display>-<time>.jsonl, mode 600, the format its decoders and key readers read); its own
+# connections (mark 0x4353) then meet the redirect above as the game's did. Everything else (UDP: the name lookups pasta's
+# forwarder answers; ICMP) goes to <recording>-other.pcap, read off the sandbox's interface (dumpcap;
+# the nflog route game-proxy.sh uses delivers nothing in this namespace). MM_NO_CS_CAPTURE=1: off. (Not recorded:
+# connections between the sandbox's own programs.)
 CS=${MM_CS_DIR:-$HOME/client-server}; CS_PORT=18402
 if [ -z "${MM_NO_CS_CAPTURE:-}" ] && [ -x "$CS/.venv/bin/python" ]; then
     REC=$CS/captures/sandbox-${DISPLAY#:}-$(date +%Y%m%d-%H%M%S).jsonl
@@ -102,10 +98,9 @@ EOF
     fi
 fi
 # The rest in a time namespace of its own: uptime and the tick count (CLOCK_BOOTTIME, CLOCK_MONOTONIC: /proc/uptime,
-# sysinfo, GetTickCount) shifted by MM_BOOT_OFFSET seconds (linux/sandbox.sh: what makes them read 1 hour at the start);
-# the wall clock is untouched (owner, 2026-11-16: monitor-filter's audit saw ~1,500 uptime reads; "set uptime to 1
-# hour"). The offset is mostly negative, which util-linux's unshare refuses ("out of range"), so written to
-# /proc/self/timens_offsets directly. Not possible: no sandbox.
+# sysinfo, GetTickCount) shifted by MM_BOOT_OFFSET seconds (linux/sandbox.sh: what makes them read 1 hour at the start;
+# owner, 2026-11-16); the wall clock is untouched. The offset is mostly negative, which util-linux's unshare refuses
+# ("out of range"), so written to /proc/self/timens_offsets directly. Not possible: no sandbox.
 exec python3 -c '
 import os, sys
 off = int(sys.argv[1])

@@ -31,7 +31,6 @@ def main():
     m = FairModel.from_db()
     ev = m.events
     b2 = B2SpecBlend().prepare(ev)
-    out = []
     for key, fname in ITEMS:
         name = ev.info(key).item_name + (f'  (stat bucket {key.split("|")[1]})' if '|' in key else '')
         P = m.path(key, t0=T0, t1=T_END)
@@ -78,9 +77,7 @@ def main():
         path = os.path.join(HERE, 'plots', f'{fname}.png')
         fig.savefig(path, facecolor=SURF)
         plt.close(fig)
-        out.append(path)
         print(path)
-    return out
 
 
 if __name__ == '__main__':

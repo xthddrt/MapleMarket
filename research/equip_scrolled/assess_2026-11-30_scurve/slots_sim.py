@@ -1,9 +1,7 @@
 """Two accounts, most profit, A and C free per kind: the store's slots and stock replayed with each item selling at a share
-of its own daily volume (owner, 2026-12-01: "assume you don't care about losing buys but just maximum profit. and A and C
-are both fully adjustable. for the 2 account situation. the only thing you have to analyze is the inventory and slots
-management. so you want atleast 18 on the selling account ... as long as you don't have over 50 or something ... for peak
-slots ... a stack of scrolls quantity sold should accurately represent market realities ... based on
-average_daily_volume ... you can get rid of say 1/4 to 1/2 of average daily volume ... a simple parameterization").
+of its own daily volume (owner, 2026-12-01: only the maximum profit counts, not losing buys; at least 18 slots on the
+selling account, no more than about 50 at the peak; a stack sells by the item's average daily volume, say 1/4 to 1/2 of
+it: a simple parameterization).
 
     MM_SELL=0.99 <repo>/.venv-research/bin/python slots_sim.py <repo> <cache dir> <equipment scratch> <lean state.db folder> [<the buyer's logs>]
 

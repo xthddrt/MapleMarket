@@ -1,8 +1,8 @@
 """Run every rule on every scenario (common random numbers: the same arrivals and seeds for all rules).
 Writes results.csv. Usage: python -B run_all.py [n_seeds]"""
-import sys, os, itertools, json
+import sys, os, itertools
 sys.dont_write_bytecode = True
-import numpy as np, pandas as pd
+import pandas as pd
 from multiprocessing import Pool
 E = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, E)

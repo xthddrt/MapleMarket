@@ -1,5 +1,4 @@
-"""Smooth buy and sell factors from the simple LP, to apply at each item's exact fair (owner, 2026-10-16: "a smoothed
-version of the simple LP model's factors so i can apply it to each individual fair value").
+"""Smooth buy and sell factors from the simple LP, to apply at each item's exact fair (owner, 2026-10-16).
 
 From the simple LP (or_simple.py) solved on the snapshot: the slot-hour value pi_slot and the cash value pi. At any
 fair F, the LP's own logic gives the best list price and buy cut-off (it reproduces the LP's per-item answers to within
@@ -9,10 +8,10 @@ fair F, the LP's own logic gives the best list price and buy cut-off (it reprodu
     r(F) = its argmax                       (list price / fair; live s = r / the store room's location factor)
     b(F) = v(F) / (F (1 + pi))              (buy cut-off / fair)
 
-Written as KNOTS anchor points per kind, evenly spaced in log10(fair) from the cheapest item the LP trades to the
-dearest item of the kind in the snapshot;
-between them, straight-line interpolation in log10(fair); outside the range, the end value. A light smoothing (a
-3-point running mean in log fair) takes out the kinks of the banded selling-speed curve. Writes or_smooth.json.
+Written as KNOTS anchor points per kind, evenly spaced in log10(fair) from the cheapest to the dearest item of the
+kind in the snapshot; between them, straight-line interpolation in log10(fair); outside the range, the end value. A
+light smoothing (a 3-point running mean in log fair) takes out the kinks of the banded selling-speed curve. Writes
+or_smooth.json.
 
     .venv-research/Scripts/python.exe research/optimize/or_smooth.py [--knots 13]
 """
@@ -50,12 +49,11 @@ def build(knots=13, **kw):
     out = {'slot_hour': res['slot_hour'], 'pi': o['pi'], 'rho': res.get('rho', 0.0), 'shops': o['shops'], 'scrapers': o['scrapers'], 'open': o['open']}
     for kind in ('nx', 'scroll'):
         x = t[t.kind == kind]
-        lo = float(P[P.kind == kind].fair.min())                        # from the cheapest item of the kind (owner,
-        #   2026-10-17: "LP covers all fairs": below what the LP trades, b comes out 0 or less (never bought) and r is
-        #   still the best list price)
-        hi = max(float(P[P.kind == kind].fair.max()), latest_max(kind))   # to the dearest item of the kind, at its
-        #   median or latest fair, whichever is higher (owner,
-        #   2026-10-16: "extend it to the most expensive items"; the LP's formula, on the selling-speed data up there)
+        # all fairs, from the cheapest item of the kind (owner, 2026-10-17; below what the LP trades, b comes out 0, never
+        # bought, and r is still the best list price) to the dearest, at its median or latest fair, whichever is higher
+        # (owner, 2026-10-16)
+        lo = float(P[P.kind == kind].fair.min())
+        hi = max(float(P[P.kind == kind].fair.max()), latest_max(kind))
         fine = np.logspace(np.log10(lo), np.log10(hi), 4 * knots)       # the curve, finely
         cr = np.array([curve(liq, kind, f, res['slot_hour'], o['pi'], res.get('rho', 0.0), o) for f in fine])
         sm = cr.copy()                                                  # 3-point running mean (ends kept)

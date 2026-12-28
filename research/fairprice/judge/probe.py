@@ -1,6 +1,6 @@
 """Judge's controlled-perturbation probes: step (genuine level shift), single 2x sale print, cheap-shop burst.
 Runs one model: python probe.py MODEL. Fit is on pre-test only; perturbations are inside the test window."""
-import sys, os, json, copy, importlib.util, time
+import sys, os, copy, importlib.util, time
 import numpy as np, pandas as pd
 H = '/Users/sallyliu/MapleMarket/research/fairprice/harness'
 C = '/Users/sallyliu/MapleMarket/research/fairprice/candidates'
@@ -54,8 +54,8 @@ def perturb(ev, kind, keys):
             g = S[(S.key == k) & (S.t_known < T0) & ~S.fat_finger]
             r = g.iloc[-1].copy(); med = np.median(g.lp.values[-20:])
             r['sale_id'] = 10_000_000 + i; r['t_known'] = T0; r['t_after'] = T0 - 0.01
-            r['lp'] = med + IMP_S; r['price_each'] = 10**r['lp'] * r['bundle_size'] if False else r['price_each'] * 10**(med + IMP_S - g.iloc[-1].lp)
-            r['kind'] = g.iloc[-1].kind; r['seen'] = g.iloc[-1].seen; r['fat_finger'] = False
+            r['lp'] = med + IMP_S; r['price_each'] = r['price_each'] * 10**(med + IMP_S - g.iloc[-1].lp)
+            r['fat_finger'] = False
             add.append(r)
         S = pd.concat([S, pd.DataFrame(add)], ignore_index=True).astype(ev.sales.dtypes.to_dict())
     elif kind == 'quotes':

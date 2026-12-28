@@ -61,10 +61,9 @@
   <div class="wrap"><div id="list" tabindex="0"><div class="head">Loading…</div></div><button id="new" hidden></button></div>
 </main>
 <script>
-// What other players whispered to our buyer/sellers, every account in one list by time, the newest at the bottom like the
-// game's chat (owner, 2026-12-22: "lets make a whispers tab and shows all 3 accounts and the whispers they get in
-// chronological order that I can scroll from"), and what is said in a shop they are in, marked [shop]. whispers.py: GET /api/whispers. All of it was typed by other players: it
-// only ever goes onto the page as text (textContent), never as markup.
+// What other players whispered to our buyer/sellers, and what is said in a shop they are in, marked [shop]: every account in
+// one list by time, the newest at the bottom like the game's chat (owner, 2026-12-22). whispers.py: GET /api/whispers.
+// All of it was typed by other players: it only ever goes onto the page as text (textContent), never as markup.
 const $ = s => document.querySelector(s), LOOK_MS = 20000, list = $("#list");
 const S = {rows: [], more: false, top: 0, account: "", q: "", accounts: [], gen: 0, older: false, unseen: 0};
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

@@ -1,6 +1,4 @@
-import sys
 B='/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck'
-sys.path.insert(0,B)
 exec(open(B+'/s18_haircut.py').read().split('MUs=[400')[0])
 mf=feed_params()
 cur={Mr:np.array([buy_rule.units_trigger(mf, not n, int(qq), float(f), float(pp), Mr)>0 for n,qq,f,pp in zip(isnx,q,x.fair,p)]) for Mr in [5e5,1e6]}

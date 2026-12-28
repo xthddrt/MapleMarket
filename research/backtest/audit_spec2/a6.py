@@ -1,4 +1,4 @@
-import sqlite3, pandas as pd, gzip, re, os
+import sqlite3, gzip, re, os
 con = sqlite3.connect('file:/Users/sallyliu/MapleMarket/central/research.db?mode=ro', uri=True)
 names = set(n.lower() for (n,) in con.execute("select distinct seller from scans where seller is not null") if n and len(n) >= 4)
 names |= set(n.lower() for (n,) in con.execute("select distinct seller from sales where seller is not null") if n and len(n) >= 4)

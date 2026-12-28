@@ -1,12 +1,11 @@
-"""The bid on our list price (owner, 2026-12-14: "the bid is always a direct reflection of what the immediate listing
-sell price is"; OWNER_DECISIONS 212, in place of 179's bid on the formula's fair with the credible low a cap of its own):
-an item's list price (pricing.row_list_fair: the feed's "list_fair", else its fair, the lower of the formula's and the
-credible low) is what the bid stands on (pricing.bid: the kind's cap x it) and the profit is counted at. The 12-08 Steely
-crash's numbers: formula 20.0M, credible low 17.0M (the list price): the bid 0.80 x 17.0M = 13.6M, so a 14.5M offer no
-buy. Equipment: equip_feed.price's base on its "sell", our list price.
-Offline. Prints each check and ends with "FAILURES: n"."""
+"""The bid on our list price (owner, 2026-12-14; OWNER_DECISIONS 212): an item's list price (pricing.row_list_fair: the
+feed's "list_fair", else its fair, the lower of the formula's and the credible low), never over its fair (OWNER_DECISIONS
+220), is what the bid stands on (pricing.bid: the kind's cap x it) and the profit is counted at. The 12-08 Steely crash's
+numbers: formula 20.0M, credible low 17.0M (the list price): the bid 0.80 x 17.0M = 13.6M, so a 14.5M offer no buy.
+Equipment: equip_feed.price's base on its "sell", our list price. Offline. Prints each check and ends with "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -53,9 +52,4 @@ checks.append(("equipment: the bid the cap (0.80) x its base, our list price x t
                 EF.price(dict(cg, cl=500_000), "x", None, now_ms=0)["bid"] < 500_000),
                (2_005_000, 2_005_000, True, True, True)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

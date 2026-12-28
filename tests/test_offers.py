@@ -5,6 +5,7 @@ another shop at a shop's spot, crawls that found no shop. Prints each case and e
 import os
 import sqlite3
 import sys
+from conclude import conclude
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import review_server
 import schema
@@ -379,9 +380,4 @@ checks.append(("the game's list: a listed shop not opened again stays current af
                "doesn't keep the seller who left", (current(db), previous(db)),
                ({(1, 1, "Ann"): (a1, 1, "known", 1)}, {(1, 1, "Bob"): (b1, NOT_IN)})))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"\n      got  {got}\n      want {want}")
-print("FAILURES:", bad)
+conclude(checks)

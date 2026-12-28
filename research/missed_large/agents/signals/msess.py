@@ -23,7 +23,7 @@ print("reads", n, "sessions", len(T), "sellers", len(np.unique(SID)), cst(T.min(
 # --- deals by seller
 deals = [d for d in json.load(open(D + "deals.json")) if d["seller_id"] is not None and not crash(d)
          and not (d["outcome"] == "skipped" or d["outcome"].startswith("no order: fewer") or d["outcome"].startswith("no order: an NX"))]
-P0 = min(d["t"] for d in deals if d["src"] == "noorder"); P1 = float(T.max())
+P0 = min(d["t"] for d in deals if d["src"] == "noorder")
 print("first no-order", cst(P0), "| deals kept", len(deals), flush=True)
 by = collections.defaultdict(list)
 for d in deals: by[d["seller_id"]].append((d["t"], d["ep"], d["outcome"] == "bought", d["src"] == "noorder"))

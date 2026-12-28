@@ -1,7 +1,6 @@
-"""The equipment buy S-curve checked on all history (owner, 2026-11-30: "can you check equipment discount rate s curve
-with all the data. as well as if it makes sense its so much lower than all the other S-curves for the same 2% lowest. and
-can you see what are all the items that we would have bought if we saw it as a quote and sale and all the ones close that
-we didn't and assess if we are modeling this suboptimally or if we can do something better").
+"""The equipment buy S-curve checked on all history (owner, 2026-11-30: does it make sense that it is so much lower than the
+other S-curves for the same lowest 2%; what would we have bought of the quotes and sales seen, what did we narrowly leave;
+can it be modelled better).
 
 Input: the replay pass of ../assess_2026-11-28_listed/agree.py (one_pass(4): the lots and every listing / price cut with
 the live base's parts), its events.pkl and the lean state.db, all in <scratch>.
@@ -207,7 +206,7 @@ rest = R[~R["copy"].isin(set(B["copy"]))].copy()
 rest["ratio"], rest["rb"] = rest.p / rest.bid, rest.p / rest.base
 best = rest.sort_values("ratio", kind="stable").drop_duplicates("copy", keep="first")   # each copy at its closest to the bid
 NM = best[(best.ratio > 1) & (best.ratio <= 1.25)].sort_values("t")
-TN = table(NM, f"{OUT}/near_misses.csv")
+table(NM, f"{OUT}/near_misses.csv")
 print(f"   near misses (bid < price <= 1.25 x bid): " + line(score(NM)))
 for lab, g in (("the S under 0.80 (base under ~700k)", NM[~NM.capped]), ("at the 0.80 cap", NM[NM.capped])):
     print(f"     {lab:38s} " + line(score(g)))

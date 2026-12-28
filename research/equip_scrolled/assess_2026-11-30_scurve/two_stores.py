@@ -1,6 +1,5 @@
 """The floor cost of a buy with TWO accounts that each keep their own store and sell only what they buy, both with mesos
-for every order, no hand-over (owner, 2026-12-01: "no there won't be any swaps. each account will only list and sell what
-they buy. so re-assess the floor c in that case. assuming both accounts has full meso buy all all the buy orders").
+for every order, no hand-over (owner, 2026-12-01).
 
     <repo>/.venv-research/bin/python two_stores.py <repo> <cache dir with all_offers.pkl> <equipment scratch> [<the buyer's logs folder>]
 

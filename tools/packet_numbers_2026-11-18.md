@@ -1,17 +1,16 @@
 # Message numbers before and after the 2026-11-18 game update
 
 Made by `tools/remap_packets.py` from every client-server recording of 2026-11-17 (8, sandbox-5-20261117-*) against
-every one of 2026-11-18 after the update (3, sandbox-5-20261118-124354, -125833, -134341): 212 of 218 messages placed (207 by the tool, 5 more checked later against the
-field-level layouts; one run placement, C 0x2b2, corrected)
-(those seen before, and those client-server names but the recordings before didn't have, by their run). Two checked
-by hand: S npc_action 0x456 -> 0x452 (its NPC objects are NPCs the server announced, S 0x44e, as before) and the
-C 6-minute check 0x407 -> 0x406 (every 6.0 min, answered by S 0x37c in 37-174 ms, as before). Names: client-server's
-traffic/protocol.py (its numbers are the ones before); its traffic/renumbering/2026-11-18.json is this table.
-Checked on the day's bodies too: set field, a player entering / leaving, the shop's sign, header and list
-(tests/test_opcodes_20261118.py (removed 2026-12-03: a superseded build; git history)), the client's enter portal.
+every one of 2026-11-18 after the update (3, sandbox-5-20261118-124354, -125833, -134341): 212 of 219 messages placed
+(those seen before, and those client-server names but the recordings before didn't have, by their run): 207 by the
+tool, 5 more checked later against the field-level layouts; one run placement, C 0x2b2, corrected. The
+"checked" rows say how. Names: client-server's traffic/protocol.py (its numbers are the ones before); its
+traffic/renumbering/2026-11-18.json is this table. Checked on the day's bodies too: set field, a player entering /
+leaving, the shop's sign, header and list (tests/test_opcodes_20261118.py (removed 2026-12-03: a superseded build; git
+history)), the client's enter portal.
 MapleMarket reads: S 0x1a5 0x229 0x22a 0x1b4 0x578 0x579, C 0xd3 (packet_numbers.py, the set "2026-11-18").
 
-Unknown: the `?` rows (too rare to place, or where a run changes: the item drops 0x471 / 0x472 among them).
+Unknown: the `?` rows (too rare to place, or where a run changes).
 
 ## Runs
 

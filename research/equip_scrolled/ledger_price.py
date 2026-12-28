@@ -1,6 +1,6 @@
-"""The equipment formula the website uses for a copy no identical copy prices (owner, 2026-11-17: "write it up and
-commit it ... integrate it in the maple market"; the specification: standalone/FORMULA.md, the research candidate:
-standalone/cand_simple.py). model.run calls price(); it replaces the old tree moved to the nearby sales.
+"""The equipment formula the website used from 2026-11-17 to 11-20 for a copy no identical copy prices (owner,
+2026-11-17; the specification: standalone/FORMULA.md, the research candidate: standalone/cand_simple.py). Since the
+ladder (ladder.py) only the scorers' benchmark (model.run(old=True) calls price()).
 
 Layer 1, three tuned numbers (P, WEAPON_PLAIN, FULL_SHARE):
   g      = P^(1 / 2N)                 a perfect copy (every slot's 60% scroll passed) is worth P x the ladder's unit
@@ -11,7 +11,7 @@ Layer 1, three tuned numbers (P, WEAPON_PLAIN, FULL_SHARE):
   clean, unusual roll        B x (scroller / B)^w,  scroller = B + (g^x - 1) m G^N  (x < 0: B g^x),
                              w = (the scrolled share of the item's copies seen before) / FULL_SHARE, at most 1
   nothing gained             the type's plain value
-  slots left, 10 slots       today's tree (fundamental.Fund)
+  slots left, 10 slots       the tree (fundamental.Fund)
 Layer 2: the item's earlier sales of OTHER copies of the same kind (never identical ones), moved by n / (n + N0).
 """
 import collections
@@ -24,7 +24,7 @@ P = 110.0            # a perfect copy is worth P x the ladder's unit (fitted; 80
 WEAPON_PLAIN = 0.5   # a weapon's plain value in the ladder, x B (fitted)
 FULL_SHARE = 0.15    # the share of an item's copies the market scrolled at which a clean roll gets the scroller's bid (fitted)
 N0 = 3.0             # layer 2: the item's number takes over by n / (n + N0)
-NB_SHOWN = 20        # the other copies' sales the Equipment deviation page lists for a formula price (the newest)
+NB_SHOWN = 20        # the other copies' sales kept as a formula price's evidence (the newest)
 
 
 class Rows:

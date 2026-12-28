@@ -1,12 +1,13 @@
-"""Our position from our own move messages (C 0xdb), and walking by it outside the Free Market (owner, 2026-11-25: "when
-you are on a ladder, the only inputs you can have is up or down. so you need to hold down until not on ladder"; the
-NPC trip's Up by the clock climbed Henesys' ladder at x 1770). Offline: real bodies from :6's recording, a made-up feed.
+"""Our position from our own move messages (C 0xdb), and walking by it outside the Free Market: on a ladder only up and
+down work, so Down is held until we are off it (owner, 2026-11-25; the NPC trip's Up by the clock had climbed Henesys'
+ladder at x 1770). Offline: real bodies from :6's recording, a made-up feed.
 
     python tests/test_own_move.py      ends with FAILURES: n
 """
 import os
 import sys
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -23,7 +24,7 @@ checks = [("own_move: on the ladder, no foothold", packet_shop.own_move(LADDER),
 
 
 class Feed:
-    """A recording whose moves are `spots`, one more each poll after a key was let go (the last one stays)."""
+    """A recording whose moves are `spots`, one more each time a held key is let go (the last one stays)."""
     def __init__(self, spots):
         self.spots, self.moved = list(spots), (0,) + spots[0]
 
@@ -80,11 +81,6 @@ checks.append(("walking right on that map (down the step): no jump in a hold und
                walk([(1100, 154, G), (1200, 154, G)], 1200), (True, ["right down"])))
 packet_shop.FEED = Feed([(0, 0, G)])
 packet_shop.FEED.moved = None
-checks.append(("no move in the recording: not walked", walk.__call__ and rm.walk_to_map_x(None, 838, quiet), False))
+checks.append(("no move in the recording: not walked", rm.walk_to_map_x(None, 838, quiet), False))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

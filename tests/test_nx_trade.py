@@ -4,6 +4,7 @@ Tights and Red Trainer Jacket from our inventory, traded between our accounts si
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2
@@ -25,14 +26,13 @@ checks.append(("the text check: OCR slips still count", [N.says_untradable(t) fo
                ("Untradable after transaction", "Untradable atter transactione", "Untradeable", "One-of-a-kind Item", None)],
                [True, True, True, False, False]))
 checks.append(("not read yet: unknown", N.status(5130000), None))
-checks.append(("...and the buyer doesn't buy it (fail closed)", buyer.nx_blocked(5130000), True))
+checks.append(("...and the buyer doesn't buy it (fail closed)", buyer.nx_ready(None, None, 6, 5130000, "Safety Charm")[0], False))
 checks.append(("...and the scan will hover it", sr.nx_unknown({"item_name": "Safety Charm"}), True))
 N.learn([5130000], "Safety Charm", cv2.imread(os.path.join(F, "safety_charm_untradable.png")), "test")
 N.learn([1067081], "Hearts Tights", cv2.imread(os.path.join(F, "hearts_tights_tradable.png")), "test")
 checks.append(("read once: Safety Charm untradable, never bought; not hovered again",
-               (N.status(5130000), buyer.nx_blocked(5130000), sr.nx_unknown({"item_name": "Safety Charm"})), (True, True, False)))
-checks.append(("read once: Hearts Tights tradable, bought", (N.status(1067081), buyer.nx_blocked(1067081)), (False, False)))
-checks.append(("a stat scroll isn't NX: not affected", buyer.nx_blocked(2040002), False))
+               (N.status(5130000), N.untradable(5130000), sr.nx_unknown({"item_name": "Safety Charm"})), (True, True, False)))
+checks.append(("read once: Hearts Tights tradable, bought", (N.status(1067081), N.untradable(1067081)), (False, False)))
 checks.append(("a buy order for an untradable NX item is declined",
                buyer.order_units({"item_id": 5130000, "price": 1, "bundle_size": 1})[0], 0))
 checks.append(("a buy order for an NX item not read yet isn't declined for it (the trip reads its tooltip first)",
@@ -44,9 +44,9 @@ N.SHARE = True
 N._send_unsent = lambda: None   # (nothing sent from a test)
 N._server.update(labels={"5222001": {"untradable": True}, "1702004": {"untradable": False},
                          "1067081": {"untradable": True}}, at=_t.time(), busy=False)
-checks.append(("another PC read it untradable: never bought here, not hovered", (N.status(5222001), buyer.nx_blocked(5222001)),
+checks.append(("another PC read it untradable: never bought here, not hovered", (N.status(5222001), N.untradable(5222001)),
                (True, True)))
-checks.append(("another PC read it tradable: bought here without a hover", (N.status(1702004), buyer.nx_blocked(1702004)),
+checks.append(("another PC read it tradable: bought here without a hover", (N.status(1702004), N.untradable(1702004)),
                (False, False)))
 checks.append(("this PC read it tradable, another untradable: untradable (an OCR slip can miss the line, not invent it)",
                N.status(1067081), True))
@@ -71,13 +71,13 @@ checks.append(("the record first: a tooltip read tradable, the record a bundle: 
                buyer.nx_ready(None, None, 0, 1067081, "Hearts Tights")[0], False))
 sr.ITEM_IS_CASH[5530000] = True   # (a made-up NX bundle, one we'd trade)
 _traded, buyer.traded = buyer.traded, (lambda i: True)
-checks.append(("the order's first check and nx_blocked: the record too (a bundle: never; equipment: allowed)",
+checks.append(("the order's first check: the record too (a bundle: never; equipment: allowed)",
                ("record" in buyer.order_units({"item_id": 5530000, "price": 1, "bundle_size": 1})[1],
-                buyer.nx_blocked(5530000), buyer.nx_blocked(1057218)), (True, True, False)))
+                N.untradable(5530000), N.untradable(1057218)), (True, True, False)))
 buyer.traded = _traded
 
-# An equipment record's own flags (owner, 2026-12-13: "find in the packets of shop list if you can see if its untradable
-# and block it from a packet level"): NX equipment without 0x200 can't be traded on (the pet equipment, 8 NX clothes)
+# An equipment record's own flags (owner, 2026-12-13): NX equipment without 0x200 can't be traded on (the pet equipment, 8 NX
+# clothes)
 import packet_shop  # noqa: E402
 PET_CAP = bytes.fromhex(   # (Sky Blue Laced Cap in a shop, 2026-12-12: its slot then its record, flags 0x10)
     "060006000100000001000000204e0000000000000101157f1b0001a827330100000000008005bb46e61702ffffffff0100000000050004000510"
@@ -107,7 +107,7 @@ for i in (1802005, 1077009, 1047021, 1077036):
 checks.append(("... noted from a shop's packet: never bought (the record, the buy check, an order), an older record "
                "updated by the flags, untradable once seen so",
                ([N.record_status(i) for i in (1802005, 1077009, 1047021, 1077036)],
-                buyer.nx_ready(None, None, 6, 1802005, "Sky Blue Laced Cap")[0], buyer.nx_blocked(1802005)),
+                buyer.nx_ready(None, None, 6, 1802005, "Sky Blue Laced Cap")[0], N.untradable(1802005)),
                ([True, True, True, True], False, True)))
 checks.append(("... and labelled as a refusal (sent to the server: every PC, an order's buyer, the Fair tab); a tradable "
                "record isn't", (N.status(1802005), N._load()["1077009"]["tag"], N.status(1057218)),
@@ -118,11 +118,6 @@ N.note_record(1057300, 1, "Some Coat")   # (NX equipment: tradable by its record
 sr.ITEM_IS_CASH[1057300] = True
 N.refused(1057300, "Some Coat", "test")
 checks.append(("a listing the game refused: untradable from then on, over a record that said tradable",
-               (N.status(1057300), N.untradable(1057300), buyer.nx_blocked(1057300)), (True, True, True)))
+               (N.status(1057300), N.untradable(1057300)), (True, True)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

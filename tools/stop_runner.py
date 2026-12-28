@@ -1,9 +1,8 @@
-"""Stop this PC's runner NOW (owner, 2026-10-15: "i need the runner script to stop asap when i request stop in the chat.
-there was way too long of a delay earlier"): the scheduled task ended at once (not stop_now.txt, which waits for the
-room or the buy-order trip in hand to finish: ~20 min on 10-15 17:40), then every movement key let go in the game (a
-runner ended mid-walk otherwise leaves an arrow held: AMWF 08:46), and the task's state shown. Windows, and Linux
-(no scheduled task there: the Python processes running task_runner.py ended, as `schtasks /End` does); the Mac stops
-its own runner its own way.
+"""Stop this checkout's runner NOW (owner, 2026-10-15): the scheduled task ended at once (not stop_now.txt, which waits
+for the room or the buy-order trip in hand to finish, once ~20 min), then every movement key let go in the game (a
+runner ended mid-walk otherwise leaves an arrow held), and the task's state shown. Windows, and Linux (no scheduled
+task there: the Python processes running task_runner.py ended, as `schtasks /End` does); the Mac stops its own runner
+its own way.
 
     .venv\\Scripts\\python.exe tools\\stop_runner.py       (Linux: .venv/bin/python tools/stop_runner.py)
 """
@@ -23,8 +22,7 @@ LINUX = sys.platform.startswith("linux")
 
 def _runner_pids():
     """Python running task_runner.py (its flags allowed), not a shell, editor or pager whose arguments name it; on Linux
-    only this checkout's: a second scraper on another display runs its own checkout (MapleMarket-2 on :6), and stopping
-    :5's runner must leave it alone (2026-11-17: both on one PC)."""
+    only this checkout's: the PC's other displays run their own checkouts, and their runners must be left alone."""
     out = subprocess.run(["pgrep", "-f", r"^[^ ]*python[^ ]*( -[^ ]+)* ([^ ]*/)?task_runner\.py( |$)"],
                          capture_output=True, text=True).stdout
     return [int(p) for p in out.split() if not LINUX or _checkout_of(int(p)) == os.path.realpath(ROOT)]
@@ -59,9 +57,8 @@ def _display_of(pid):
 def main():
     t0 = time.time()
     if LINUX:
-        # (the keys are let go on the runner's own display, whatever this shell's DISPLAY: run without it, "no game
-        #  window" was found and a runner stopped mid-walk kept its arrow held, 2026-12-03; the runner lets go itself
-        #  too, at SIGTERM)
+        # (the keys are let go on the runner's own display, whatever this shell's DISPLAY: else no game window is found
+        #  and a runner stopped mid-walk keeps its arrow held, 2026-12-03; the runner lets go itself too, at SIGTERM)
         disp = next(filter(None, map(_display_of, _runner_pids())), None) or os.environ.get("MM_DISPLAY")
         if disp:
             os.environ["DISPLAY"] = os.environ["MM_DISPLAY"] = disp

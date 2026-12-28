@@ -1,6 +1,5 @@
 """After we lift a quote, does the same seller show the same item (same price, bundle) under a NEW lineage that
 did not exist in the buy scan? Such a row stays in later books and its sales stay in the tape. Do they fill us?"""
-import numpy as np
 import pandas as pd
 R = '/Users/sallyliu/MapleMarket/'
 T_END = 2461324.2639930556; T_START = T_END - 0.5

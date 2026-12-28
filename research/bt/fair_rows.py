@@ -1,14 +1,14 @@
 """One row per sale with the four numbers as they stood just before it, from the pulled market data (tools/market_tape.py)
 instead of the 7 GB database (owner, 2026-12-14: "pull all the data and run the backtest ... across all history").
 
-The live fair's numbers (research/four_metrics/fair_table.py's recipe, its code below, made self-contained):
+The numbers of the fair live until 2026-12-14 (research/four_metrics/fair_table.py's recipe and code, self-contained):
   S, Q    the weighted median (log10 price each) of the group's sales / quotes strictly before the sale, each point
           counting half as much as the one H newer, H = N / 8 inside 3-20 (sales) and 3-50 (quotes), the last
           max(6H, 20) points
   Ns, Nq  the group's points, each 1 when new and halving every 4 days, faded to the sale's time
   ks, kq  how many sales / quotes came before; qage: days since the group's first quote
 Groups: an item; an equipment copy its item + equip_feed.copy_key (a copy whose slots weren't read is left out).
-Quotes: unsold listings of each shop session's first read, our stores' left out (market_tape.quotes).
+Quotes: unsold listings of each shop session's first read, our stores' too (market_tape.quotes).
 
     .venv/bin/python research/bt/fair_rows.py <out folder> [--window n]
 Writes <out>/fair_{items,equip}.npz: g, item, kind (0 other stackable, 1 scroll, 2 NX, 3 equipment), t (julian day),
@@ -22,7 +22,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools"))
 import market_tape as T  # noqa: E402
 
-HALF_D, N_PER = 4.0, 8.0                    # (research/four_metrics/build.py: the champion settings, live)
+HALF_D, N_PER = 4.0, 8.0                    # (research/four_metrics/build.py's champion, live until 2026-12-14)
 SALES, QUOTES = (3.0, 20.0), (3.0, 50.0)
 ELEMS = 1_500_000                           # a chunk's rows x window (memory)
 BIG = 1000.0                                # days: more than the data's span
@@ -30,9 +30,8 @@ WINDOW = "live"                             # the points a median reads: "live" 
 
 
 def window(cnt, H, N):
-    """How many of the newest points the median reads: live max(6H, 20); "n" (owner, 2026-12-14: "why isn't it just N
-    and why isn't it just N's minimum of 3") max(3, N), cut at 20 H (a point 20 half-lives back weighs under a
-    millionth: the same median, a bounded window)."""
+    """How many of the newest points the median reads: live max(6H, 20); "n" (owner's question, 2026-12-14)
+    max(3, N), cut at 20 H (a point 20 half-lives back weighs under a millionth: the same median, a bounded window)."""
     if WINDOW == "live":
         n = np.floor(np.maximum(6 * H, 20))
     else:

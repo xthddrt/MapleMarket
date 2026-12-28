@@ -1,7 +1,7 @@
 """How fast our own store sells what we buy, against what the 2%-under-fair rule expected (research/sell_price/README.md,
 2026-11-25: a single unit at 0.95-0.99 of fair sells in 1.6 h, equipment in 9.5 h, middle), by kind, fair and, for
-equipment, the number of identical sales (owner, 2026-12-01: "see if we are selling faster or slower than what we
-expected to sell at given the price we list at vs fair").
+equipment, the number of identical sales (owner, 2026-12-01: are we selling faster or slower than expected at the price
+we list at against fair?).
 
     <repo>/.venv-research/bin/python our_sell_speed.py <cache dir with all_offers.pkl> <lean state.db folder> [<the buyer's logs folder>]
 

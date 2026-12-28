@@ -9,7 +9,7 @@ for all items", then "no i want a nice fit for all, for equipments too so it can
 if the server never saw them listed or sold before the launch (`server_check.py` on central.db, `status.json`):
 150 NX crate pieces, 46 equipment, 19 scrolls, 5 Use, 11 Etc. Each sale's fair and the fair a day later come from the
 server's Fair tab history (`fair_web/hist/*.jsonl`) and feed (`feed_web/items.json`), fetched 12-09 ~10:45 CST into
-this folder; the NX crates' pieces in `nx_boxes.json`, the launch check in `status.json` (data: not committed).
+this folder; the NX crates' pieces in `nx_boxes.json` (all data: not committed).
 
 **Fit** (`fit2.py`; equipment `equip3.py`, the eased scrolls and Etc `ease.py`). For each item, the median of (fair a day later / fair at the sale - 1) in each step of hours since
 its first sale (0-2, 2-4, 4-8, 8-12, 12-18, 18-24, 24-36, 36-48, 48-72, 72-96, 96-120, 120-168 h); for each group the

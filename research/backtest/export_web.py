@@ -4,8 +4,8 @@
         [--out central/backtest_web]   where to write (default: MM_WORK/backtest_web when MM_WORK is set, else
                                        central/backtest_web, MARKET_ROOT locally)
         [--source scalp|outputs]       scalp (default): run the Scalp strategy (research/optimize/strategy.py) on
-                                       the latest 12 h with unlimited slots, exactly the Scalp tab's recent
-                                       window run, so the two tabs agree; outputs: read a run.py run's files
+                                       the last 24 h with unlimited slots (the Scalp tab's recent 12 h when that
+                                       isn't measurable yet); outputs: read a run.py run's files
         [--outputs research/backtest/outputs]   (--source outputs) the backtest run to read
         [--context-h 24]               hours before the test window kept for context (owner, 2026-10-11; was 12)
         [--swap dir|link]              how the finished folder replaces --out (see swap_in; link: the server)
@@ -26,8 +26,7 @@ window's sales (all kinds, recorded quantities, fat fingers too), in time order 
 the chart's fair just before each sale's seen_at (predict uses only what was known strictly before): the most a
 perfect trader could have made buying units that printed below fair and selling them where a later sale printed
 above fair, after the 3% fee (sell price x 0.97 - buy price per matched unit), each sale's units used at most once.
-It is solved exactly (a heap with "takeover" entries: a later, higher sale can take a unit already matched to an
-earlier one), not greedily; the earlier greedy match was a lower bound (14% low over the Backtest tab).
+It is solved exactly; the earlier greedy match was a lower bound (14% low over the Backtest tab).
 capture = our realized / market edge (None when market edge is 0). Sold-on-first-sight quantities are often
 assumed (1 bundle) and their time is when they were seen; equipment is one item over all stat rolls. Sales the
 model can't price are left out (mkt_unpriced).
@@ -70,8 +69,8 @@ KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_fir
 FEE = 0.03   # the market's sales fee, as in the backtest (fee=0.03)
 FAIR_TOL = 1e-6   # the chart's fair line may differ from the run's recorded values by at most this (relative)
 AT_FAIR = 1e-9    # a sale within this (relative) of fair is AT fair: neither below nor above it (market edge). fair_v3
-                  # can equal an observed price (e.g. 15,000) up to float noise; without this the side such a sale
-                  # took depended on the 12th digit, and the published file (fair to 10 digits) disagreed with it
+                  # can equal an observed price up to float noise: the 12th digit would pick its side, and the
+                  # published file (fair to 10 digits) could disagree
 EDGE_DEF = ("Market edge: the most a perfect trader could have made in the test window by buying units that real "
             "sales printed below fair and selling them where later real sales printed above fair, after the 3% fee "
             "(sell price x 0.97 - buy price per unit), each sale's units used once. It is the exact best matching (a "
@@ -136,7 +135,7 @@ def round_trips(times, ids, prices, qtys, fairs, fee=FEE):
 
 def item_file(key):
     """The file name of a key's series: item_ids as they are; a stat-bucketed key (v1, '1442004|+') spelled
-    with letters ('1442004_p'). review_server.backtest_file does the same and accepts nothing else."""
+    with letters ('1442004_p'). review_server.item_file does the same and accepts nothing else."""
     k = str(key)
     m = re.fullmatch(r"(\d{1,9})(?:\|([-0+]))?", k)
     if not m:
@@ -285,12 +284,8 @@ def publish(out, how, write):
     try:
         result = write(tmp)
         check_folder(tmp)
-    except BaseException:   # leave no half-written folder behind (the old out stays as it was)
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise
-    try:
         swap_in(tmp, out, how)
-    except BaseException:   # (not swapped in: no temporary folder left behind either)
+    except BaseException:   # leave no temporary folder behind (the old out stays as it was)
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     return result

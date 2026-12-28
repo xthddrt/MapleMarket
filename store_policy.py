@@ -1,27 +1,26 @@
-"""When the money account (AMWF) should run its store and when it should scrape and buy (owner, 2026-10-12: "a logic for
-automatically deciding when to go open shop and list all items vs continuing to scrape and buy ... as simple a
-mathematical model as possible").
+"""When the money account (AMWF) should run its store and when it should scrape and buy (owner, 2026-10-12), and our own
+store while it stands: its opening rows, its sales, when it is relisted (every buyer/seller).
 
-AMWF is in one of two modes; each is worth its expected profit per hour of AMWF's time:
+AMWF was in one of two modes (no account is now: traders.py), each worth its expected profit per hour of AMWF's time:
 
     store:  V_store = k_S x sum over the unsold listings of (units sold per hour x margin per unit)
-              units per hour: a piece 1 / h_piece, a stack of s units s / H[s] (the buy rule's measured sale speeds,
-                              research/optimize/mesos_filter.py; the feed's meta mesos_filter)
+              units per hour: a piece 1 / h_piece, a stack of s units s / H[s] (the October buy rule's measured sale
+                              speeds, research/optimize/mesos_filter_params.json)
               margin per unit: 0.97 x our price - what we paid (buy log average)
-              k_S: our store's real sales / the predicted, learned from each store session (store_sessions.jsonl)
+              k_S: our store's real profit / the predicted, learned from each store session (store_sessions.jsonl)
     buy:    V_buy = r x min(1, cash / c)
-              r: the margin bought per hour of buying (at our store's price), every PC's deals included (the orders
-                 from the other scraping PCs are served only while AMWF buys), measured over the last 24 h of buying
-              c: the mesos spent per hour of buying (same window): with less cash than an hour of deals costs, only
-                 part of them can be bought
+              r: the margin bought per hour of buying (at the buy log's fair), over all the buying so far, every PC's deals
+                 included (the orders from the other scraping PCs were served only while AMWF bought)
+              c: the mesos spent per hour of buying: with less cash than an hour of deals costs, only part of them can
+                 be bought
 
     Switch when the other mode earns back the round trip (open ~0.3 h + close ~0.05 h) over its stay:
         to buy:    V_buy x T_buy > V_store x (T_buy + trip),  T_buy = cash / c (until the mesos run out)
         to store:  V_store x T_store > V_buy x (T_store + trip),  T_store = 1 h
 
-Buying -> store: V_store is what the store would make if opened now (the best SLOTS listings from the stock: the last
-stock record + what was bought since). Store -> buying: checked every CHECK_MIN minutes on the store's unsold rows and
-the mesos in its window. Every decision is logged to DECISIONS with its numbers.
+Buying -> store (check_buying; switched off in room_mover.py): V_store is what the store would make if opened now (the best
+SLOTS listings from the stock). Store -> buying (check_store): checked every CHECK_MIN minutes on the store's unsold rows
+and the mesos in its window. Every decision is logged to DECISIONS with its numbers.
 """
 import json
 import os
@@ -36,14 +35,13 @@ SESSIONS = os.path.join(ROOT, "logs", "store_sessions.jsonl")
 BUY_LOG = os.path.join(ROOT, "logs", "buys.jsonl")
 T_OPEN_H = 0.3        # opening a store: spot search + permit + listing (2026-10-12 runs: 2-6 min, longer when full)
 T_CLOSE_H = 0.05      # closing it: CLOSE STORE + the stock count
-CHECK_MIN = 60        # how often the store is looked at while open (owner, 2026-10-12: "very AFK ... once an hour"; was 10)
+CHECK_MIN = 60        # how often the store is looked at while open (owner, 2026-10-12)
 SLOTS = 18
-WINDOW_H = 24         # the buy rates over this many hours of buying
 DEFAULT_R, DEFAULT_C = 16_000, 39_000   # buy rates before any are measured (2026-10-11/12: desk2, traded items)
 
 
 def sale_rate(item_id, units, mf):
-    """Units per hour a listing sells (the buy rule's measured speeds, already 1.2x slower than measured)."""
+    """Units per hour a listing sells (the October buy rule's measured speeds, already 1.2x slower than measured)."""
     if 2040000 <= item_id < 2050000:   # a stat scroll stack
         u = max(1, min(int(units), len(mf["H"]) - 1))
         return u / mf["H"][u]
@@ -55,11 +53,11 @@ def store_value(listings, mf, k_s=1.0):
     return k_s * sum(sale_rate(l["item_id"], l["units"], mf) * (0.97 * l["price"] - l["cost_each"]) for l in listings)
 
 
-def _buys():
-    """Every record in the buy log; a line that doesn't parse (cut short by a kill) skipped."""
+def _jsonl(path):
+    """Every record in a .jsonl log, [] without it; a line that doesn't parse (cut short by a kill) skipped."""
     out = []
     try:
-        with open(BUY_LOG, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             for line in f:
                 try:
                     if line.strip():
@@ -69,6 +67,11 @@ def _buys():
     except OSError:
         pass
     return out
+
+
+def _buys():
+    """Every record in the buy log."""
+    return _jsonl(BUY_LOG)
 
 
 def costs():
@@ -84,19 +87,18 @@ def costs():
 
 def lot_costs(held, buys=None):
     """{item_id: average cost per unit of the units we hold}: held = {item_id: units held}. Each item's newest bought
-    units, as many as we hold (the oldest sold first: our store sells them and nothing records which units), each at
-    what its own buy cost (owner, 2026-10-14: "some scrolls have been bought at multiple different shops with different
-    unit price points. is that properly factored in": costs() averages every unit ever bought, sold ones too).
-    An item with fewer units in the log than held: the average of those it has."""
+    units, as many as we hold (the oldest count as sold first: nothing records which units of a stack our store sold),
+    each at what its own buy cost (owner, 2026-10-14; costs() averages every unit ever bought, sold ones too). An item
+    with fewer units in the log than held: the average of those it has."""
     return {iid: sum(n * each for _, n, each in lots) / sum(n for _, n, _ in lots)
             for iid, lots in _held_lots(held, buys).items()}
 
 
 def held_since(held, buys=None):
-    """{item_id: when the oldest of the units we hold was bought (epoch s)}, by lot_costs' lots: where the clock of a
-    listing's price cuts starts (store.plan; pricing.cuts_due), unless one of it sold since (last_sales): more of it bought
-    doesn't start it again, the older units sold out does. An item with fewer units in the log than held, or a buy
-    without its time, is left out: held from before."""
+    """{item_id: when the oldest of the units we hold was bought (epoch s)}, by lot_costs' lots: a listing's price cuts
+    count from then, or from its last sale when that is later (store.plan, last_sales; equipment's from the copy's own buy).
+    So more of it bought doesn't start the clock again; the older units sold out does. An item with fewer units in the log
+    than held, or a buy without its time, is left out: held from before."""
     out = {}
     for iid, lots in _held_lots(held, buys).items():
         if sum(n for _, n, _ in lots) >= held[iid] and lots[-1][0]:
@@ -106,25 +108,20 @@ def held_since(held, buys=None):
 
 def last_sales():
     """{item_id: when our store last sold one (epoch s)}, from the sales log (STORE_SALES). A sale starts the clock of its
-    price cuts again (store.plan): what sells is priced right."""
+    price cuts again (store.plan; not equipment's): what sells is priced right."""
     out = {}
-    try:
-        with open(STORE_SALES, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                    at = datetime.fromisoformat(r["at"]).timestamp()
-                    out[int(r["item_id"])] = max(out.get(int(r["item_id"]), 0), at)
-                except (ValueError, KeyError, TypeError):
-                    continue
-    except OSError:
-        pass
+    for r in _jsonl(STORE_SALES):
+        try:
+            at = datetime.fromisoformat(r["at"]).timestamp()
+            out[int(r["item_id"])] = max(out.get(int(r["item_id"]), 0), at)
+        except (ValueError, KeyError, TypeError):
+            continue
     return out
 
 
 def _held_lots(held, buys=None):
     """{item_id: [(bought at, units, cost each), ...]} newest first: the newest bought units, as many as held."""
-    buys = list(_buys()) if buys is None else buys
+    buys = _buys() if buys is None else buys
     lots = {}
     for b in buys:
         if b.get("outcome") == "bought" and b.get("units"):
@@ -146,12 +143,12 @@ _TRADED = []
 
 
 def traded_ids():
-    """The traded items' ids (stat scrolls, NX, stars, the owner's Etc items: trade_items.py), from this PC's database
-    (once)."""
+    """The traded items' ids (stat scrolls, NX, stars, every Etc and Use item, the not-traded list's too: trade_items.py),
+    from this PC's database; kept until a runner reads game_items in again (shop_reader.game_items_current)."""
     import sys
-    sr = sys.modules.get("shop_reader")   # (a runner's: game_items read in again, shop_reader.game_items_current)
+    sr = sys.modules.get("shop_reader")
     gen = sr.GAME_ITEMS_GEN[0] if sr is not None else 0
-    if not _TRADED or _TRADED[1] != gen:   # (made again when game_items is read in again)
+    if not _TRADED or _TRADED[1] != gen:
         import sqlite3
         import trade_items
         _TRADED[:] = [set(trade_items.tradeable_ids(sqlite3.connect(os.path.join(ROOT, "market.db")), etc=True)), gen]
@@ -165,8 +162,8 @@ def traded_buys():
 
 
 def buy_totals():
-    """All the buying so far (owner, 2026-10-12: "use all data"): {hours, deals, units, spent, margin} since the first
-    traded-item buy (margin at our store's price, after the fee)."""
+    """All the buying so far (owner, 2026-10-12): {hours, deals, units, spent, margin, since} from the first traded-item
+    buy on (margin at the buy log's fair, after the fee)."""
     import store
     buys = traded_buys()
     if not buys:
@@ -179,7 +176,7 @@ def buy_totals():
 
 
 def buy_rates(t=None):
-    """(r, c): margin bought (at our store's price) and mesos spent per hour of buying, over ALL the buying so far
+    """(r, c): margin bought (at the buy log's fair) and mesos spent per hour of buying, over ALL the buying so far
     (buy_totals, or t: its result already worked out); the defaults until there's an hour of it."""
     t = t or buy_totals()
     if t["hours"] < 1.0:
@@ -199,25 +196,15 @@ K_PRIOR_PRED = 20_000   # the prior: as if one session had sold exactly as predi
 def k_store(real_now=0.0, pred_now=0.0):
     """Our store's real profit / the predicted one, over the recorded store sessions and the one open now (real_now,
     pred_now), with a prior worth K_PRIOR_PRED at k = 1 (one short session can't swing it far); 0.2 .. 5."""
-    s = []
-    try:
-        with open(SESSIONS, encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    if line.strip():
-                        s.append(json.loads(line))
-                except ValueError:   # (a line cut short by a kill)
-                    continue
-    except OSError:
-        pass
+    s = _jsonl(SESSIONS)
     real = sum(x["realized_profit"] for x in s) + real_now + K_PRIOR_PRED
     pred = sum(x["predicted_profit"] for x in s) + pred_now + K_PRIOR_PRED
     return max(0.2, min(5.0, real / pred))
 
 
 def best_listings(stock, feed, mf):
-    """What the store would hold if opened now: stock [{item_id, units}] as listings at our price, the SLOTS best
-    by profit per hour (a piece per slot; a stat scroll's units on one stack, up to its stack limit)."""
+    """What the store would hold if opened now: stock [{item_id, units}] as listings at the feed's fair, the SLOTS best
+    by profit per hour (a piece per slot; a stat scroll's units on one stack, up to 9, the most with a measured speed)."""
     import store
     cost = costs()
     out = []
@@ -225,7 +212,7 @@ def best_listings(stock, feed, mf):
         row = feed.get(s["item_id"])
         if row is None or s["units"] <= 0:
             continue
-        price = store.sell_price(row["fair"])   # (our price: the listing's, by kind)
+        price = store.sell_price(row["fair"])
         c = cost.get(s["item_id"], price * 0.6)
         if 2040000 <= s["item_id"] < 2050000:
             out.append({"item_id": s["item_id"], "units": min(s["units"], len(mf["H"]) - 1), "price": price, "cost_each": c})
@@ -235,20 +222,19 @@ def best_listings(stock, feed, mf):
     return out[:SLOTS]
 
 
-def active_buy_hours(since=None):
-    """Hours AMWF spent scraping and buying since `since` (a timestamp; default the last WINDOW_H hours): its logs'
-    room visits and order trips, a gap over 10 minutes counting as idle; runs with buying off (dry runs) left out."""
+def active_buy_hours(since):
+    """Hours this PC scraped and bought since `since` (a timestamp): its logs' room visits and order trips, a gap over
+    10 minutes counting as idle; runs with buying off (dry runs) left out."""
     import glob
     import re
-    cut_ts = since if since is not None else time.time() - WINDOW_H * 3600
     stamps = []
     for p in glob.glob(os.path.join(ROOT, "logs", "crawl_*.log")):
-        if os.path.getmtime(p) < cut_ts:
+        if os.path.getmtime(p) < since:
             continue
         day = re.search(r"crawl_(\d{4}-\d\d-\d\d)", p).group(1)
         text = open(p, encoding="utf-8", errors="ignore").read()
         if "WOULD BUY (dry run)" in text:
-            continue   # (a run with buying off isn't buying time: 3 such runs on 2026-10-11 cut r by a third)
+            continue   # (a run with buying off isn't buying time)
         d, last = datetime.fromisoformat(day), None
         for m in re.finditer(r"^Room \d+: (\d\d:\d\d:\d\d)|^=== buy order trip, (\d\d:\d\d:\d\d)", text, re.M):
             t = datetime.combine(d.date(), datetime.strptime(m.group(1) or m.group(2), "%H:%M:%S").time())
@@ -256,14 +242,14 @@ def active_buy_hours(since=None):
                 d += timedelta(days=1)
                 t += timedelta(days=1)
             last = t
-            if t.timestamp() >= cut_ts:
+            if t.timestamp() >= since:
                 stamps.append(t.timestamp())
     stamps.sort()
-    return sum(min(b - a, 600) for a, b in zip(stamps, stamps[1:]) if b - a <= 600) / 3600
+    return sum(b - a for a, b in zip(stamps, stamps[1:]) if b - a <= 600) / 3600
 
 
 def mf_params(feed_meta):
-    """The buy rule's sale speeds: the feed's, else the committed ones."""
+    """The October buy rule's sale speeds: the feed's (none since 2026-11-24), else the committed ones."""
     mf = (feed_meta or {}).get("mesos_filter")
     if mf:
         return mf
@@ -286,9 +272,8 @@ def check_buying(cash, stock, feed, feed_meta):
 
 
 OPEN_ROWS = os.path.join(ROOT, "logs", "store_open_rows.json")   # the store's rows when it opened (save_open_rows)
-# every opening's rows, a line each (owner, 2026-12-02: "a metric of listed hours. so it logs the length of time the item
-# is actually listed for"): buyer_report.listed_spans makes each item's hours in our store from these, the closings
-# (store.CLOSED_LOG) and the sales (STORE_SALES), for the Buyers tab's holdings
+# every opening's rows, a line each: buyer_report.listed_spans makes each item's hours in our store from these, the closings
+# (store.CLOSED_LOG) and the sales (STORE_SALES), for the Buyers tab's holdings (owner, 2026-12-02)
 STORE_LISTED = os.path.join(ROOT, "logs", "store_listed.jsonl")
 
 
@@ -296,8 +281,8 @@ def save_open_rows(rows, opened_ts=None, slots=None):
     """The store's rows as it opens: what its sales are counted against (units sold = opened with - left); a line in
     STORE_LISTED too (never in the way of the opening). slots: the game server's own list of them (packet_shop.
     store_slots: [item_id, price, the copy's serial], its order the sales' slots), kept beside them when it holds the
-    same listings: each sale's copy (record_packet_sales; owner, 2026-12-09, the Blue Sauna Robe paid 560,000 "sold" at
-    112,999: the Buyers tab took the sale for the wrong copy)."""
+    same listings: it tells which copy each sale was (record_packet_sales; 2026-12-09 the Buyers tab took a sale for the
+    wrong Blue Sauna Robe)."""
     opened_ts = opened_ts or time.time()
     slots = same_slots(rows, slots)
     with open(OPEN_ROWS, "w", encoding="utf-8") as f:
@@ -323,7 +308,7 @@ def same_slots(rows, slots):
 
 def fill_slots():
     """The open store's slots (packet_shop.store_slots) put beside its opening rows when they aren't there yet (the
-    opening's try found none: Brahma's 2026-12-10 00:07 opening). -> "kept" (there already, or put now), "no rows",
+    opening's try found none). -> "kept" (there already, or put now), "no rows",
     "packets off", "no list of our store recorded", or "another list (not our store's listings)"."""
     try:
         d = json.load(open(OPEN_ROWS, encoding="utf-8"))
@@ -377,11 +362,10 @@ BUYER_PROFILES = os.path.join(ROOT, "logs", "buyer_profiles.jsonl")   # who boug
 
 def record_packet_sales(log=print):
     """Our own store's sales as the game server lists them (packet_shop.store_sold: its SOLD ITEMS list, sent whole at
-    every sale; owner, 2026-11-25: "see what in packets that looked like and incorporate it into our logs of sales"):
-    the rows not yet in STORE_SALES added, {at, session, row, buyer, slot, item_id, name, units, each, paid, fee, net,
-    serial (the copy's, slot_serial; None: not known)}. The
-    list holds every sale since the store was set up: one that doesn't begin with the last session's logged rows is a
-    new store's (session: when its first sale was logged). Nothing read on the screen. Returns the rows added."""
+    every sale; owner, 2026-11-25): the rows not yet in STORE_SALES added, {at, session, row, buyer, slot, item_id, name,
+    units, each, paid, fee, net, serial (the copy's, slot_serial; None: not known)}. The list holds every sale since the
+    store was set up: one that doesn't begin with the last session's logged rows is a new store's (session: when its first
+    sale was logged). Nothing read on the screen. Returns the rows added."""
     import packet_shop
     got = packet_shop.store_sold()
     if not got or not got[1]:
@@ -418,8 +402,7 @@ def record_packet_sales(log=print):
 
 
 def profile(sale):
-    """A sale of our store with what the game told us about its buyer (owner, 2026-11-29: "log it in terms of buyers who
-    actually buy something. to get a list of buyer profiles ... once we have enough we see if there is patterns"):
+    """A sale of our store with what the game told us about its buyer, to find patterns in who buys (owner, 2026-11-29):
     their level, guild and fame (when they came into the room), gender, job, everything they wear (NX and the gear
     under it) and their pet (when they came into our store), by packet_shop.person; known False when nothing was."""
     import packet_shop
@@ -435,14 +418,9 @@ def profile(sale):
             "seen_at": datetime.fromtimestamp(seen / 1e9).astimezone().isoformat(timespec="seconds") if seen else None}
 
 
-SELL_ONLY_SOLD = 4        # shop sell only mode: more of our store's slots than this sold out (6 until the owner's
-                          # "lets set it to 4 instead of 6", 2026-12-05)...
-SELL_ONLY_EMPTY_S = 0     # ...and nobody in it this long (120 until the owner's "cut it to 1minute", 2026-12-05; 60 until
-                          # "do it the moment the shop is empty ... not wait 1min", 2026-12-15, OWNER_DECISIONS 236): our store
-                          # closed and opened again (owner, 2026-12-05: "without
-                          # doing any mouse or keyboard or any input, i want you to have a tracker with packet data during
-                          # the selling only logic where if more than 6 slots of the 12 has been sold and no one is in the
-                          # shop for 2 min or more, you restart the shop")
+SELL_ONLY_SOLD = 4        # more of our store's slots than this sold out (owner, 2026-12-05)...
+SELL_ONLY_EMPTY_S = 0     # ...and nobody in it this long (0: the moment it's empty; owner, 2026-12-15, OWNER_DECISIONS 236):
+                          # our store closed and opened again, by packet data alone, no input to the game to find out
 
 
 def _empty_since(since):
@@ -456,9 +434,9 @@ def sell_only_restart(since, now=None, asked=0.0):
     """(due, slots sold): our store (set up at `since`) to be closed and opened again, by the game server's data only:
     its list's rows with nothing left (packet_shop.store_list, sent whole at every sale) and nobody in it
     (_empty_since). Not due when either isn't known, nor within RELIST_AGAIN_S of asked (the last relist asked for) while
-    the store from before it still stands (put off, or it didn't close)."""
+    the store from before it still stands (it didn't close)."""
     import packet_shop
-    rows = packet_shop.store_list(0) or []   # (the newest list: ours, no shop visited in this mode; so a runner
+    rows = packet_shop.store_list(0) or []   # (the newest list: ours, no shop visited while it stands; so a runner
                                               #  restarted with the store open counts what sold before it too)
     sold = sum(1 for _, units, _ in rows if units == 0)
     empty = _empty_since(since)
@@ -469,12 +447,10 @@ def sell_only_restart(since, now=None, asked=0.0):
 
 
 # Our store closed and opened again once it has stood this long since it was set up, as soon as nobody has been in it for
-# SELL_ONLY_EMPTY_S (owner, 2026-12-15: "shops automatically relist every 30min its been set up when atleast 1min has passed
-# and nobody is inside. because i see we aren't relisting our items for cheaper due to cut"; OWNER_DECISIONS 230): the cuts'
-# own 30 minutes (pricing.CUT_EVERY_MIN), so what stood through it lists one cut lower. 5 s more: a closing is logged to
-# the whole second, and 29:59 in the store is no cut
+# SELL_ONLY_EMPTY_S (owner, 2026-12-15, OWNER_DECISIONS 230): the cuts' own 30 minutes (pricing.CUT_EVERY_MIN), so what
+# stood through it lists one cut lower. 5 s more: a closing is logged to the whole second, and 29:59 in the store is no cut
 RELIST_STOOD_S = pricing.CUT_EVERY_MIN * 60 + 5
-RELIST_AGAIN_S = 300      # one asked for that left the store standing (the server out of reach: put off): asked again then
+RELIST_AGAIN_S = 300      # one asked for that left the store standing (it didn't close): asked again then
 
 
 def opened_at():
@@ -486,9 +462,8 @@ def opened_at():
         return None
 
 
-# ...or sooner, once this many of its unsold items have stood their 30 minutes since their last cut (a buy trip closes the
-# store and starts its own 30 minutes again, not the items': 5 minutes before it and 25 after are an item's 30; owner,
-# 2026-12-15: "we should relist earlier at 25min mark if say 9 or more items get a cut"; OWNER_DECISIONS 237)
+# ...or sooner, once this many of its unsold items have stood their 30 minutes since their last cut: a buy trip closes the
+# store and starts its own 30 minutes again, not the items' (owner, 2026-12-15, OWNER_DECISIONS 237)
 CUTS_READY = 9
 _SETUP_ROWS = [None, []]   # (our standing store's opening, its set-up's rows: cuts_ready)
 
@@ -550,13 +525,11 @@ def timed_relist(since, asked=0.0, now=None):
 
 
 def store_gone(since, hwnd):
-    """True when our own store, set up since `since`, no longer stands: the game closes a store by itself once every
-    row is sold (owner, 2026-11-25: "when you are sold out the store automatically exits ... so you don't think your in
-    store when you actually arent"; :8 that morning: its one row sold at 09:38:48 and the runner waited "in it" until
-    10:14). Packets first: the server sends our store's list whole at every sale, a sold row with nothing left (that
-    sale: 1 row, 0 left, then our store's sign gone); no list since: nothing sold, it stands. The screen (our store's
-    window, its CLOSE STORE button, 4 looks) only when no fresh recording can tell. Our store's sign gone from the room
-    (packet_shop.own_store_sign: closed for any reason, not only sold out) says so first."""
+    """True when our own store, set up since `since`, no longer stands: the game closes a store by itself once every row
+    is sold (:8 on 2026-11-25 waited 35 minutes "in" a store that was gone). First our store's sign gone from the room
+    (packet_shop.own_store_sign: closed for any reason). Then the server's list of our store, sent whole at every sale:
+    every row with nothing left; no list since: nothing sold, it stands. The screen (our store's window, its CLOSE STORE
+    button, 4 looks) only when no fresh recording can tell."""
     import packet_shop
     if packet_shop.own_store_sign() == "gone":
         return True
@@ -653,10 +626,9 @@ T_STORE_STAY_H = 1.0   # a store stay, to spread the round trip over when decidi
 
 
 def decide(mode, v_store, v_buy, cash=None, c=None):
-    """The mode to be in: "store" or "buy". A switch is a round trip (we'll come back: the store reopened after buying,
-    T_OPEN_H + T_CLOSE_H of nothing earned), so the other mode must earn it back over its stay: buying lasts cash / c
-    hours (the mesos run out), a store stay T_STORE_STAY_H. (2026-10-12 09:44: counting only the close, it closed an
-    18-listing store after 10 minutes for 46k/h of buying vs 39k/h of store with 80k mesos, under an hour of buying.)"""
+    """The mode to be in: "store" or "buy", by the module docstring's rule. The whole round trip counts, as we'll come
+    back: counting only the close, it closed an 18-listing store after 10 minutes for under an hour's worth of buying
+    (2026-10-12)."""
     trip = T_OPEN_H + T_CLOSE_H
     if mode == "buy":
         t = T_STORE_STAY_H

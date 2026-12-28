@@ -85,7 +85,7 @@ def pieces(T, par):
         head = (c1["g"] ** x - 1) * M
     has = (mainstat >= 0) & np.isfinite(c1["M"])
     w = np.where(has, np.clip((share - par["s_lo"]) / (par["s_hi"] - par["s_lo"]), 0, 1), 0.0)
-    return {"s": s, "x": x, "head": head, "g": c1["g"], "share": share, "has": has, "w": w}
+    return {"s": s, "x": x, "head": head, "g": c1["g"], "has": has, "w": w}
 
 
 def loss(T, pred, mask):
@@ -118,7 +118,7 @@ def fit(T, train):
 
 def predict(T, par):
     pc = pieces(T, par)
-    B, x, g = 10 ** T.b, pc["x"], pc["g"]
+    B, x, g, w = 10 ** T.b, pc["x"], pc["g"], pc["w"]
     with np.errstate(all="ignore"):
         finished = np.log10(pc["s"]["W"])
         nothing = T.u0_type                  # the type's plain value (weapons too: their type's measured share)
@@ -131,7 +131,6 @@ def predict(T, par):
             wearer = np.log10(np.maximum(B + par["smin"] * pc["head"], 0.2 * B))
         else:
             wearer = T.b.copy()
-        w = np.where(pc["has"], np.clip((pc["share"] - par["s_lo"]) / (par["s_hi"] - par["s_lo"]), 0, 1), 0.0)
         scroller = np.where(x >= 0, np.log10(B + pc["head"]), T.b + x * np.log10(g))
         clean = np.where(x >= 0, np.maximum(wearer, (1 - w) * wearer + w * scroller), (1 - w) * wearer + w * np.minimum(scroller, wearer))
         if OPT.get("blend") == "share":      # the market pays the share w of the scroller's premium (the wearer's bid: B)

@@ -1,28 +1,24 @@
-"""The website's Deviation tab (owner, 2026-10-17: "add Quotes by deviation from fair as another tab"): every distinct
-offer of the items we buy (the Etc and Use items among them since 2026-11-30, kind "E"), the rechargeable stars and
-bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
-stars/bullet class of items so it will now include scrolls, nx and stars and bullets and others which i will add at my
-discretion") seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
-if bought and sold at our list price; and every sale of those items seen in the same hours, listed before or not
-("sold": 1; owner, 2026-11-26). Run by refresh_scalp.py --fair right
-after the Fair export (its fair and sigma lines: central/fair_web; no feed needed since 2026-11-19, the refresh as fast as
-possible); deploy/push_backtest.py deviation copies it to the server.
+"""The website's Deviation tab (owner, 2026-10-17): every distinct offer of the items we buy, the rechargeable stars and
+bullets and the owner's EXTRA_IDS (owner, 2026-11-19) seen in the last WINDOW_H hours, with how many standard deviations
+it is below fair and its ROI if bought and sold at our list price; and every sale of those items seen in the same hours,
+listed before or not ("sold": 1; owner, 2026-11-26). Run by refresh_scalp.py --fair right after the Fair export (its fair
+and sigma lines: central/fair_web); deploy/push_backtest.py deviation copies it to the server.
 
     <repo>/.venv-research/Scripts/python research/optimize/export_deviation.py [--out central/deviation_web] [--db research.db]
 
 Writes deviation_web/quotes.json {"meta", "cols", "rows"}; no seller names. An offer: one seller's listing of an item at
 one price each, the first time it was seen (every slot of that shop at that price in that visit together: 'units'); our
-own accounts' offers, items we don't buy (trade_items.buy_ids: time-limited ones left out), NX read as untradable after a transaction and items with fewer known
-sales than the buy rule asks (min_sales: pricing.KINDS's "sales") are left out (owner, 2026-11-19: "it needs to not show what is considered a deviation if its something not
-tradable"): an offer is shown only when its item had that many sales known before the offer was seen (a new item's
-first offers never). Every item's latest fair, sigma and 24 h sales from the Fair tab
-(central/fair_web/items.json; the feed's until 2026-11-19), its kind as the feed's: stackable (stackable(), strategy.stackable's rule), else
-an NX piece; stars and bullets are bought since 2026-11-19 (trade_items, as an NX piece: one slot a set), EXTRA_IDS never (buys 0, the limit and ROI as if); a set is one unit at its full price, whatever its charge (fairprice/harness/data.recharge_unit). A time-limited copy (the game server's expires_at, 2026-11-15) is another product than the item's
-fair price is for: left out of the rows and listed apart, flagged ("timed": [seen, pc, item, price each, expires_at]).
+own accounts' offers, items we don't buy (trade_items.buy_ids: time-limited ones left out) and NX read as untradable
+after a transaction are left out (owner, 2026-11-19), and an offer is shown only when its item had the sales the buy rule
+asks (min_sales) known before the offer was seen (a new item's first offers never). Every item's latest fair, sigma and
+24 h sales from the Fair tab (central/fair_web/items.json); a star or bullet set is one unit at its full price, whatever
+its charge (fairprice/harness/data.recharge_unit). A time-limited copy (the game server's expires_at) is another product
+than the item's fair price is for: left out of the rows and listed apart ("timed": [seen, pc, item, price each,
+expires_at]).
 
 The page (review/deviation.html) works out each row's bid itself, as pricing.bid does, from the row's fair, its new-item
-share ("cut"), its pricing kind ("pkind") and the rule's numbers in the meta ("rule": rule_meta()). No bid curve since
-2026-12-14 (pricing.py).
+share ("cut"), its chance to sell ("chance"), its pricing kind ("pkind") and the rule's numbers in the meta ("rule":
+rule_meta()).
 """
 import argparse
 import bisect
@@ -52,16 +48,14 @@ COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list"
         "chance"]
 SOLD = COLS.index("sold")
 # (sold: 1 for a sale seen in the window, at the price and units it sold at, its fair and sigma those when it was seen
-#  sold; 0 for an offer seen listed. Owner, 2026-11-26: "all sold including what we haven't seen before and ones we would
-#  have bought": most bargains are bought before a visit sees them listed, so they are seen only sold)
+#  sold; 0 for an offer seen listed. Owner, 2026-11-26: most bargains are bought before a visit sees them listed)
 # (cut: the share of its list price a new item is bid on when the offer was seen, under 1 for a new item of a kind with
 #  a new-item cut: pricing.new_share, the item's own kind's as the live rule takes it (stars and bullets: none); the
 #  page's bid is on fair x cut)
-# (only what review/deviation.html reads, owner 2026-11-24: "remove all the excess": the page works out its bids itself)
+# (only what review/deviation.html reads; owner, 2026-11-24)
 # kind, how it is sold: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS, "E" the Etc and Use
-# items (trade_items.is_etc; owner, 2026-11-30: "in deviations tab, include etc items that we trade and which offers we
-# would have bought")
-# pkind, the last column: the pricing.KINDS row the rule bids it by ("NX", "Scroll", "Use", "Etc", "Stars"), from the
+# items (trade_items.is_etc; owner, 2026-11-30)
+# pkind: the pricing.KINDS row the rule bids it by ("NX", "Scroll", "Use", "Etc", "Stars"), from the
 # game's item table as the pricing feed's rows get theirs (rule_kinds). Not the letter's: an NX item that stacks (a
 # megaphone, a crate) is kind "S" and bid as NX, minimum profit 10,000
 
@@ -203,13 +197,10 @@ def build(db_path, hours=WINDOW_H):
         o = offers.get((seller, iid, each))
         if o is None:
             offers[(seller, iid, each)] = [scan, t, m, name, expires, units]
-        elif o[0] == scan:   # (several slots of one shop at the same price each: one offer, their units together; owner
-            o[5] += units    #  2026-11-16, 26k such slot groups a day were counted as their first slot only)
+        elif o[0] == scan:   # (several slots of one shop at the same price each: one offer, their units together; owner,
+            o[5] += units    #  2026-11-16)
         # (else: the same offer read again, from the screen and the server's data or by a later visit: kept as first seen)
-    # an offer only once its item had the sales the rule asks (min_sales) when it was seen (owner, 2026-11-19: "its not
-    # hide items that aren't tradable its hide offers that are when the item is not tradable. so the new items like Moon
-    # Bunny Paws. you need to wait until it hit 10 sales or more min lifetime before including their offers"; 5 since
-    # 2026-12-13)
+    # an offer only once its item had the sales the rule asks (min_sales) when it was seen (owner, 2026-11-19)
     sold = {}
     for iid, at in db.execute("SELECT item_id, seen_at FROM sales WHERE item_id IS NOT NULL AND seen_at IS NOT NULL"):
         if iid in fi:
@@ -229,8 +220,8 @@ def build(db_path, hours=WINDOW_H):
                 timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
         F = float(r["fair"])
-        # the fair and sigma when the offer was seen (the Fair tab's line), not the feed's latest: 2026-11-18, Pink Rabbit
-        # Puppet rose 540k -> 704k in a day and yesterday's 550k asks all showed as -3.9 sigma (feed's: no line)
+        # the fair and sigma when the offer was seen (the Fair tab's line; the latest without one): 2026-11-18, Pink Rabbit
+        # Puppet rose 540k -> 704k in a day and yesterday's 550k asks all showed as -3.9 sigma
         if iid not in lines:
             lines[iid] = fair_line(str(iid))
         L = lines[iid]

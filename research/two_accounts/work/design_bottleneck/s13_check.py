@@ -1,7 +1,5 @@
-import sys
 B='/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck'
 src=open(B+'/s8b_robust.py').read().split('L=3\n')[0]; exec(src)
-import buy_rule; mf=feed_params()
 def params(M,extra):
     MU=700*min(1.0,M/1e6); k=max(0.0,(0.20 if extra else 0.10)-0.15*np.log2(M/1e6)); return MU,k
 R=pd.read_csv(B+'/s12_final2.csv')

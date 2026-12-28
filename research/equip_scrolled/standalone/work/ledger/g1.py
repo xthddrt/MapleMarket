@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """Clean copies with an unusual roll: the scroller's bid (the roll as a head start on the ledger) against what was paid."""
 from ledger import *
 import collections, pickle
@@ -29,7 +28,6 @@ st = np.where(main[T.item_ix] >= 0, main[T.item_ix], np.nan).astype(float)
 unit, c, p, a = family(T, st)
 x = steps(T, st, unit, g)
 m, G = level(B, u0, N, c, p, a, g)
-Gb = np.nanmax(np.where(np.isfinite(G), G, -np.inf), 1)     # (reported only: the kind that sets the level is found below)
 mk = ((B - u0)[:, None] + N[:, None] * c) / (G ** N[:, None] - 1)
 kbest = np.nanargmin(np.where(np.isfinite(mk), mk, np.inf), 1)
 Gk = G[np.arange(T.n), kbest]

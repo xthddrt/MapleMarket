@@ -1,9 +1,8 @@
 """A walk to a precise spot (a straight-up jump's, a ladder's) stops on it, not a fight tick past it (new-to-fm/
 maple_island.py, Player._travel_step, TICK_WALK_PX). mini-10 :9, 2026-12-17 18:46, map 40: off the rope at x 2270 onto
 platform 12, a walk to 2331 for the straight-up jump to 13; ticks ~0.3 s apart (~46 px of walking each) let it pass the
-spot by a tick and slide off 12's end at 2379, onto 15, three times in 30 s (owner: "on the platform above the middle
-right you don't jump to the second platform to get to the snails. fix it"). Offline: the game stood in for by a walk
-at WALK_PX_S while an arrow is held, its position told every 0.5 s.
+spot by a tick and slide off 12's end at 2379, onto 15, three times in 30 s. Offline: the game stood in for by a walk at
+WALK_PX_S while an arrow is held, its position told every 0.5 s.
 
     python tests/test_island_walk_stop.py      ends with FAILURES: n
 """
@@ -11,6 +10,7 @@ import os
 import sys
 import time
 import warnings
+from conclude import conclude
 
 warnings.filterwarnings("ignore")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,9 +61,9 @@ def walk(x0, spot, tick):
         key_down = staticmethod(lambda k: game.key(k, True))
         key_up = staticmethod(lambda k: game.key(k, False))
     p = mi.Player.__new__(mi.Player)
-    p.gio, p.st, p.keylog, p.facing, p.walking, p.keys, p.hold_since = Gio, st, None, 1, 0, set(), {}
+    p.gio, p.st, p.facing, p.keys, p.hold_since = Gio, st, 1, set(), {}
     p.init_hands()
-    p.keylog, p.failed, p.doing, p.log = None, {}, "travel walk", lambda s: None
+    p.failed, p.doing, p.log = {}, "travel walk", lambda s: None
     plan = [("walk", (12, x0), (12, spot), None), ("jump", (12, spot), (13, spot), 0)]
     leg_t, leg_x0, jumped, settle = time.time(), None, False, 0.0
     end = time.time() + 3
@@ -84,10 +84,4 @@ for tick in (0.3, 0.45):
 got = walk(2230, 2331, 0.3)
 checks.append(("from 101 px away, ticks 0.3 s: the same", abs(got - 2331) <= 20, True))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

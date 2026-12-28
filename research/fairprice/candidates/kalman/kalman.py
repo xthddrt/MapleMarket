@@ -354,8 +354,7 @@ class KalmanFair(Forecaster):
         st = build_stream(events, key)
         if not self.quotes:
             k = st[2] != 2
-            st = tuple(a[k] for a in st)
-            # recompute tie multiplicities (only sales remain; unchanged)
+            st = tuple(a[k] for a in st)     # (tie multiplicities stay: they count sales and quotes apart)
         return st
 
     def _sp_eff(self, seg):
@@ -427,10 +426,8 @@ class KalmanFair(Forecaster):
                 self.sp[seg] = sp
                 if self.verbose:
                     print(f'  fit {seg}: {info}: ' + ', '.join(f'{k}={v:.3g}' for k, v in sp.items()), flush=True)
-            # Setup (one key) and any thin segment: borrow Use's parameters
-            for seg in SEGS:
-                if seg == 'Setup':
-                    self.sp[seg] = dict(self.sp['Use'])
+            # Setup has one key: it borrows Use's parameters
+            self.sp['Setup'] = dict(self.sp['Use'])
             if self.save_params:
                 import json
                 json.dump({'sp': self.sp, 't_cutoff': t_cutoff}, open(self.save_params, 'w'), indent=1)
@@ -469,7 +466,6 @@ class KalmanFair(Forecaster):
             # output level per segment: weighted median of pre-test residuals, kinds reweighted to the
             # convention share p_seen (so the level refers to the same kind mix as the offsets)
             p = self.gp['p_seen']
-            self.c_out = {}
             for seg in SEGS:
                 k = segs == seg
                 if k.sum() < 200:
@@ -495,7 +491,6 @@ class KalmanFair(Forecaster):
 
         is_all, kap_all = best_kappa(e, sg)
         self.gp['kappa'] = kap_all
-        self.kappa_seg = {}
         if getattr(self, 'kappa_per_segment', False):
             for seg in SEGS:
                 k = segs == seg

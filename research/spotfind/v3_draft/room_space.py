@@ -1,9 +1,8 @@
 """How many more stores fit in a Free Market room, from the game's own map and the stores standing in it (owner,
-2026-11-25: "improve your algorithm of deciding what is the number of free spots in a room based on real data of all
-people in rooms. and what can be a space ... a simple fast tunable model").
+2026-11-25: from real data, "a simple fast tunable model").
 
 The rule, read off 35,906 looks at rooms 1-20 in the packet recordings of 2026-11-18..25 (620,348 store sightings, each
-with its owner's exact place on the map; research/spotfind/packet_looks.py, README "v3"): a store's owner stands
+with its owner's exact place on the map; research/spotfind/V3_NOTES.md): a store's owner stands
   - on one of the map's floors (research/spotfind/results/fm_maps.json, from the game's map file: 99.99%),
   - EDGE px or more inside the map's left and right limits (no store ever past it),
   - PORTAL px or more sideways from every portal and arrow landing within REACH in height (13,044 stores at exactly
@@ -104,7 +103,7 @@ def count(room, stores, **kw):
 # 2026-11-18..25 (each row against its item, its price and the store's age; fitted on the first 60% of the days, on the
 # later 40% its fifths came out 0.94, 0.97, 0.99, 1.01, 1.08 for 0.94, 0.96, 0.99, 1.02, 1.07 predicted):
 # crowding is what counts (about 1% a store), then the floor; how near the door a spot is counts for nothing, and
-# room 1 and channels 1-9 sell slowest (the fullest). research/spotfind README "v3: what a spot is worth".
+# room 1 and channels 1-9 sell slowest (the fullest). research/spotfind/V3_NOTES.md, "What a spot is worth".
 VALUE = (1.305, -0.0084, -0.0080)   # 1 + ... x the channel's usual stores a room + ... x the stores in the room now
 FLOOR_VALUE = {975: 0.98, -416: 0.98, -445: 0.98, 1185: 1.0, -206: 1.0}   # the top floor, one floor up; the others:
 DOOR_FLOOR_VALUE = 1.013                                                    # the door's floor and the ones beside it
@@ -119,7 +118,7 @@ def value(floor_y, stores, channel_usual):
 def self_check():
     assert 0.93 < value(1515, 22, 22) < 0.97 < 1.03 < value(1515, 16, 15) < 1.07 and value(975, 16, 15) < value(1185, 16, 15)
     s = standable(7)
-    assert s[975] == [(-290, 391)] and s[1185] == [(-346, 421), (561, 563)], s          # (as the stores stand: README v3)
+    assert s[975] == [(-290, 391)] and s[1185] == [(-346, 421), (561, 563)], s          # (as the stores stand: V3_NOTES.md)
     assert s[1425] == [(-113, -20), (120, 203)] and s[1515][0] == (-668, -508) and s[1515][-1] == (600, 758), s
     assert (1515, -19, 119) not in free(7, []) and all(a > 119 or b < -19 for y, a, b in free(7, []) if y == 1515)
     assert count(7, [], width=0) == sum(1 + (b - a) // GAP for runs in s.values() for a, b in runs) - 2   # (the rock's

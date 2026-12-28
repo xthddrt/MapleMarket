@@ -13,8 +13,9 @@ on the later window with the item list ranked on the earlier window (strategy.ra
 Splits:
   scalp   the Scalp tab's windows: previous 12 h [T-1, T-0.5) (table T-24h) -> recent 12 h [T-0.5, T] (table T-12h)
   6h+6h   inside the hours the scraper covered fully (the previous 12 h has no usable table while the snapshot's
-          first day is a partial pilot): [T-12h, T-6h) (table T-12h) -> [T-6h, T] (table T-6h). Its T-6h table is
-          fitted here by fill_check.py (research/optimize/fill_table_T-6h.json; the same rules as the Scalp tables)
+          first day is a partial pilot): [T-12h, T-6h) (table T-12h) -> [T-6h, T] (table T-6h)
+  and two more over all ~19 h of full coverage (SPLITS). The tables other than T-24h and T-12h are fitted here by
+  fill_check.py (fill_table_T-<h>h.json; the same rules as the Scalp tables).
 A window whose table is not usable, or whose run reaches a thin bin, is "not measurable" (strategy.NotMeasurable).
 
     .venv/bin/python research/optimize/b_grid.py [--workers 3] [--no-fit]
@@ -102,7 +103,7 @@ def fit_tables():
                             "--no-pickle", "--out", out], capture_output=True, text=True)
         if r.returncode:
             raise SystemExit(f"fill_check T-{h:g}h failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
-        print("\n".join(l for l in r.stdout.splitlines()[:12]), flush=True)
+        print("\n".join(r.stdout.splitlines()[:12]), flush=True)
 
 
 def main(argv=None):

@@ -1,6 +1,7 @@
 """tools/display_cpu.py: which process is which part of a display, and a window's result from its crawl log lines."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
 import display_cpu as dc   # noqa: E402
@@ -62,9 +63,4 @@ checks.append(('compare: a line per part, the total, and a missing value as -',
                 any(ln.startswith('  desktop (not counted)') for ln in lines),
                 [ln.split()[-1] for ln in lines if ln.startswith('code')]), (True, True, ['-'])))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(('ok  ' if good else 'FAIL'), name, '' if good else f'(got {got!r}, want {want!r})')
-print('FAILURES:', bad)
+conclude(checks)

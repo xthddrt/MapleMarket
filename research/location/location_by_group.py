@@ -58,8 +58,7 @@ def oos(s, ch_all, rm_all):
 
 if __name__ == "__main__":
     d = observations()
-    # --with-asks (owner, 2026-10-16: "the location grid should be just based on nx and scrolls data and include both
-    # quotes and sales"): every observation, sales and asks (each listing's first reading), not the sales alone
+    # --with-asks (owner, 2026-10-16): every observation, sales and asks (each listing's first reading)
     sales = d if "--with-asks" in sys.argv else d[d.src != "ask"]
     if "--with-asks" in sys.argv:
         print(f"WITH ASKS: sales and asks together (by source {d.src.value_counts().to_dict()})")

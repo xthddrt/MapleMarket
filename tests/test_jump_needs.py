@@ -5,6 +5,7 @@ packet_shop.room_list_state; owner, 2026-11-23). Offline: the recording and the 
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -43,10 +44,4 @@ try:
 finally:
     rc.known_shops, rm.sqlite3.connect = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -1,9 +1,8 @@
-"""Leave far asks out instead of holding them (owner, 2026-12-01: "it was the gloves for accuracy scroll ... that item's asks
-was a bimodal thing where people were trying to scam for gloves for attack 60%. but this chocolate fondue scepter asks were
-just all strictly higher. so i feel like there is a better formulation to capture the filter. assess"). The gloves scroll's
-book: real asks 100-190k and scam asks 1.2-2.0M (10-15 x), at times only the scam ones up; the scepter's: one block moving
-9M -> 19M, at most ~2 x its sales middle. Today an ask counts held within S / 1.5 .. S x 1.5, so a scam ask still pulls the fair
-up to S x 1.22 and a real move is capped there too. Candidates (today's S = Sa, 0.5 / 0.5, 1+ ask; no ask left: fair = S):
+"""Leave far asks out instead of holding them (owner, 2026-12-01: the Gloves Accuracy scroll's asks were bimodal, some a
+scam for Gloves Attack 60%, the Fondue Scepter's all higher: is there a better filter?). The gloves scroll's book: real
+asks 100-190k and scam asks 1.2-2.0M (10-15 x), at times only the scam ones up; the scepter's: one block moving 9M -> 19M,
+at most ~2 x its sales middle. Today an ask counts held within S / 1.5 .. S x 1.5, so a scam ask still pulls the fair up
+to S x 1.22 and a real move is capped there too. Candidates (today's S = Sa, 0.5 / 0.5, 1+ ask; no ask left: fair = S):
     today's hold; no filter; asks over 3 x S left out (the rest as read); asks outside S / 3 .. 3 x S left out;
     outside S / 5 .. 5 x S left out; over 3 x S left out and the cheap side still held at S / 1.5.
 Scored as score_hold.py, plus each case's fair: the gloves scroll on 11-26 .. 11-30, the scepter before its 19M sale and now.

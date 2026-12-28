@@ -1,9 +1,7 @@
 #!/bin/bash
-# A display out of the PC's own checkout into one of its own (owner, 2026-12-03: "you should have a full wall between the two that
-# nothing is sharing any folders or data or access with each other"; on HOME-1's and HOME-2's :5, still in ~/MapleMarket: "Yes,
-# close them"). A display built before 2026-12-03 (:5 on most PCs) runs in ~/MapleMarket, the PC's own checkout: the code and
-# .venv every display reads, and the PC's config (server, token, limit), with that one display's name, account, logs and database
-# beside them.
+# A display out of the PC's own checkout into one of its own: displays share no folders, data or access (owner, 2026-12-03). One
+# built before that day (:5 on most PCs) runs in ~/MapleMarket, the PC's own checkout: the code and .venv every display reads,
+# and the PC's config (server, token, limit), with that one display's name, account, logs and database beside them.
 #
 #   linux/move_display.sh N [--to DIR] [--dry-run]
 #        display :N, now in the PC's checkout ~/MapleMarket, into DIR (default ~/MapleMarket-N; when that is another display's,
@@ -18,13 +16,15 @@
 #   --dry-run   what it would do; nothing changes
 #
 # Refused while :N runs (its sandbox, or a runner, keeper, uploader or own_display.sh working in its checkout), and while any
-# program works in what moves or holds a file of it open (another display's buyer reading its database). The display's own
-# systemd timers that run from there (made with systemd-run: the buyer report) are stopped first and made again from DIR after.
+# program uses a checkout to be renamed or holds open a database or state file to be moved (another display's buyer reading its
+# database); a file held open in a data folder (logs/, captures/) stays in the PC's checkout, the rest moves. The display's own
+# systemd timers that run from there are stopped first and made again from DIR after, if made with systemd-run; one from a
+# unit file (the buyer report's: linux/buyer_report_timers.sh) stops the move.
 # Other checkouts' config paths into what moved (a buyer's "crawl_db") are made to name the new place, each change shown.
 # Stopped half way: run it again; each step done is skipped. After it, the display's runner starts from DIR
 # (linux/NEW_PC_SETUP.md 4.7).
 set -u
-usage() { sed -n '8,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
 case "$N" in [5-9]|1[0-9]) ;; *) usage ;; esac
 TO= DRY=
@@ -65,9 +65,8 @@ holders() {   # $@: what moves; any program working in it or holding a file of i
     printf '%s\n' "$out" | awk -F'\t' '{printf "    pid %s: %s (%s)\n", $1, $2, $3}'
     return 0
 }
-# (:N's systemd user units running from what moves: HOME-1's :8 buyer report, a transient timer every 5 minutes in its
-#  checkout, 2026-12-03. Transient ones are stopped before the move and made again from DIR after it; one from a unit file
-#  stops the move: its file names the old path)
+# (:N's systemd user units running from what moves, as a buyer report's timer: transient ones are stopped before the move and
+#  made again from DIR after it; one from a unit file stops the move: its file names the old path)
 STOPS=() AGAIN=()
 plan_units() {   # $1 old, [--main]
     local out unit timer active kind cmd
@@ -94,7 +93,7 @@ start_units() {
     done
 }
 repoint() {   # OLD NEW pairs: other checkouts' config paths into what moved (a buyer's crawl_db), made to name the new place
-    local how="repointed"; [ -n "$DRY" ] && how="would repoint"   # (was "${DRY:-repointed: }": "1" in a dry run, HOME-1)
+    local how="repointed"; [ -n "$DRY" ] && how="would repoint"
     python3 "$WALLS" repoint "$@" ${DRY:+--dry-run} | while read -r l; do [ -n "$l" ] && echo "  $how: $l"; done
 }
 finish() {
@@ -162,8 +161,7 @@ for i in "${items[@]}"; do
     if [ -d "$MAIN/$i" ] && [ ! -L "$MAIN/$i" ]; then dirs+=("$MAIN/$i"); else files+=("$MAIN/$i"); fi
 done
 # (a database or state file in use: no move. A file in one of the folders (logs/) that a program of the PC holds open, :N being
-#  stopped: the PC's, and it stays; the rest of the folder moves. WORK, 2026-12-03: the PC's 13-day research job writes
-#  ~/MapleMarket/logs/refit_watch.out)
+#  stopped: the PC's, as a research job's output (WORK, 2026-12-03), and it stays; the rest of the folder moves)
 [ ${#files[@]} -eq 0 ] || ! holders "${files[@]}" || die "programs use :$N's files in $MAIN (above): stop them, then run this again; nothing moved"
 HELD= held=
 if [ ${#dirs[@]} -gt 0 ] && held=$(python3 "$WALLS" users "${dirs[@]}"); [ -n "$held" ]; then

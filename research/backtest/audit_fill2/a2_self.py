@@ -1,4 +1,4 @@
-import sqlite3, pandas as pd, numpy as np
+import sqlite3, pandas as pd
 pd.set_option('display.width', 250); pd.set_option('display.max_columns', 40)
 db = sqlite3.connect('file:/Users/sallyliu/MapleMarket/central/research.db?mode=ro', uri=True)
 ev = pd.read_pickle("/Users/sallyliu/MapleMarket/research/deepdive/quotes/quote_events.pkl")

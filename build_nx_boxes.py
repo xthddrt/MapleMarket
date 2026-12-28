@@ -1,4 +1,4 @@
-"""Load NX box (gachapon) rates into market.db, for pricing NX items by how hard they are to get.
+"""Load NX box (gachapon) rates into market.db: how hard an item is to get (no price goes by it).
 
 Source: data/nx_box_rates.txt, copied from Nexon's official rate posts (URLs kept per box).
 

@@ -1,4 +1,4 @@
-> Proposal from the multi-agent analysis of 2026-10-13/14 (10 agents: 3 to understand, 3 designers, a replay, 2 skeptics, a synthesis), on the items we trade only. **Adopted 2026-10-14 in a simplified form** (see the box below): saved to revisit, then the owner chose it. The scripts and result tables are in `work/` (copied from the run's scratch folder; large data files and log copies left out). Run them with `.venv/bin/python` from the repo root; paths inside them may point at the old scratch folder.
+> Proposal from the multi-agent analysis of 2026-10-13/14 (10 agents: 3 to understand, 3 designers, a replay, 2 skeptics, a synthesis), on the items we trade only. **Adopted 2026-10-14 in a simplified form** (see the box below): saved to revisit, then the owner chose it. The scripts are in `work/` (copied from the run's scratch folder; the data files and the result tables, `.csv` and `.out`, are not in git). Run them with `.venv/bin/python` from the repo root; paths inside them may point at the old scratch folder.
 
 # Buying strategy for two accounts: final proposal
 
@@ -86,7 +86,7 @@ It needs **two live inputs that don't exist today:**
 
 Each cell is the highest price paid as a share of fair, with the price in mesos in brackets. "c" means the 0.75 cap binds; "never" means the item is never bought.
 
-Today's market is slow: h24 is about 12.2 h, so k = 0.34. Under the recommendation the columns "2 accounts only" and "2 accounts + Mac" are the same.
+Today's market is slow: h24 is about 12.2 h, so k = 0.34.
 
 | Fair | Scroll, new (both setups) | Scroll, current live (M 500k) | Scroll, current at M 1M | NX, new (both setups) | NX, current live | NX, current at M 1M |
 |---|---|---|---|---|---|---|
@@ -201,9 +201,7 @@ The new-rule row uses a separate, looser k when only the two accounts run. My si
 - Approve feeding M from /api/money on every PC.
 - Approve adding the rolling 24-hour speed estimate.
 
-I did not start the scraper: this analysis job was not allowed to touch the game. The main session or you can start it.
-
-Scripts and tables are in `/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/`:
+Scripts, in `work/`:
 - `final/table.py`: the price limits above;
 - `evaluate/`: the replay;
 - `verify_data/` and `verify_logic/`: the skeptic checks.

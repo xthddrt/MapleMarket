@@ -1,6 +1,6 @@
 """Sellers with two shops open at once (seen in room A, then B, then A again with A's session continuing):
 their sold_on_first_sight bounds from another room's visit are not valid lower bounds."""
-import pandas as pd, numpy as np
+import pandas as pd
 from q import q
 sc = q("""select id, lower(seller) who, channel, room, julianday(scanned_at) t, session_id, session_note from scans
           where excluded is null and complete is not 0 and seller is not null and seller != ''""").sort_values('t')

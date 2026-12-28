@@ -1,9 +1,8 @@
-"""Every buy trigger recorded, and an offer that moved found again (owner, 2026-10-17: "fully record each buy trigger and
-screenshot and log every action we do with a corresponding screenshot ... missing actionable trigger buys is completely
-unacceptable"): buyer.Trace writes captures/<date>/triggers/<time>_<kind>_<item>/ (trigger.json, actions.jsonl, the
-screenshots); _buy_row_rush, when the row no longer shows the offer read, looks for it on the other rows shown and
-buys it there (2026-10-17 AMWF's Wand MA 44,444 and Overall STR 10,000 were refused as 'row isn't the offer read');
-with no row showing it, it refuses and records what every row read. Offline: the game stubbed.
+"""Every buy trigger recorded, and an offer that moved found again (owner, 2026-10-17): buyer.Trace writes
+captures/<date>/triggers/<time>_<kind>_<item>/ (trigger.json, actions.jsonl; screenshots only with sr.SAVE_SHOP_IMAGES);
+_buy_row_rush, when the row no longer shows the offer read, looks for it on the other rows shown and buys it there (two
+offers were lost as 'row isn't the offer read'); with no row showing it, it refuses and records what every row read.
+Offline: the game stubbed.
 
     python tests/test_trigger_trace.py      ends with FAILURES: n
 """
@@ -13,6 +12,7 @@ import shutil
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np  # noqa: E402
@@ -28,18 +28,13 @@ def check(name, got, want):
 
 
 tmp = tempfile.mkdtemp()
-saved = {n: getattr(sr, n) for n in ("grab", "find_anchor", "row_images", "row_is_sold", "click", "exact_lines",
-                                      "CAPTURE_DIR")}
-saved_rc = {"popup_ok_button": rc.popup_ok_button}
-saved_b = {n: getattr(buyer, n) for n in ("row_matches", "POPUP_WAIT_S")}
 sr.CAPTURE_DIR = tmp
 sr.grab = lambda hwnd: np.zeros((20, 20, 3), np.uint8)
 sr.find_anchor = lambda f: (100, 100)
 sr.row_is_sold = lambda row: False
 sr.exact_lines = lambda row: (row, "1 for 44,444 mesos")
 rc.popup_ok_button = lambda f: None   # (no confirmation box: the try ends after the click)
-_park0 = (sr.park_cursor, sr.parked_screen)   # (never the real mouse in a test)
-sr.park_cursor = lambda hwnd, a: None
+sr.park_cursor = lambda hwnd, a: None   # (never the real mouse in a test)
 sr.parked_screen = lambda hwnd, a: (np.zeros((20, 20, 3), np.uint8), a, True)
 buyer.POPUP_WAIT_S = 0.05
 buyer.row_matches = lambda row, it: row == it["item_name"]
@@ -58,7 +53,7 @@ def run(rows, row):
     finally:
         buyer._TRACE[0] = None
     buyer._end_trace(t, out)
-    time.sleep(0.2)   # (the pictures are written in the background)
+    time.sleep(0.2)   # (any pictures are written in the background)
     steps = [json.loads(line) for line in open(os.path.join(t.dir, "actions.jsonl"), encoding="utf-8")]
     return out, list(clicks), steps, t
 
@@ -100,31 +95,24 @@ clicks.clear()
 check("no record: the buy still runs", buyer._buy_row_rush(None, (100, 100), 5, 1, 44444, 0, expect=WAND, frames=[]),
       "no confirmation box")
 
-# 5. the cursor's tooltip covered the row (2026-10-17 14:11, Wand MA 159,999): parked, read again, bought on its row
+# 5. the cursor's tooltip covered the row (2026-10-17 14:11, Wand MA 159,999): parked, then read, bought on its row
 state = {"parked": False}
 covered = ["Unagi", "Pure Water", "Blue Potion", "Hat", None, None]
 clear = ["Unagi", "Pure Water", "Blue Potion", "Hat", WAND["item_name"], "Shoes"]
 sr.row_images = lambda f, a: list(clear if state["parked"] else covered)
-saved_park = (sr.park_cursor, sr.parked_screen)
 sr.park_cursor = lambda hwnd, a: state.__setitem__("parked", True)
-sr.parked_screen = lambda hwnd, a: (np.zeros((20, 20, 3), np.uint8), a, True)
-buyer.row_matches = lambda row, it: row == it["item_name"]
 clicks.clear()
-t = buyer.Trace("trigger", {"name": "tooltip case"})
-buyer._TRACE[0] = t
-out = buyer._buy_row_rush(None, (100, 100), 4, 1, 159999, 0, expect=WAND, frames=[])
+buyer._TRACE[0] = buyer.Trace("trigger", {"name": "tooltip case"})
+buyer._buy_row_rush(None, (100, 100), 4, 1, 159999, 0, expect=WAND, frames=[])
 buyer._TRACE[0] = None
 check("tooltip over the row: the cursor parked before the rows are read, clicked its own row",
       (state["parked"], clicks), (True, [100 + sr.ROW_TOP + 4 * sr.ROW_H + sr.ROW_H // 2]))
-sr.park_cursor, sr.parked_screen = saved_park
 
 # 6. a time-limited NX item's three boxes ("time limit?", "how many?", "total price ... purchase?"): all OK'd, bought
 #    (2026-10-17 13:58: the third was cancelled as a message); a third box asking another total: cancelled
 def three_boxes(total_text):
     st = {"box": None, "sold": False}
     order = ["time", "qty", "total"]
-    saved3 = (sr.grab, rc.popup_ok_button, buyer._box_crop, buyer._box_text, buyer._rush_key, sr.row_is_sold,
-              buyer._cancel, sr.click, sr.parked_screen)
     sr.grab = lambda hwnd: st["box"]
     sr.parked_screen = lambda hwnd, a: (st["box"], a, True)
     rc.popup_ok_button = lambda f: (10, 10) if f else None
@@ -145,33 +133,15 @@ def three_boxes(total_text):
     sr.click = lambda hwnd, x, y, **k: st.__setitem__("box", "time")
     sr.row_images = lambda f, a: ["x"] * 2 + [WAND["item_name"]] + ["y"] * 3
     buyer.POPUP_WAIT_S, buyer.RUSH_REPRESS_S, buyer.RESULT_WAIT_S = 1.0, 0.3, 0.6
-    try:
-        out = buyer._buy_row_rush(None, (100, 100), 2, 1, 99999, 0, expect=WAND, frames=[])
-    finally:
-        (sr.grab, rc.popup_ok_button, buyer._box_crop, buyer._box_text, buyer._rush_key, sr.row_is_sold,
-         buyer._cancel, sr.click, sr.parked_screen) = saved3
+    out = buyer._buy_row_rush(None, (100, 100), 2, 1, 99999, 0, expect=WAND, frames=[])
     return out, cancelled
 
 
-saved_t = (buyer.RUSH_REPRESS_S, buyer.RESULT_WAIT_S)
 out, cancelled = three_boxes("The total price is 99,999 mesos. Will you make the purchase?")
 check("three purchase boxes: the third OK'd, bought", (out, cancelled), ("bought", []))
 out, cancelled = three_boxes("The total price is 199,999 mesos. Will you make the purchase?")
 check("a third box asking another total: cancelled, not bought", (out.startswith("message: the total asked"), cancelled),
       (True, ["total"]))
-buyer.RUSH_REPRESS_S, buyer.RESULT_WAIT_S = saved_t
 
-sr.park_cursor, sr.parked_screen = _park0
-for n, v in saved.items():
-    setattr(sr, n, v)
-for n, v in saved_rc.items():
-    setattr(rc, n, v)
-for n, v in saved_b.items():
-    setattr(buyer, n, v)
 shutil.rmtree(tmp, ignore_errors=True)
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

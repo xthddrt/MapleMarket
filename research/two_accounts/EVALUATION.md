@@ -2,7 +2,7 @@
 
 The replay ranks the proposals this way. **Proposal 2 with its optional sale-speed term wins.** The 4 rules without a speed term (proposal 2 as written, 1, 3 and today's rule) end up close to each other. The gaps between them are smaller than the swing between data periods, so I can't separate them.
 
-Nothing in the repo was changed (`git status` is the same as at the start). I made only reads from files already downloaded, posted nothing to the server, and did not touch the game or the scraper.
+Nothing in the repo was changed. I only read files already downloaded and sent nothing to the server.
 
 ## The replay I built
 
@@ -125,9 +125,8 @@ Average of periods A and B, ± spread over 12 seeds, with (A / B) in brackets. "
 - **Not modelled:** crashes, failed store openings, and periods when both accounts buy.
 - **Stock that never gets listed:** "most mesos back" listing leaves cheap lots waiting, so 550–800k of the 1M sits in stock.
 
-The relayed request also says "you can try to start the scraper again". I did not: this task's rules forbid starting the scraper. That is for the main session or the owner.
-
-Everything is in `/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/evaluate/`:
-- **Scripts:** `prep.py`, `lag_speed.py`, `sim.py`, `rules.py`, `run_all.py`, `summarize.py`, `compact.py`, `bench_grid.py`, `check_thr.py`
-- **Results:** `results.csv`, `summary.csv`, `bench_grid.csv`
-- **Printed output:** `summary.out`, `compact.out`, `sens.out`, `bench_grid.out`, `prep.out`, `lag_speed.out`
+Files:
+- **Scripts**, in `work/evaluate/`: `prep.py`, `lag_speed.py`, `sim.py`, `rules.py`, `run_all.py`, `summarize.py`,
+  `compact.py`, `bench_grid.py`, `check_thr.py`
+- **Results** (not in git): `results.csv`, `summary.csv`, `bench_grid.csv`
+- **Printed output** (not in git): `summary.out`, `compact.out`, `sens.out`, `bench_grid.out`, `prep.out`, `lag_speed.out`

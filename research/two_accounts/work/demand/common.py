@@ -23,7 +23,7 @@ def loc_table():
 
 
 def store_price(fair, loc):
-    """buy_rule.store_price, vectorised-ish (copied, not imported, to stay read-only safe)."""
+    """buy_rule.store_price (copied, not imported, to stay read-only safe)."""
     p = int(fair * loc)
     nines = len(str(p)) - 2
     if nines < 1:

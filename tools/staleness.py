@@ -1,9 +1,9 @@
-"""How stale every channel and room is (owner, 2026-10-14: "we should have a channels and rooms staleness"): hours
-since each room was last crawled by any PC with most of its shops read (room_mover.FRESH_SQL, the same rule the
-channel picker uses), from the server's /api/coverage. One line per channel, stalest channel first; '--' = no good
-crawl in the last 3 days; '*' marks the PC on that channel now.
+"""How stale every channel and room is (owner, 2026-10-14): hours since each room was last crawled by any PC with most
+of its shops read (channel_age.fresh_sql), from the server's /api/coverage. One line per channel, stalest first, the PCs
+on it now at its end; '--' = no good crawl in the last hour (as far back as the server looks: central_server.COVERAGE_H).
+Rooms 1-11 only: it is from before the game's 2026-11 update, which made them 20.
 
-    .venv/bin/python tools/staleness.py [channels, default 1-20]
+    .venv/bin/python tools/staleness.py [channels, default 1-40]
 """
 import os
 import sys

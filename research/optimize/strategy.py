@@ -5,12 +5,11 @@ and the research scripts run the same strategy.
 
 Owner's decisions (2026-10-10):
   pricing   buy any offer priced at or below fair x 10^(-b sigma) and at least MIN_EDGE = 25% below fair (equipment
-            pieces also at >= 50% ROI before fees, MIN_ROI_KIND, 2026-10-11); list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
-            below cost / 0.97, repriced to the current fair every REPRICE_MIN = 60 min (2026-10-11; was 2 h), no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
-            (see B_KIND); no mesos cap since 2026-10-10; NO units cap (owner, 2026-10-11: "i don't think there should be
-            a stock limit as long as it meets my filters which means it makes good meso per slot"; CAP_FRAC None; was
-            max(1, 50% of the item's units sold per 12 h), before that 10%, 1 of a piece): what limits a position is the
-            store's slots (store_fcfs) and, live, the buy filter (BUY_FILTER_*).
+            pieces also at >= 50% ROI before fees, MIN_ROI_KIND, 2026-10-11); list it at once at fair x SELL_LOC, rounded
+            down as the live store does, even below cost, repriced to the current fair every REPRICE_MIN = 60 min, no
+            'lowest offer - 1' cap (ask_cap False); b per kind: B_KIND; no mesos cap (2026-10-10) and no units cap
+            (2026-10-11; CAP_FRAC None): what limits a position is the store's slots (store_fcfs) and the slot filter
+            (BUY_FILTER_SLOT_GAIN).
   selling   fill "A_rank" (review 1.1): each sale at or above our ask after we list gives us p(k) of its units, k = the
             other sellers' live offers below our ask at the epoch start; p(k) from research/optimize/fill_check.py,
             fitted on real listing intervals that END before the window's start (no look-ahead).
@@ -46,7 +45,6 @@ import sqlite3
 import sys
 from collections import namedtuple
 
-import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,27 +56,25 @@ import mm_paths  # noqa: E402
 T = engine.T_END
 KINDS = ("stackable", "NX piece", "equip piece")
 B_KIND = {"stackable": 1.0, "NX piece": 1.0, "equip piece": 1.0}   # owner: buy at -b sigma, sell at fair; b chosen 2026-10-10 on all measurable windows (b_grid.py)
-SELL_FRAC = 0.0                    # owner, 2026-10-10: sell at fair (was b/4, before that b/2); never below cost / 0.97
-SELL_LOC = 1.0                     # owner, 2026-11-16: at fair, no discount (OWNER_DECISIONS 52; was 0.94);
-                                   # owner, 2026-10-12: the backtest's ask is the live store's price, fair - 6% rounded
-                                   #   down to ...99 (buy_rule.store_price), even below cost; it replaces SELL_FRAC and the
-                                   #   cost floor (None: back to them). Same as store.SELL_DISCOUNT and mesos_filter P["loc"]
+SELL_FRAC = 0.0                    # owner, 2026-10-10: sell at fair; never below cost / 0.97 (only while SELL_LOC is None)
+SELL_LOC = 1.0                     # owner, 2026-11-16: at fair, no discount (OWNER_DECISIONS 52; was 0.94). The backtest's ask
+                                   #   is the live store's price (owner, 2026-10-12): fair x this, rounded down
+                                   #   (buy_rule.store_price), even below cost; it replaces SELL_FRAC and the cost floor
+                                   #   (None: back to them). Same as mesos_filter P["loc"]
 B_VALUES = tuple(sorted(set(B_KIND.values())))
 CAP = None                         # owner, 2026-10-10: no mesos cap per item (was 20,000 at cost)
-CAP_FRAC = None                    # owner, 2026-10-11 (later): no stock limit; was 0.50: every kind at most max(1, 50% of the item's
-                                   #   average units sold per 12 h = 25% of its 24 h volume, known before the buy) held at
-                                   #   once; None: no cap. Raised from 10% (chosen on research/optimize/cap_test_volume.py).
-MIN_EDGE = 0.25                    # owner, 2026-10-11: every buy at least 25% below fair (25%, then 20%, then 25% again): the buy
-                                   #   limit is the lower of fair x 10^(-b sigma) and fair x (1 - MIN_EDGE) (a narrow-sigma
-                                   #   item, e.g. the Selective 5-slot Coupon at sigma 0.03 = 6% off, is then bought only
-                                   #   at 25% off)
-# The live buyer's filter (owner, 2026-10-11, second version), on top of the buy rule; gains as sold at fair BEFORE the
-# 3% fee: the item's NET over the last 24 h (research/optimize/export_item_stats.py, the backtest) >= BUY_FILTER_NET;
-# what one full store slot of it would make at this offer's edge, (fair - price) x its stack limit (1 for a piece),
-# >= BUY_FILTER_SLOT_GAIN; and this offer's ROI, fair / price - 1, >= BUY_FILTER_ROI (an equipment piece
-# BUY_FILTER_ROI_KIND). (First version: the item's 24 h NET + this trade's gain after the fee >= 30,000, ROI >= 25%.)
-# Owner, 2026-10-11 night: the item NET filter and the ROI filter removed (None: off); the slot filter stays. (The ROI
-# filter decided nothing any more: MIN_EDGE 25% off fair is already >= 33% ROI; equipment isn't traded.)
+CAP_FRAC = None                    # owner, 2026-10-11: no stock limit; a number (0.50 before, and before that 0.10, chosen
+                                   #   on research/optimize/cap_test_volume.py): every kind at most max(1, that share of the
+                                   #   item's average units sold per 12 h, known before the buy) held at once
+MIN_EDGE = 0.25                    # owner, 2026-10-11: every buy at least 25% below fair: the buy limit is the lower of
+                                   #   fair x 10^(-b sigma) and fair x (1 - MIN_EDGE) (a narrow-sigma item, e.g. the
+                                   #   Selective 5-slot Coupon at sigma 0.03 = 6% off, is then bought only at 25% off)
+# The live buyer's filter (owner, 2026-10-11), on top of the buy rule; gains as sold at fair BEFORE the 3% fee: the
+# item's NET over the last 24 h (research/optimize/export_item_stats.py, the backtest) >= BUY_FILTER_NET; what one
+# full store slot of it would make at this offer's edge, (fair - price) x its stack limit (1 for a piece), >=
+# BUY_FILTER_SLOT_GAIN; and this offer's ROI, fair / price - 1, >= BUY_FILTER_ROI (an equipment piece
+# BUY_FILTER_ROI_KIND). Owner, 2026-10-11 night: the item NET filter and the ROI filter removed (None: off); the slot
+# filter stays. (The ROI filter decided nothing: MIN_EDGE 25% off fair is already >= 33% ROI; equipment isn't traded.)
 BUY_FILTER_NET = None              # was 10_000
 BUY_FILTER_SLOT_GAIN = 5_000
 BUY_FILTER_ROI = None              # was 0.25
@@ -95,10 +91,10 @@ FAIR = "simple"                    # owner, 2026-10-11 evening: the fair price a
 TRADED_ONLY = True                 # owner, 2026-10-11 evening: the backtest buys only the traded items (trade_items.py)
 # The live buy rule (owner, 2026-10-12): "mesos" = buy_rule.py, the rule by trading mesos and store slots
 # (research/optimize/mesos_filter.py: two shadow prices MU(M), NU(M); stat-scroll stacks vs NX pieces; our store at
-# 0.94 x fair, fair - 6%); it replaces the buy limit and the slot / ROI filters for the traded items. "limit" = the rule
+# SELL_LOC x fair); it replaces the buy limit and the slot / ROI filters for the traded items. "limit" = the rule
 # before (buy_limit + the BUY_FILTER_* filters). The feed carries the rule's parameters (meta mesos_filter).
 BUY_RULE = "mesos"
-TRADING_MESOS = 4_000_000          # M: the mesos we trade with (cash + stock at cost; owner 2026-10-16: 4M, was 3M, 2M, 1M, 500k); the owner sets it (a PC's
+TRADING_MESOS = 4_000_000          # M: the mesos we trade with (cash + stock at cost; owner, 2026-10-16); the owner sets it (a PC's
                                    #   config.local.json "trading_mesos" overrides it on that PC)
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN,
                equip_stats=True,   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
@@ -247,7 +243,7 @@ def load_table(name, optimistic=False, t_end=None):
 
 # ------------------------------------------------------------------ engine runs
 def config(b, w0, w1, table, record=False, kind=None, **kw):
-    """The engine config of one Scalp run: buy at -b sigma, sell at +b x SELL_FRAC sigma, buys in [w0, w1), scored up to w1,
+    """The engine config of one Scalp run: buy at -b sigma, sell at SELL_LOC x fair, buys in [w0, w1), scored up to w1,
     fair_v3 and the fill table both fitted before w0."""
     if kind is not None and "cap_units_fn" not in kw:
         kw["cap_units_fn"] = units_cap(kind)
@@ -343,7 +339,7 @@ def candidates(buys, fills, mark, stack, t_end, limits=None):
         if key in stack:
             lim = stack_limit_of(key, limits)
             ev = sorted([(t, u) for _, t, u, _, _, _ in lots] + [(t, -u) for *_, s in lots for t, u in s])
-            iv_of, inv, first, last_t = {}, 0.0, None, None   # slot intervals of each holding, on its first lot
+            iv_of, inv, first = {}, 0.0, None                # slot intervals of each holding, on its first lot
             open_since = {}                                   # slot j (1-based) -> since when it's taken
             for t, d in ev + [(t_end, 0.0)]:
                 need_before = math.ceil(inv / lim - 1e-9) if inv > 1e-9 else 0

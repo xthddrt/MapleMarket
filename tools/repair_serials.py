@@ -1,14 +1,13 @@
 """Put the right serials on listings read from the game server's data before the 2026-11-18 fix of packet_shop.
 
-Before it, a stack of stars or bullets got its serial read 4 bytes late (half the serial and 4 bytes of the next field:
-3,632 stacks under 206 values, so different stacks looked like one copy to sales.same_slots), and regular equipment
-3 bytes early (one value per copy still, but not the game's serial). Each scan read from the server's data
-(scans.source 'server') is found again in the recordings (its shop's header: the same seller_id and shop number, the
-nearest in time within MATCH_S), its list read again with today's packet_shop, and each listing's serial set from it
-when the slot is the same (position, item id, price). Listings of server scans with no recording left (or that don't
-match) get serial NULL: not known, rather than wrong (sales then pair them by item, price and quantity, as screen
-readings). Then sales are worked out again (sales.rebuild); sync_client sends the changed rows to the server, whose
-sales are worked out again because sales.py changed.
+Before it, a stack of stars or bullets got its serial read 4 bytes late (half the serial and 4 bytes of the next field,
+so different stacks looked like one copy), and regular equipment 3 bytes early (one value per copy
+still, but not the game's serial). Each scan read from the server's data (scans.source 'server') is found again in the
+recordings (its shop's header: the same seller_id and shop number, the nearest in time within MATCH_S), its list read
+again with today's packet_shop, and each listing's serial set from it when the slot is the same (position, item id,
+price). Listings of server scans with no recording left (or that don't match) get serial NULL: not known, rather than
+wrong. Then sales are worked out again (sales.rebuild); sync_client sends the changed rows to the server, which works
+those scans' sales out again.
 
     .venv/bin/python tools/repair_serials.py [RECORDING.jsonl ...]        dry run: what would change
     .venv/bin/python tools/repair_serials.py --apply [RECORDING.jsonl ...]
@@ -16,13 +15,12 @@ sales are worked out again because sales.py changed.
                                                      small transactions); then, with the scraper stopped:
     .venv/bin/python -c "import sqlite3, sales, shop_reader as sr; sales.rebuild(sqlite3.connect(sr.DB_PATH))"
 
-Recordings: captures/packets/proxy-*.jsonl and the compressed proxy-*.jsonl.gz by default. Make a copy of market.db first (--apply says where it put one).
+Recordings: captures/packets/proxy-*.jsonl and proxy-*.jsonl.gz by default. --apply first copies market.db and says where.
 Run it after the scraper runs today's packet_shop (a scraper started before keeps writing the old serials; run again).
 """
 import collections
 import glob
 import os
-import shutil
 import sqlite3
 import sys
 from datetime import datetime

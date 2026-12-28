@@ -1,6 +1,5 @@
 # Bottleneck LP: which resource binds at M, scrapers, speeds, cycle L; shadow prices NU (per mesos-hour), MU (per slot-hour)
 from common import *
-import buy_rule
 x=pd.read_pickle(f'{HERE}/flow_traded.pkl')
 x=x[x.r<=0.75].copy()                       # the owner's 25%-below-fair minimum stays
 H_SCR=94.9                                  # scraper-hours behind the flow (s2)
@@ -33,7 +32,6 @@ def solve(M,scrapers,sp,L,slots=18,haircut=0.0):
     m=(x.m_unit-haircut*x.price_each).values; u=x.units.values; p=x.price_each.values
     slot_cap=slots*L/(L+SWAP_DOWN)
     acc=np.ones(len(x),bool)
-    best=None
     for it in range(4):
         T,slot,s=resources(sp,L,pd.Series(acc,index=x.index))
         cap_i=p*T*u*rate_per_deal; slot_i=slot*u*rate_per_deal; val_i=m*u*rate_per_deal
@@ -41,11 +39,10 @@ def solve(M,scrapers,sp,L,slots=18,haircut=0.0):
         red=val_i[None,None,:]-NUg[:,None,None]*cap_i[None,None,:]-MUg[None,:,None]*slot_i[None,None,:]
         dual=NUg[:,None]*M+MUg[None,:]*slot_cap+np.clip(red,0,None).sum(2)
         i,j=np.unravel_index(np.argmin(dual),dual.shape)
-        best=(dual[i,j],NUg[i],MUg[j])
-        _,nu,mu=best
+        nu,mu=NUg[i],MUg[j]
         acc=(m-nu*p*T-mu*slot)>0
     use_cap=(cap_i*acc).sum(); use_slot=(slot_i*acc).sum()
-    return dict(M=M,scrapers=scrapers,L=L,slots=slots,NU=nu,MU=mu,profit_h=(val_i*acc).sum(),dual_h=best[0],
+    return dict(M=M,scrapers=scrapers,L=L,slots=slots,NU=nu,MU=mu,profit_h=(val_i*acc).sum(),dual_h=dual[i,j],
                 spend_h=(p*u*rate_per_deal*acc).sum(),deals_h=(rate_per_deal*acc).sum(),
                 cap_used=use_cap/M,slot_used=use_slot/slot_cap,
                 avail_spend_h=(p*u*rate_per_deal).sum(),avail_profit_h=(val_i).sum(),

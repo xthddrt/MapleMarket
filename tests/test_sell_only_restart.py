@@ -1,11 +1,9 @@
-"""Shop sell only mode's restart (owner, 2026-12-05: "without doing any mouse or keyboard or any input, i want you to
-have a tracker with packet data during the selling only logic where if more than 6 slots of the 12 has been sold and no
-one is in the shop for 2 min or more, you restart the shop"; then "lets set it to 4 instead of 6"): who is in our store by the game server's member messages
-(a list as someone comes in: slot 0 ours, 1-3 visitors; one's slot as they leave; :8's store 2026-12-05 06:19-06:20),
-and the slots sold by its list (stubbed here). And the restart for its time (owner, 2026-12-15: "shops automatically
-relist every 30min its been set up when atleast 1min has passed and nobody is inside"; OWNER_DECISIONS 230), both the moment
-nobody is in it since the owner's "not wait 1min until last person there" of the same day (236).
-Made-up messages in the 2026-11-24 build's numbers. No game.
+"""When our store is due to be closed and opened again, by packet data alone, no input to the game to find out
+(store_policy): with more than 4 of its slots sold out (sell_only_restart; owner, 2026-12-05), or once it has stood 30
+minutes or 9 of its items are due a cut (timed_relist; owner, 2026-12-15, OWNER_DECISIONS 230 and 237), each the moment
+nobody is in it (236). Who is in it: the game server's member messages (a list as someone comes in: slot 0 ours, 1-3
+visitors; one's slot as they leave); the slots sold: its list (stubbed here). Made-up messages in the 2026-11-24 build's
+numbers. No game.
 
     python tests/test_sell_only_restart.py      ends with FAILURES: n
 """
@@ -13,6 +11,7 @@ import os
 import struct
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -83,8 +82,7 @@ f.fresh = lambda: True
 ps.store_list = lambda since: None
 checks.append(("its list not known: no restart", store_policy.sell_only_restart(S0, now=S0 + 9999), (False, 0)))
 
-# the restart for its time: 30 minutes since it was opened (its opening rows' time), nobody in it (a minute of
-# nobody until the owner's "do it the moment the shop is empty", the same day; OWNER_DECISIONS 236)
+# the restart for its time: 30 minutes since it was opened (its opening rows' time), nobody in it
 import json  # noqa: E402
 
 import pricing  # noqa: E402
@@ -141,8 +139,8 @@ checks.append(("its opening's time not kept: by the runner's own", [due(since + 
 checks.append(("what stood from the opening to the earliest such restart, its closing logged to the second below, is due one cut",
                pricing.cuts_due(store.time_stood([(O + 0.999, int(O + 0.999 + store_policy.RELIST_STOOD_S))], None, {O + 0.999})), 1))
 
-# ... or sooner, once 9 of its items have stood 30 minutes since their last cut, a buy trip in between (owner, 2026-12-15:
-# "we should relist earlier at 25min mark if say 9 or more items get a cut"; OWNER_DECISIONS 237)
+# ... or sooner, once 9 of its items have stood 30 minutes since their last cut, a buy trip in between
+# (OWNER_DECISIONS 237)
 import time  # noqa: E402
 
 R = float(int(time.time())) - 7200   # (the set-ups' record keeps the last days only)
@@ -191,10 +189,4 @@ checks.append(("pricing.cut_clock: the cuts and the timer left at a set-up: 5 mi
                [(n, round(m, 6)) for n, m in map(pricing.cut_clock, ([5 / 60], [0, 35 / 60], [0, 0.5, 0.5 + 10 / 60], []))],
                [(0, 5.0), (1, 0.0), (1, 10.0), (0, 0.0)]))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

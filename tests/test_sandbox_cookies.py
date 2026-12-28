@@ -11,6 +11,7 @@ import sqlite3
 import struct
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "linux"))
 import sandbox_cookies as sc  # noqa: E402
@@ -127,9 +128,10 @@ with tempfile.TemporaryDirectory() as d:
     open(p("notadb"), "w").write("this is not a database")
     try:
         sc.main(["CA;ON", "America/Toronto", "--jar", p("notadb")])
-        checks.append(("main: a jar that can't be read is an error (the start is refused)", "no error", "error"))
+        got = "no error"
     except Exception:
-        checks.append(("main: a jar that can't be read is an error (the start is refused)", "error", "error"))
+        got = "error"
+    checks.append(("main: a jar that can't be read is an error (the start is refused)", got, "error"))
     cd = p("chrome-folder")
     os.makedirs(os.path.join(cd, "Profile 2"))
     json.dump({"profile": {"info_cache": {"Default": {"user_name": "a@example.invalid"}, "Profile 2": {"user_name": "g@example.invalid"}},
@@ -181,9 +183,8 @@ with tempfile.TemporaryDirectory() as d:
         return root
     kept = ["Dictionaries", "Local State", "NexonLauncher", "Preferences", "apps-settings.db", "installed-apps.db", "window-state.json"]
     for acct, name, want in (("new@example.invalid", "pn", kept),
-                             ("old@example.invalid", "po", sorted(kept + ["Cache", "Code Cache", "GPUCache", "IndexedDB",
-                                                                         "Local Storage", "Network", "Session Storage",
-                                                                         "WebStorage", "sentry"]))):
+                             ("old@example.invalid", "po", kept + ["Cache", "Code Cache", "GPUCache", "IndexedDB", "Local Storage",
+                                                                  "Network", "Session Storage", "WebStorage", "sentry"])):
         root = launcher_dir(name)
         sc.main(["CA;BC", "America/Los_Angeles", "--jar", os.path.join(root, "Network", "Cookies"),
                  "--launcher", root, "--account", acct, "--signed", signed])
@@ -199,10 +200,4 @@ with tempfile.TemporaryDirectory() as d:
     checks.append(("launcher running: its folder as it was", "Network" in os.listdir(root), True))
     checks.append(("launcher_running: no process of a made-up prefix", sc.launcher_running(root), False))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  (got {got!r}, want {want!r})"))
-print(f"FAILURES: {fails}" if fails else f"all {len(checks)} checks pass; FAILURES: 0")
-sys.exit(1 if fails else 0)
+conclude(checks)

@@ -53,8 +53,6 @@ print(m, "fair points", round(time.time() - t0), "s", flush=True)
 
 # ---- the rooms' crawl times (data/mm_crawls.csv.gz) ----
 import sys
-from datetime import datetime
-db = sqlite3.connect("file:/srv/market/data/central.db?mode=ro", uri=True)
 print([r[1] for r in db.execute("pragma table_info(crawls)")], file=sys.stderr)
 ts = lambda s: int(datetime.fromisoformat(s).timestamp()) if s else ""
 with gzip.open("/tmp/mm_crawls.csv.gz", "wt", newline="") as f:

@@ -1,6 +1,5 @@
-"""Smoothed medians vs the smoothed blend (owner, 2026-12-18: "construct a sales median smoothed and quotes median /
-premium smoothed with the same design and then get fair blend smoothed from those instead of directly from last fair
-blend ... see if smoothed has similar minimal loss in miss metric but a lot less level change").
+"""Smoothed medians vs the smoothed blend (owner, 2026-12-18: does blending the smoothed medians instead miss
+about as little, with a lot less level change?).
 
 Every group (an item; an equipment copy group) replayed refresh by refresh (STEP apart) over the whole tape
 (tools/market_tape.py pull). At each refresh with new points, from the same two medians (fair_formula's S and Q, N's,
@@ -47,9 +46,8 @@ def fade(n, nt, now):
 
 
 def replay(g_s, t_s, lp_s, g_q, t_q, lp_q, prem_of, step, t_from):
-    """Per variant: misses (list of |p/f - 1| with the sale's kind) and travel per group-day."""
+    """Per variant: misses (list of |p/f - 1|) and travel per group-day."""
     miss = {v: [] for v in VARIANTS}
-    kinds = []
     travel = {v: {} for v in VARIANTS}
     o_s, o_q = np.lexsort((t_s, g_s)), np.lexsort((t_q, g_q))
     g_s, t_s, lp_s = g_s[o_s], t_s[o_s], lp_s[o_s]
@@ -85,7 +83,6 @@ def replay(g_s, t_s, lp_s, g_q, t_q, lp_q, prem_of, step, t_from):
                 if st[k] >= t_from and cur["raw"] is not None:
                     for v in VARIANTS:
                         miss[v].append(abs(10 ** (sl[k] - cur[v]) - 1))
-                    kinds.append(g)
             # the bucket's points in
             for k in range(i, i2):
                 Ns, Nst = fade(Ns, Nst, st[k]) + 1.0, st[k]
@@ -122,7 +119,7 @@ def replay(g_s, t_s, lp_s, g_q, t_q, lp_q, prem_of, step, t_from):
                 if new[v] is not None:
                     cur[v] = new[v]
             prev_b, prev_n, prev_ns, prev_nq = b, n, nsb, nqb
-    return miss, np.asarray(kinds), travel
+    return miss, travel
 
 
 def main():
@@ -147,7 +144,7 @@ def main():
             keep = np.unique(args[0])[:a.limit_groups]
             m_s, m_q = np.isin(args[0], keep), np.isin(args[3], keep)
             args = [x[m_s] for x in args[:3]] + [x[m_q] for x in args[3:]]
-        miss, _, travel = replay(*args, prem_of, a.step_min / 1440.0, t_from)
+        miss, travel = replay(*args, prem_of, a.step_min / 1440.0, t_from)
         out[name] = (miss, travel)
         print(f"\n{name}: {len(miss['raw']):,} sales scored, {len(travel['raw']):,} group-days")
         print(f"  {'fair':6} {'miss mean':>10} {'miss median':>12} {'travel/day mean':>16} {'median':>8}")

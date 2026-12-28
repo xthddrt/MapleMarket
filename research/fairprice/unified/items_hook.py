@@ -1,7 +1,5 @@
-"""One fair formula for every item (owner, 2026-12-01: "i want equipment and nx and scrolls and etc to all have the exact
-same fair price formula ... see what formulation best gets fair price for all items meso weighted in terms of miss metric.
-for all our entire quote and sales history ... as good if not slightly better than the formulation that is currently
-used live").
+"""One fair formula for every item (owner, 2026-12-01: the same formula for equipment, NX, scrolls and Etc; which one has
+the smallest miss by mesos on the whole quote and sales history, as good as live's or better).
 
 The items' half (everything the Fair tab prices; equipment copies are equip_points.py's): the live lean build
 (research/lean/fair.py) run from the start on central.db with fairmodel.raw_fair hooked. At every 15-minute tick of every
@@ -22,7 +20,7 @@ import time
 
 import numpy as np
 
-LEAN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lean")   # (this checkout's: live = its fair model)
+LEAN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lean")   # (this checkout's: live = its fair model. ASK_FAR, used in raw_fair below, is only in the fairmodel.py of fair.VERSION 5, commit 8b92be2)
 sys.path.insert(0, LEAN)
 import fairmodel as M  # noqa: E402
 import fair as F  # noqa: E402
@@ -50,9 +48,10 @@ def far(x, S):
     l3, l5 = np.log10(3.0), np.log10(5.0)
     u3 = int(np.searchsorted(x, S + l3, side="right")); a3 = int(np.searchsorted(x, S - l3, side="left"))
     a5, u5 = int(np.searchsorted(x, S - l5, side="left")), int(np.searchsorted(x, S + l5, side="right"))
+    pos = 0.2 * (len(x) - 1); a = int(pos)
     return u3, pct10(x[:u3]), u3 - a3, pct10(x[a3:u3]), u5 - a5, pct10(x[a5:u5]), \
         (x[0] if len(x) else np.nan), (x[1] if len(x) > 1 else np.nan), \
-        (np.nan if not len(x) else x[int(0.2 * (len(x) - 1))] + (x[min(int(0.2 * (len(x) - 1)) + 1, len(x) - 1)] - x[int(0.2 * (len(x) - 1))]) * (0.2 * (len(x) - 1) - int(0.2 * (len(x) - 1))))   # (and the 20th-percentile ask)
+        (np.nan if not len(x) else x[a] + (x[min(a + 1, len(x) - 1)] - x[a]) * (pos - a))   # (and the 20th-percentile ask)
 
 
 def parts(ts, lp, qt, qlp, qvu, qid, ticks):
@@ -91,7 +90,7 @@ def raw_fair(ts, lp, qt, qlp, qvu, qid, ticks, group):
     f = sys._getframe(1).f_locals
     live = _orig(ts, lp, qt, qlp, qvu, qid, ticks, group)
     P = parts(ts, lp, qt, qlp, qvu, qid, ticks)
-    if _checked[0] < 300:   # (the parts rebuild live's raw where live's formula applies: Sa, 3+ asks, 0.8 / 0.2, clamped)
+    if _checked[0] < 300:   # (the parts rebuild live's raw where live's formula applies: Sa, MIN_ASKS asks or more, ASK_W on the ask)
         ok = (P[:, 2] >= M.MIN_ASKS) & (group not in M.HL_SCALE_GROUP)   # (an equipment item's H is twice: not checked)
         far = np.abs(np.nan_to_num(P[:, 3]) - P[:, 1]) > M.ASK_FAR   # (fair.VERSION 5: an ask 5 x off ignored)
         want = np.where(far, P[:, 1], (1 - M.ASK_W) * P[:, 1] + M.ASK_W * P[:, 3])

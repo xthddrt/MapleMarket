@@ -1,8 +1,7 @@
-"""A game update can renumber the messages (2026-11-18; owner: "properly account for that a patch can change mappings
-this time and in future"): packet_numbers picks the numbers by the game's build; packet_shop's Feed reads each
-recording by the build it names (old recordings by their time); an unknown build, or messages that don't fit, turn
-packet reading off (the screen reads, the alert "packet_numbers", no false "cut connection") until a set field of known
-numbers comes. Offline: a made-up exe and recordings in a temporary folder.
+"""A game update can renumber the messages (2026-11-18): packet_numbers picks the numbers by the game's build;
+packet_shop's Feed reads each recording by the build it names (old recordings by their time); an unknown build, or
+messages that don't fit, turn packet reading off (the screen reads, the alert "packet_numbers", no false "cut
+connection") until a set field of known numbers comes. Offline: a made-up exe and recordings in a temporary folder.
 
     python tests/test_packet_numbers.py      ends with FAILURES: n
 """
@@ -12,6 +11,7 @@ import struct
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_numbers as pn  # noqa: E402
@@ -123,18 +123,11 @@ order = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
                                     "channel_numbers_20261118.json")))
 for name, nums in (("2026-11-18", pn.for_build(0x6AFD0604)), ("2026-11-15", pn.SETS[-1]), ("unknown build", None)):
     n = pp.Numbers(nums)
-    whys = [(i, w) for i, op in enumerate(order) if (w := n.saw(op))]
-    kept = sorted({hex(op) for op in order if op in n.keep})
-    checks.append((f"proxy, {name} numbers: alarmed at, set field kept", ([i for i, _ in whys], "0x1a5" in kept),
+    alarms = [i for i, op in enumerate(order) if n.saw(op)]
+    checks.append((f"proxy, {name} numbers: alarmed at, set field kept", (alarms, 0x1A5 in order and 0x1A5 in n.keep),
                    {"2026-11-18": ([], True), "2026-11-15": ([pp.UNREAD_AFTER - 1], False),
                     "unknown build": ([], False)}[name]))
 checks.append(("proxy: an unknown build keeps nothing, the client's side neither",
                (pp.Numbers(None).keep, pp.Numbers(None).client_keep), (set(), set())))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

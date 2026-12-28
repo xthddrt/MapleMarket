@@ -1,16 +1,16 @@
 #!/bin/bash
-# Wine's browser in the game's prefix (set by linux/own_display.sh): on a game's own display (:5-:9) web pages the
-# launcher hands out (Google's sign-in) open in the Chrome kept for that display (~/.config/google-chrome-maple for :5,
-# ...-maple-6 for :6, ...); anywhere else, and for anything else, the real xdg-open. Decided by DISPLAY: the launcher
-# runs under sudo, which drops every other variable.
+# Wine's browser in the game's prefix (set by linux/own_display.sh). On a game's own display (:5-:19) Google's sign-in and
+# local pages open in the Chrome kept for that display (~/.config/google-chrome-maple for :5, ...-maple-6 for :6, ...), any
+# other page isn't opened; anywhere else, the real xdg-open. Decided by DISPLAY: a launcher run under sudo loses every
+# other variable.
 echo "$(date '+%F %T') DISPLAY=$DISPLAY ${1:0:80}" >> "$(dirname "$0")/../logs/xdg-open.log"
 case "$DISPLAY:$1" in
   :[5-9]:https://accounts.google.com/*|:[5-9]:http://127.0.0.1:*|:[5-9]:http://localhost:*|:1[0-9]:https://accounts.google.com/*|:1[0-9]:http://127.0.0.1:*|:1[0-9]:http://localhost:*)
     dir=$HOME/.config/google-chrome-maple; [ "$DISPLAY" = ":5" ] || dir=$dir-${DISPLAY#:}
     profile=Default; [ -d "$dir/Profile 2" ] && profile="Profile 2"   # (:5's was a copy of the desktop's Profile 2)
-    # the profile signed in as config.local.json's google_account, as account_recover_mac._chrome_profile (2026-11-16;
-    # in linux/sandbox.sh, which hasn't config.local.json, from its file /run/maple-sandbox/google_account: not an
-    # environment variable, which every program inside, the anti-cheat too, could read (2026-11-18))
+    # the profile signed in as config.local.json's google_account, as account_recover_mac._chrome_profile. Inside
+    # linux/sandbox.sh, which hasn't config.local.json, the address comes from /run/maple-sandbox/google_account: every
+    # program inside, the anti-cheat too, could read an environment variable
     p=$(MM_GOOGLE_ACCOUNT=${MM_GOOGLE_ACCOUNT:-} python3 - "$dir/Local State" "$(dirname "$0")/../config.local.json" 2>/dev/null <<'EOF'
 import json, os, sys
 acc_file = "/run/maple-sandbox/google_account"
@@ -22,8 +22,8 @@ EOF
 )
     [ -n "$p" ] && profile=$p
     # Google's pages in English, whatever the account's own language (hl=en, put in or put in place of the page's own):
-    # account_recover_mac finds the page and its buttons by their English words. mini-10 :7, 2026-12-13 15:14-17:00: an
-    # account set to Chinese showed "登入 - Google 帳戶", never taken as the sign-in page, the launcher's login tried for 2 h
+    # account_recover_mac finds the page and its buttons by their English words (an account set to Chinese kept the
+    # launcher's login failing for 2 h, mini-10 :7, 2026-12-13)
     url=$1
     case "$url" in
       https://accounts.google.com/*)
@@ -33,8 +33,8 @@ EOF
     esac
     export SSLKEYLOGFILE="${SSLKEYLOGFILE:-$dir/chrome.keylog}"
     exec google-chrome --ozone-platform=x11 --user-data-dir="$dir" --profile-directory="$profile" "$url" "${@:2}" >/dev/null 2>&1 ;;
-  # any other page on a game's display (the game's own www.nexon.com, 2026-11-19 05:56 on :6) isn't opened: a whole
-  # Chrome for it ran this PC out of memory with two games running, and the OOM killer took the Claude app
+  # any other page on a game's display (the game's own www.nexon.com) isn't opened: a whole Chrome for it ran the PC out
+  # of memory with two games running (2026-11-19)
   :[5-9]:*|:1[0-9]:*) echo "$(date '+%F %T') DISPLAY=$DISPLAY not opened (only Google's sign-in on a game's display)" \
               >> "$(dirname "$0")/../logs/xdg-open.log" ;;
   *) exec /usr/bin/xdg-open "$@" ;;

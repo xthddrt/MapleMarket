@@ -4,7 +4,7 @@ the fair at the sale, T the least fair at which the buyer would still take it (i
 10k). A cut can only remove buys, so a line over every such point has no losing buy. NX, scrolls, Use, Etc: the
 two-speed family (a fast part + a slow part, 0 from 5 days) nearest the step medians above those points; equipment:
 stepped, each step at the higher of its median drop and its losing buys' points."""
-import json, math
+import json
 import numpy as np
 import fit2 as F
 from all import bid_of, fair_at, DAY, HOUR, END, MIN_PROFIT, FEE
@@ -52,7 +52,6 @@ def zero_two(pts, L):
             lu, lv = 0.5 ** (Lh / h1), 0.5 ** (Lh / h2)
             for a in np.arange(0, 0.951, 0.01):
                 bmin = float(np.max((Lr - a * lu) / lv)) if len(L) else 0.0
-                bmin = max(bmin, 0.0)
                 bls = float((W * v) @ (Y - a * u) / ((W * v) @ v)) if (W * v) @ v else 0.0
                 b = max(bmin, bls, 0.0)
                 if b > 0.95:

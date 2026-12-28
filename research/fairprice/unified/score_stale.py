@@ -1,7 +1,7 @@
-"""Lean on the asks when the sales are stale (owner, 2026-12-01: "some sort of formulation where if the sales data is very
-stale and you only have asks it is weighted more towards the 10% ask price. would that both fix this item pricing and is a
-general improvement?"). On the 4-day fade (St4), a staleness s from 0 (fresh) to 1 (stale) sets both the ask's weight and its
-hold, so a stale item's asks count fully and are no longer held near the old sales:
+"""Lean on the asks when the sales are stale (owner, 2026-12-01: more weight on the 10th-percentile ask when the sales are
+very old: does it fix the Fondue Scepter's price and improve all items?). On the 4-day fade (St4), a staleness s from 0
+(fresh) to 1 (stale) sets both the ask's weight and its hold, so a stale item's asks count fully and are no longer held
+near the old sales:
     w = 0.5 + 0.5 s        the ask held within S / 1.5^(1/(1-s)) .. S x 1.5^(1/(1-s))        fair = (1-w) S + w A (logs)
 s from:  the days since the newest sale (half at 1 day; at 4 days, the fade's own), the newest sale's age in the item's
 usual gaps between sales (half at 2 gaps), or the mean age of the sales behind S by their weight (half at 2 days).
@@ -88,7 +88,7 @@ if __name__ == "__main__":
         h = [sum(SC.err(f(D[k][0]), D[k][1], D[k][2], (D[k][3] < mid) if j == 0 else (D[k][3] >= mid))[0] * tot[k] for k in K) / sum(tot.values()) for j in (0, 1)]
         res[lab] = (e, h, {i: SC.err(f(P), y, w)[0] for i, (P, y, w, _) in I.items()}, np.abs(f(E[0]) - E[1]), 10 ** f(SP))
     print("candidate | all (bias) | " + " | ".join(K) + " | halves | traded items closer/farther than the fade | equipment sales closer/farther than the fade | scepter before the sale / now")
-    F = res["fade alone"]; C = res["champion"]
+    F = res["fade alone"]
     for lab, (e, h, it, eq, sc) in res.items():
         a = sum(e[k][0] * tot[k] for k in K) / sum(tot.values()); b = sum(e[k][1] * tot[k] for k in K) / sum(tot.values())
         mk = lambda k: "*" if e[k][0] < F[0][k][0] - 1e-12 else "!" if e[k][0] > F[0][k][0] + 1e-12 else " "

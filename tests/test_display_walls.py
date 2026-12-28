@@ -1,6 +1,5 @@
-"""linux/display_walls.py and linux/new_display.sh: every display walled off from every other (owner, 2026-12-02: "each new sandbox
-and wayland display should have a full completely walled off and separate everything. so there is never any overlap"). Offline, in a
-temporary home with made-up prefixes in Wine's format.
+"""linux/display_walls.py and linux/new_display.sh: every display walled off from every other, nothing shared (owner,
+2026-12-02). Offline, in a temporary home with made-up prefixes in Wine's format.
 
     python tests/test_display_walls.py      ends with FAILURES: n
 """
@@ -11,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp()
@@ -23,6 +23,18 @@ checks = []
 
 def check(name, got, want):
     checks.append((name, got, want))
+
+
+def put_config(checkout, cfg):
+    json.dump(cfg, open(os.path.join(checkout, "config.local.json"), "w"))
+
+
+def config(checkout):
+    return json.load(open(os.path.join(checkout, "config.local.json")))
+
+
+def source(name):
+    return open(os.path.join(ROOT, "linux", name)).read()
 
 
 def make_prefix(path):
@@ -43,7 +55,7 @@ def make_prefix(path):
 def display(n, prefix, account):
     co = os.path.join(T, f"MapleMarket-{n}")
     os.makedirs(co)
-    json.dump({"wine_prefix": prefix, "google_account": account}, open(os.path.join(co, "config.local.json"), "w"))
+    put_config(co, {"wine_prefix": prefix, "google_account": account})
     st = dw.state_folder(n)
     os.makedirs(os.path.join(st, "id", account))
     open(os.path.join(st, "google_account"), "w").write(account + "\n")
@@ -151,13 +163,13 @@ try:
     check("chrome: a set-aside copy counts for nothing (WORK, 2026-12-02): lowercase, no exit 1, :7's check doesn't name it, :7's not a copy",
           (code, [ln.split()[0] for ln in lines if "Chrome folders" in ln], any("Chrome folder" in ln for ln in dw.check(7, b)[1]),
            dw.chrome_shares(dw.chrome_folder(7))), (0, ["shared"], False, []))
-    # the limit (owner, 2026-12-02: "all mini-pcs and work-pc can have at most 2 full sandbox displays. and home- can have atmost 4")
+    # the limit on displays (owner, 2026-12-02): max_displays in the PC's config, 2 when it isn't set
     code, lines = dw.space()
     check("space: three displays in use against the default 2 (the Minis and WORK): over, exit 1; the set-aside copy listed as unused",
           (dw.max_displays(), len(dw.displays_in_use()), code, "OVER THE LIMIT" in lines[0], any(ln.strip().startswith("unused") and aside in ln for ln in lines)),
           (2, 3, 1, True, True))
     os.makedirs(os.path.join(T, "MapleMarket"), exist_ok=True)
-    json.dump({"max_displays": 4}, open(os.path.join(T, "MapleMarket", "config.local.json"), "w"))
+    put_config(os.path.join(T, "MapleMarket"), {"max_displays": 4})
     check("space: a HOME PC's max_displays 4: three is within it", (dw.max_displays(), dw.space()[0]), (4, 0))
 
     # the installer each launcher came from (HOME-1 and HOME-2, rebuilt 2026-12-02 from one PC-wide copy)
@@ -177,28 +189,27 @@ try:
     check("installer: each from its own download: nothing about installers, exit 0",
           (code, [ln for ln in lines if "installer" in ln and "PC-wide installer of" not in ln and "unused" not in ln]), (0, []))
 
-    # the checkouts' configs (owner, 2026-12-03: "a full wall between the two that nothing is sharing any folders or data or access")
+    # the checkouts' configs share no folders, data or access (owner, 2026-12-03)
     shared, notes = dw.config_walls()
     check("configs: three displays with their own configs share nothing", shared, [])
-    cfg6 = os.path.join(T, "MapleMarket-6", "config.local.json")
-    json.dump({"wine_prefix": "~/.wine-nexon-6", "google_account": "six@x.com", "machine": "pc.1"}, open(cfg6, "w"))
-    json.dump({"wine_prefix": "~/.wine-nexon-7", "google_account": "SIX@x.com", "machine": "pc.1"},
-              open(os.path.join(T, "MapleMarket-7", "config.local.json"), "w"))
+    co6, co7 = os.path.join(T, "MapleMarket-6"), os.path.join(T, "MapleMarket-7")
+    put_config(co6, {"wine_prefix": "~/.wine-nexon-6", "google_account": "six@x.com", "machine": "pc.1"})
+    put_config(co7, {"wine_prefix": "~/.wine-nexon-7", "google_account": "SIX@x.com", "machine": "pc.1"})
     shared, _ = dw.config_walls()
     check("configs: one machine name and one Google account (any case) in two checkouts: both SHARED",
           sorted(ln.split()[2] for ln in shared), ["Google", "machine"])
-    json.dump({"wine_prefix": "~/.wine-nexon-7", "google_account": "seven@x.com", "machine": "pc.2"},
-              open(os.path.join(T, "MapleMarket-7", "config.local.json"), "w"))
+    put_config(co7, {"wine_prefix": "~/.wine-nexon-7", "google_account": "seven@x.com", "machine": "pc.2"})
+    cfg6 = os.path.join(co6, "config.local.json")
     os.remove(cfg6)
     os.symlink(os.path.join(T, "MapleMarket-5", "config.local.json"), cfg6)
     shared, _ = dw.config_walls()
     check("configs: a config that is a link to another checkout's: SHARED (setup_own_display.sh made such links until 2026-12-03)",
           [ln for ln in shared if "is a link to" in ln and "MapleMarket-6" in ln] != [], True)
     os.remove(cfg6)
-    json.dump({"wine_prefix": "~/.wine-nexon-6", "google_account": "six@x.com", "machine": "pc.3"}, open(cfg6, "w"))
+    put_config(co6, {"wine_prefix": "~/.wine-nexon-6", "google_account": "six@x.com", "machine": "pc.3"})
     os.makedirs(os.path.dirname(dw.LEGACY_INSTALLER))
     open(dw.LEGACY_INSTALLER, "wb").write(b"MZ")
-    json.dump({"max_displays": 4, "wine_prefix": "~/.wine-nexon-5"}, open(os.path.join(T, "MapleMarket", "config.local.json"), "w"))
+    put_config(os.path.join(T, "MapleMarket"), {"max_displays": 4, "wine_prefix": "~/.wine-nexon-5"})
     shared, notes = dw.config_walls()
     check("configs: the PC's checkout also a live display's, and the PC-wide installer of before 2026-12-03: notes, not SHARED",
           (len(shared), sorted(ln.split()[0] for ln in notes)), (1, ["note", "unused"]))
@@ -236,13 +247,12 @@ try:
 finally:
     shutil.rmtree(F, ignore_errors=True)
 
-# linux/new_display.sh in a made-up home: with other displays here and no answer, it lists them and stops (exit 6) before anything
-# is made or asked of the server; an unknown display to delete stops it too
+# linux/new_display.sh in a made-up home, always --dry-run
 H = tempfile.mkdtemp()
 try:
     main = os.path.join(H, "MapleMarket")
     os.makedirs(main)
-    json.dump({"token": "t", "server": "https://example.invalid"}, open(os.path.join(main, "config.local.json"), "w"))
+    put_config(main, {"token": "t", "server": "https://example.invalid"})
     os.makedirs(os.path.join(H, ".config", "maple-sandbox-16", "id"))
     open(os.path.join(H, ".config", "maple-sandbox-16", "google_account"), "w").write("old@x.com\n")
     env = dict(os.environ, HOME=H, XDG_RUNTIME_DIR=os.path.join(H, "run"), MM_MAIN=main)
@@ -272,8 +282,7 @@ try:
     rm = lambda *a: subprocess.run(["bash", os.path.join(ROOT, "linux", "remove_display.sh"), *a], env=env, capture_output=True, text=True)
     co = os.path.join(R, "MapleMarket")
     os.makedirs(co)
-    json.dump({"wine_prefix": "~/.wine-nexon", "token": "t", "server": "s", "machine": "old-5", "google_account": "old@x.com"},
-              open(os.path.join(co, "config.local.json"), "w"))
+    put_config(co, {"wine_prefix": "~/.wine-nexon", "token": "t", "server": "s", "machine": "old-5", "google_account": "old@x.com"})
     made = [os.path.join(R, x) for x in (".wine-nexon/drive_c", ".wine-nexon.set-aside-20261202-2300/drive_c",
                                           ".config/google-chrome-maple/Default", ".config/maple-sandbox-5/id")]
     for d in made:
@@ -288,8 +297,8 @@ try:
     r = rm("5", "--yes")
     check("remove: --yes deletes the prefix, Chrome folder and state; the main checkout stays", (r.returncode, there()), (0, ["MapleMarket"]))
     check("remove: a display deleted from the PC's own checkout: its keys out of the PC's config, the PC's kept (mini-4, 2026-12-03)",
-          json.load(open(os.path.join(co, "config.local.json"))), {"token": "t", "server": "s"})
-    json.dump({"wine_prefix": "~"}, open(os.path.join(co, "config.local.json"), "w"))
+          config(co), {"token": "t", "server": "s"})
+    put_config(co, {"wine_prefix": "~"})
     os.makedirs(os.path.join(R, "keep"))
     r = rm("5", "--yes")
     check("remove: a config naming ~ as the prefix deletes nothing", (r.returncode, os.path.isdir(os.path.join(R, "keep")), "refusing" in r.stderr), (1, True, True))
@@ -298,7 +307,7 @@ finally:
 
 # A display's checkout found by its prefix, not its number (HOME-2, 2026-12-03: :5 in the PC's own ~/MapleMarket, and
 # ~/MapleMarket-5 :9's): the builder and the remover take :5's own and refuse another display's; linux/move_display.sh moves :5
-# out of the PC's checkout into one of its own (owner, 2026-12-03: "Yes, close them")
+# out of the PC's checkout into one of its own (owner, 2026-12-03)
 M = tempfile.mkdtemp()
 try:
     git = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@x", "-c", "init.defaultBranch=main", *a],
@@ -318,10 +327,9 @@ try:
     TOKEN = "tok-" + uuid.uuid4().hex
     cfg5 = {"server": "https://example.invalid", "token": TOKEN, "max_displays": 4, "machine": "home-x", "google_account": "five@x.com",
             "wine_prefix": "~/.wine-nexon", "scrape_only": True}
-    json.dump(cfg5, open(os.path.join(main, "config.local.json"), "w"))
+    put_config(main, cfg5)
     git("worktree", "add", "-q", "-b", "display-2", nine, "origin/main", cwd=main)
-    json.dump({"token": TOKEN, "machine": "home-x-e", "google_account": "nine@x.com", "wine_prefix": "~/.wine-nexon-5"},
-              open(os.path.join(nine, "config.local.json"), "w"))
+    put_config(nine, {"token": TOKEN, "machine": "home-x-e", "google_account": "nine@x.com", "wine_prefix": "~/.wine-nexon-5"})
     for n, p, a in (("5", ".wine-nexon", "five@x.com"), ("9", ".wine-nexon-5", "nine@x.com")):
         st = os.path.join(M, ".config", f"maple-sandbox-{n}")
         os.makedirs(os.path.join(st, "id", a))
@@ -339,8 +347,8 @@ try:
     eight = os.path.join(M, "MapleMarket-8")
     os.makedirs(eight)
     crawl = ["~/MapleMarket-3/market.db", "~/MapleMarket-5/market.db", "~/MapleMarket/market.db"]
-    json.dump({"machine": "home-x-d", "google_account": "eight@x.com", "wine_prefix": "~/.wine-nexon-8", "crawl_db": crawl},
-              open(os.path.join(eight, "config.local.json"), "w"))
+    cfg8 = {"machine": "home-x-d", "google_account": "eight@x.com", "wine_prefix": "~/.wine-nexon-8", "crawl_db": crawl}
+    put_config(eight, cfg8)
     open(os.path.join(nine, "market.db"), "w").write("nine")
     env = dict(os.environ, HOME=M, XDG_RUNTIME_DIR=os.path.join(M, "run"), MM_MAIN=main)
     sh = lambda script, *a: subprocess.run(["bash", os.path.join(ROOT, "linux", script), *a], env=env, capture_output=True, text=True,
@@ -367,11 +375,10 @@ try:
            [ln for ln in rep if ln.startswith("note") and "MapleMarket-3/market.db, which isn't there" in ln] != [],
            [ln for ln in rep if ln.startswith("note") and "same VPN exit (allowed)" in ln] != [], rep[-1]),
           (["~/MapleMarket-5/market.db", "~/MapleMarket/market.db"], True, True, "nothing shared"))
-    cfg8 = json.load(open(os.path.join(eight, "config.local.json")))
-    json.dump(dict(cfg8, captures_from="~/MapleMarket-5/captures"), open(os.path.join(eight, "config.local.json"), "w"))
+    put_config(eight, dict(cfg8, captures_from="~/MapleMarket-5/captures"))
     check("walls: any other config path into another display's checkout: SHARED",
           [ln for ln in walls().splitlines() if ln.startswith("SHARED") and "captures_from reads" in ln] != [], True)
-    json.dump(cfg8, open(os.path.join(eight, "config.local.json"), "w"))
+    put_config(eight, cfg8)
     r = sh("move_display.sh", "9", "--dry-run")
     rp = [ln.strip() for ln in r.stdout.splitlines() if "repoint" in ln]
     check("move: a dry run names each config path it would repoint, nothing else on the line (HOME-1: '1' and empty lines, 2026-12-03)",
@@ -388,14 +395,14 @@ try:
     r = sh("move_display.sh", "9")
     nine_now = os.path.join(M, "MapleMarket-9")
     check("move: :9, in a checkout of its own named after another number, renamed to ~/MapleMarket-9 with everything in it",
-          (r.returncode, os.path.exists(nine), json.load(open(os.path.join(nine_now, "config.local.json")))["machine"], walls("checkout", "9")),
+          (r.returncode, os.path.exists(nine), config(nine_now)["machine"], walls("checkout", "9")),
           (0, False, "home-x-e", nine_now))
     check("move: the buyer's crawl_db path into the renamed checkout names the new one (~/ kept, the list's order kept), the move says so",
-          (json.load(open(os.path.join(eight, "config.local.json")))["crawl_db"], "repointed" in r.stdout),
+          (config(eight)["crawl_db"], "repointed" in r.stdout),
           (["~/MapleMarket-3/market.db", "~/MapleMarket-9/market.db", "~/MapleMarket/market.db"], True))
     own = os.path.join(M, "MapleMarket-5")
     r = sh("move_display.sh", "5", "--dry-run")
-    check("move: a dry run changes nothing", (r.returncode, os.path.exists(own), json.load(open(os.path.join(main, "config.local.json"))) == cfg5,
+    check("move: a dry run changes nothing", (r.returncode, os.path.exists(own), config(main) == cfg5,
                                               os.path.exists(os.path.join(main, "market.db"))), (0, False, True, True))
     open(os.path.join(main, "logs", "b.log"), "w").write("b")
     pc_job = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1], 'a'); print('open', flush=True); time.sleep(60)",
@@ -413,8 +420,8 @@ try:
            "stay in" in r.stdout), (True, False, True))
     oc = os.path.join(own, "config.local.json")
     check("move: its own config (not a link, mode 600): every key but max_displays; the PC's config keeps the PC's keys only",
-          (os.path.islink(oc), oct(os.stat(oc).st_mode & 0o777), json.load(open(oc)) == {k: v for k, v in cfg5.items() if k != "max_displays"},
-           json.load(open(os.path.join(main, "config.local.json")))), (False, "0o600", True, {"server": cfg5["server"], "token": TOKEN, "max_displays": 4}))
+          (os.path.islink(oc), oct(os.stat(oc).st_mode & 0o777), config(own) == {k: v for k, v in cfg5.items() if k != "max_displays"},
+           config(main)), (False, "0o600", True, {"server": cfg5["server"], "token": TOKEN, "max_displays": 4}))
     kept = [os.path.join(M, ".config", "maple-sandbox-5", f) for f in os.listdir(os.path.join(M, ".config", "maple-sandbox-5")) if f.startswith("config-before-move-")]
     check("move: the whole old config kept in the display's sandbox state, mode 600",
           (len(kept), kept and json.load(open(kept[0])) == cfg5, kept and oct(os.stat(kept[0]).st_mode & 0o777)), (1, True, "0o600"))
@@ -424,7 +431,7 @@ try:
     check("move: :5's checkout reads as its own now, and the walls report has no 'PC's own' note",
           (walls("checkout", "5"), walls("whose", own), "is a display's checkout and the PC's own" in walls()), (own, "5", False))
     check("move: :5's database read by the buyer from the PC's checkout: its path names :5's own checkout now",
-          json.load(open(os.path.join(eight, "config.local.json")))["crawl_db"][2], "~/MapleMarket-5/market.db")
+          config(eight)["crawl_db"][2], "~/MapleMarket-5/market.db")
     r = sh("move_display.sh", "5")
     check("move: run again once done: nothing to do", (r.returncode, "already" in r.stdout), (0, True))
 finally:
@@ -452,12 +459,12 @@ check("units: the buyer report's timer made again from the new checkout, its sch
       dw.restart_command(b8, f"{H1}/MapleMarket-4", f"{H1}/MapleMarket-8"),
       f"systemd-run --user --unit=mm-buyer-report-8 '--on-calendar=*-*-* *:00/5:00' -p MemoryMax=838860800 --working-directory={H1}/MapleMarket-8 "
       f"{H1}/MapleMarket-8/.venv/bin/python buyer_report.py")
-sbx = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
+sb = source("sandbox.sh")
 check("sandbox.sh: the nxl handler file inside is the display's own, written from its state, not the PC's (HOME-2's named :5's prefix)",
-      ('"$STATE/nexon-launcher-nxl.desktop" "$nxl"' in sbx, "xdg-mime query default" in sbx), (True, False))
+      ('"$STATE/nexon-launcher-nxl.desktop" "$nxl"' in sb, "xdg-mime query default" in sb), (True, False))
 
 # the scripts
-nd = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
+nd = source("new_display.sh")
 code_lines = [ln for ln in nd.splitlines() if not ln.lstrip().startswith("#")]
 check("new_display.sh: no cp -a, rsync or copytree anywhere in its code (only the public installer is copied)",
       [ln.strip() for ln in code_lines if any(w in ln for w in ("cp -a", "rsync", "copytree", "cp -r"))], [])
@@ -471,18 +478,17 @@ check("new_display.sh: its config never a link (ln -s only for the PC's .venv)",
       [ln.split("#")[0].strip() for ln in code_lines if "ln -s" in ln], ['do_ ln -s "$MAIN/.venv" "$CHECKOUT/.venv"'])
 check("new_display.sh: the machine name asked of the server before the checkout is made",
       nd.index('"/api/status"') < nd.index("# -- 5. checkout"), True)
-so = open(os.path.join(ROOT, "linux", "setup_own_display.sh")).read()
+so = source("setup_own_display.sh")
 check("setup_own_display.sh: never links another checkout's config into a display's", "ln -s" in so and "config.local.json linked" in so, False)
+vn = source("vpn_netns.sh")
 check("vpn_netns.sh: fetch runs curl as the user in the namespace; take refuses a tunnel signed in already",
-      ('setpriv --reuid "$USERID"' in open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read().split("\nfetch)")[1].split("\ntake)")[0],
-       "is signed in already" in open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()), (True, True))
+      ('setpriv --reuid "$USERID"' in vn.split("\nfetch)")[1].split("\ntake)")[0], "is signed in already" in vn), (True, True))
 check("remove_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "remove_display.sh")]).returncode, 0)
 check("new_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "new_display.sh")]).returncode, 0)
 check("new_display.sh: records the prefix as built fresh at its end, and refuses a running display",
       ("display_walls.py" in nd and '"$WALLS" birth' in nd, "is running" in nd), (True, True))
 check("new_display.sh: a rebuild's dry run shows every step (the old prefix still in place would make them look done; HOME-2, 2026-12-02)",
       sum(ln.startswith("if [ -n \"$PLAN\" ] ||") for ln in nd.splitlines()), 5)
-vn = open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()
 check("new_display.sh: the VPN sign-in and the installer's download checked before the old prefix is set aside (Mini-1, 2026-12-02)",
       nd.index("# -- 6. the launcher's prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; r=$?" in nd[:nd.index("# -- 7.")]
       and nd.index('vpn fetch "$N"') < nd.index("# -- 7."), True)
@@ -490,24 +496,18 @@ check("new_display.sh: a tunnel with no sign-in takes a stopped display's here, 
       ("borrow_sign_in && r=0" in nd[:nd.index("# -- 7.")], '[ "$run" = stopped ]' in nd, 'vpn take "$N" "$m"' in nd.split("borrow_sign_in() {")[1],
        "add_to_shift_group\n" in nd.split("# -- 11.")[1]), (True, True, True, True))
 check("shift_follow.sh: a starting display may take the sign-in of a down one the server names no shift for (a new display's borrowed one)",
-      'grep -q "^$m [^ ]* [^ ]* [0-] " <<< "$PLAN"' in open(os.path.join(ROOT, "linux", "shift_follow.sh")).read(), True)
+      'grep -q "^$m [^ ]* [^ ]* [0-] " <<< "$PLAN"' in source("shift_follow.sh"), True)
 check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which every PC's sudo allows), no plain sudo test",
       ('signed_in "$N"' in nd, 'signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;' in vn,
        [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, []))
-sb = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
 check("sandbox.sh, account_recover_mac.py, remove_display.sh: linux/vpn_netns.sh through sudo is the checkout's copy, else the PC's "
       "(Mini-1, 2026-12-03: its sudo allows only ~/MapleMarket's, and a moved display got no sandbox)",
       ('sudo -n "$MM/linux/vpn_netns.sh"' in sb, 'm=${MM_MAIN:-$HOME/MapleMarket}/linux/vpn_netns.sh' in sb,
        '"sudo", "-n", os.path.join(ROOT' in open(os.path.join(ROOT, "account_recover_mac.py")).read(),
-       '|| vpn=$MAIN/linux/vpn_netns.sh' in open(os.path.join(ROOT, "linux", "remove_display.sh")).read()), (False, True, False, True))
+       '|| vpn=$MAIN/linux/vpn_netns.sh' in source("remove_display.sh")), (False, True, False, True))
 check("sandbox.sh: the walls check runs before the identity is written, and exit 1 means no start",
       (sb.index("display_walls.py\" check") < sb.index("sandbox_identity.py\" \"$STATE\""), '[ $wrc = 1 ] && {' in sb), (True, True))
-setup = open(os.path.join(ROOT, "linux", "NEW_PC_SETUP.md")).read()
+setup = source("NEW_PC_SETUP.md")
 check("NEW_PC_SETUP.md: no step copies a prefix any more", "cp -a ~/.wine-nexon" in setup, False)
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

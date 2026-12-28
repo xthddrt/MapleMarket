@@ -40,9 +40,7 @@ R = np.arange(0.50, 1.6001, 0.0025)
 
 
 def closed(liq, pi, kind, F):
-    """The LP's logic for one unit: pay p, list at r x F; it holds a slot 1/lam hours (pi each) and ties up p for
-    t hours (RHO_H each; t = 1/lam for an NX piece, STACK_H for a scroll unit, + WORK_H in transit). Break-even price:
-    p = (r F (1 - FEE) - pi / lam) / (1 + RHO_H t); r maximises it; b = p / F."""
+    """(r, b) of one unit of fair F by the break-even formula of the module doc."""
     lam = L.lam(liq, kind, R, F)
     t = (1 / lam if kind == 'nx' else L.STACK_H) + L.WORK_H
     p = (R * F * (1 - L.FEE) - pi / lam) / (1 + L.RHO_H * t)
@@ -68,10 +66,10 @@ def build(M=5e6, open_=0.90, shops=1, hours=(48, 213), liq_file=LIQ):
             mid = float(np.sqrt(lo * hi))
             if len(z):
                 r = float(np.average(z.list_r, weights=z.sold_h))
-                bb = np.clip(z.b_dual, FLOOR, L.CAP) if L.OWNER_RULES else z.b_dual   # (no owner floor/cap by default)
+                bb = np.clip(z.b_dual, FLOOR, L.CAP) if L.OWNER_RULES else z.b_dual
                 b = float(np.average(bb, weights=z.sold_h))
                 src = f'LP {len(z)} item' + 's' * (len(z) > 1)
-            elif FILL:   # (off by default, owner 2026-10-16: "if there is no traded item in that bucket then don't have a value")
+            elif FILL:   # (off by default: no traded item, no value; owner, 2026-10-16)
                 r, braw = closed(liq, pi, kind, mid)
                 b = float(np.clip(braw, FLOOR, L.CAP)) if L.OWNER_RULES else braw
                 src = '* formula' + (' (worth a slot only at the floor)' if braw < FLOOR else '')

@@ -14,9 +14,9 @@ D, X, L, F = pickle.load(open(S + "/dx.pkl", "rb"))
 gap = ~np.isfinite(L)
 late = D.t >= np.median(D.t)
 
-def points(D, ref="max"):
+def points(D):
     """Per row: the copy's points against its item's normal clean copy, every stat through its scroll price per point,
-    in steps of the type's dearest scroll family (ref "max") ; nan without a priced family."""
+    in steps of the type's dearest scroll family; nan without a priced family."""
     typ, fams = D.d["typ"], D.d["fams"]
     out = np.full(D.n, np.nan)
     for i, r in enumerate(D.rows):

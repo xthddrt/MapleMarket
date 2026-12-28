@@ -5,8 +5,6 @@ For every regular (non-NX) equipment item: log10 price_each vs the stat deltas o
 session:slot). Reports per-item Spearman correlations, median price by bucket, and the share of
 within-item log-price variance each bucketing explains (eta^2), pooled over items.
 """
-import sys
-
 import numpy as np
 import pandas as pd
 from scipy import stats as ss
@@ -91,12 +89,11 @@ def main():
     s = pd.read_pickle(P + 'sales.pkl')
     q = pd.read_pickle(P + 'quotes.pkl')
     q1 = q.sort_values('t').drop_duplicates('quote_key')        # one row per distinct quote
-    q1 = q1.assign(item_type=q1.item_name.map(s.drop_duplicates('item_name').set_index('item_name').item_type))
-    # quotes need item_type: from game_items for names not sold
+    # quotes carry no item_type: from game_items
     import load
     db = load.connect()
     gt = pd.read_sql_query("SELECT name, MIN(item_type) AS t FROM game_items WHERE category='Equip' GROUP BY name", db)
-    q1['item_type'] = q1.item_name.map(gt.set_index('name').t)
+    q1 = q1.assign(item_type=q1.item_name.map(gt.set_index('name').t))
     es, eq = prep(s), prep(q1)
     print('equip sales with stats', len(es), 'outliers (10x off median)', es.outlier.sum())
     print('equip distinct quotes with stats', len(eq), 'outliers', eq.outlier.sum())

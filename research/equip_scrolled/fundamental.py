@@ -206,8 +206,8 @@ def bounds(D, last=20, which=False, min_floor=1):
     cells' sale-based prices (the median of a cell's last 20 earlier sales). Better: no stat lower, no fewer slots.
     which: also (the floor's cell, the ceiling's cell), -1 for none (the Equipment deviation page shows their sales).
     min_floor: a worse copy raises a price (the floor) only once it has this many earlier sales; a better copy lowers it
-    (the ceiling) from any (owner, 2026-11-17: "i want to be as conservative than not for fair price ... i need to know my
-    fair price isn't skewed up": one worse Red Guiltian sold once at 99,999 had lifted 214 formula prices)."""
+    (the ceiling) from any (owner, 2026-11-17: the fair price must not be skewed up; one worse Red Guiltian sold once at
+    99,999 had lifted 214 formula prices)."""
     lo, hi = np.full(D.n, -np.inf), np.full(D.n, np.inf)
     lo_c, hi_c = np.full(D.n, -1), np.full(D.n, -1)
     cell = np.array([r["cell"] for r in D.rows])
@@ -364,8 +364,7 @@ def main(pkl, db_path, cache=None):
     check(D, "r, lam, n0, the gaps", {f"r {r} lam {lam} n0 {n0}": v for (r, lam, n0), v in grid.items()}, gap)
     print(f"  -> kept: r {R}, lam {LAM}, n0 {N0} (the check's best on every sale: {best})")
     F = X.formula(R, LAM)
-    fin, G = X.price(F, N0)
-    fin, G, Fr = fin + lf, G + lf, F + lf
+    fin, Fr = X.price(F, N0)[0] + lf, F + lf
 
     # ---- a. the table -------------------------------------------------------------------------------------------
     print("\n== a. round two's final against the formulation as written")

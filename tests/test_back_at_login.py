@@ -1,8 +1,8 @@
-"""A cut-off game is noticed at once from the recording (owner, 2026-11-17: "no time wasted just get back in asap"):
-packet_proxy writes "login_server" when the game connects to the login server (its 52-byte greeting), packet_shop.
-back_at_login() is True when that came after the latest map load, and login.check_connected() raises Disconnected.
+"""A cut-off game is noticed at once from the recording (owner, 2026-11-17): packet_proxy writes "login_server"
+when the game connects to the login server (its 52-byte greeting), packet_shop.back_at_login() is True when that came
+after the latest map load, and login.check_connected() raises Disconnected.
 A channel change (a new map load, no login server) and a login (a map load after it) are not a cut. With no recording,
-room_mover.map_name_now's screen look does it (was tests/test_disconnect.py). Offline.
+room_mover.map_name_now's screen look does it. Offline.
 
     python tests/test_back_at_login.py      ends with FAILURES: n
 """
@@ -13,6 +13,7 @@ import tempfile
 import time
 
 import numpy as np
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import login  # noqa: E402
@@ -61,8 +62,7 @@ ps.FEED = None
 checks.append(("no recording: not known, no Disconnected", (ps.back_at_login(), cut()), (None, False)))
 
 # -- no recording, the screen's way (room_mover.map_name_now): no map name and no game status bar (twice, 0.5 s apart) is
-#    the login screens, Disconnected at once (owner, 2026-11-15: "it should automatically fix that and go right back to
-#    scraping"; the mover read map names on the login screen for 1.5 min)
+#    the login screens, Disconnected at once (owner, 2026-11-15; the mover read map names on the login screen for 1.5 min)
 frame = np.full((768, 1366, 3), 90, np.uint8)
 saved = (sr.grab, rm.read_map_text, login.in_game, rm.time.sleep, sr.capture_path, rm.cv2.imwrite)
 sr.grab = lambda hwnd: frame
@@ -84,10 +84,4 @@ try:
 finally:
     sr.grab, rm.read_map_text, login.in_game, rm.time.sleep, sr.capture_path, rm.cv2.imwrite = saved
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

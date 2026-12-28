@@ -1,4 +1,4 @@
-import pandas as pd, numpy as np
+import pandas as pd
 names=['B0_owner_mean_std','B1_median20','B2_spec_blend','robust_ewma_v2_flow','kalman_smooth_q0.1_qb_kseg','hier2_smoothest','cq_v4_outcomes_book_mix','KS_v2']
 short=['B0','B1','B2','EWMA2','KAL','HIER','CQ4','KS2']
 rows={}
@@ -9,7 +9,7 @@ for n,s in zip(names,short):
         for kd,ss in [('seen',sub[sub.seen]),('sofs',sub[~sub.seen])]:
             for b in range(4):
                 x=ss[ss.block==b].e; r[f'{seg}_{kd}_b{b}']=x.median()
-    # per-item median abs error, heavy tail share
+    # heavy tail share of the sales, coverage of +-1 sigma (%)
     r['share|e|>0.3']=(E.e.abs()>0.3).mean()*100
     r['cov_seen1']=(E[E.seen].z.abs()<1).mean()*100; r['cov_sofs1']=(E[~E.seen].z.abs()<1).mean()*100
     rows[s]=r

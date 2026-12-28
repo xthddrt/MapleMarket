@@ -1,6 +1,5 @@
 # Final rule check: MU=700 fixed, k = max(0, k1 - 0.15 log2(M/1M)), k1 0.10 / 0.20; fixed vs adaptive sale hours; L=3 vs 6;
 # against the best simple pair and the current rule. Then the 36-slot variants.
-import sys
 src=open('/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck/s8b_robust.py').read().split('L=3\n')[0]; exec(src)
 import buy_rule; mf=feed_params()
 def kM(M,extra): return max(0.0,(0.20 if extra else 0.10)-0.15*np.log2(M/1e6))

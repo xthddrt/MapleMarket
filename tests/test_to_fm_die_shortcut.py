@@ -1,10 +1,11 @@
 """maple_island.Player.die_and_revive, the owner's shortcut to the town on 10001020 (walk into the mobs until HP is 0,
-REVIVE IN TOWN): a mob up a ledge is reached by the terrain first, then walked into (owner, 2026-12-03, mini-4 :8 under
-the map's first ledge for 2 min while the pigs walked above: "there are ledges why isn't it jumping. fix that"). The
-terrain, the keys and the packets are stand-ins: no game. Prints each check and ends with "FAILURES: n"."""
+REVIVE IN TOWN): a mob up a ledge is reached by the terrain first, then walked into (owner, 2026-12-03: mini-4 :8 stood
+under the map's first ledge for 2 min while the pigs walked above). The terrain, the keys and the packets are stand-ins:
+no game. Prints each check and ends with "FAILURES: n"."""
 import os
 import sys
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "new-to-fm"))
@@ -90,10 +91,4 @@ did, said, new = run(mob_fh=25, mob_x=150)
 checks.append(("a mob on the ledge though nearly overhead: onto the ledge first all the same",
                did[0], ("walk_to", 2, 150)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print("ok  " if ok else "FAIL", name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

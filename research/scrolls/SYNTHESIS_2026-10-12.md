@@ -154,7 +154,7 @@ NX supply can't be farmed and fair works best on it, so keep it. But sell it qui
 - **Coverage changed during the snapshot.** Channels went from 8 to 18 on 10-09/10-10, and the gap between visits to a room grew from 1.9 h to 3.2 h by 10-12.
 - **Sale timing and sale counts are incomplete.** The 30% of scroll sales found already sold on a first visit have no sale time. Sell-through figures are lower bounds.
 - **Small groups.** Pet has 5–6 items, accuracy 5, speed/jump 3, HP/MP 4–7, evasion and crit 1 each.
-- **Our own trades are mixed into the market data** (about 2% of 10-12 scroll sales).
+- **Our own trades are mixed into the market data** (A.6).
 - **The game itself.** It matches MapleStory Classic Founder's Access: it opened Oct 6, Grand Launch is Oct 21, and the level cap is 100. A fan site says progress carries over to Grand Launch; Nexon hasn't confirmed it.
 
 **Measure next:**
@@ -165,12 +165,5 @@ NX supply can't be farmed and fair works best on it, so keep it. But sell it qui
 5. **Per-scroll demand at our price over the last 48 h,** logged daily, so the "3 a day" line can be tuned on more than one day.
 6. **After Oct 21,** rerun these scripts on a fresh snapshot.
 
-Scripts (new and read-only; no existing file was changed and nothing was committed), all in `C:\Users\richa\MapleMarket\research\scrolls\`:
-- wf_fairbias.py
-- wf_semantics.py
-- wf_fairwalk.py
-- wf_sellprob.py
-- wf_appreciation.py
-- wf_depth.py
-- wf_scrollecon.py
-- wf_reviewecon.py
+Scripts (read-only), in `research/scrolls/`: wf_fairbias.py, wf_semantics.py, wf_fairwalk.py, wf_sellprob.py,
+wf_appreciation.py, wf_depth.py, wf_scrollecon.py, wf_reviewecon.py.

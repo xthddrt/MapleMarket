@@ -1,6 +1,6 @@
 # Can we tell, while a shop is still being set up, that it will hold a 250k+ deal? Every new shop instance of the two
-# days with room-visit history; what is known at its first sighting; lift tables and a top-slice capture.
-import sys, json, collections, bisect, math, re
+# days with room-visit history; what is known at its first sighting; lift tables.
+import sys, json, collections, bisect
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 deals = json.load(open(D + "deals.json")); sess = json.load(open(D + "sellers.json"))
 crash = lambda d: d["kind"] == "stars" and ts("2026-12-08T18:00:00Z") <= d["t"] <= ts("2026-12-09T18:00:00Z")

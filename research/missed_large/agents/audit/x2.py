@@ -55,8 +55,6 @@ for e in E:
     for o in by_key.get(e["key"], []):
         rows.append((ml.ts(o["seen_at"]) - ml.ts(e["first_seen"]), e, o))
 rows.sort(key=lambda r: r[0])
-for d, e, o in rows:
-    ep = ml.edge.__globals__  # noqa
 print("  n pairs", len(rows), "hist of dt:", C("%+d h" % round(d / 3600) if abs(d) > 1800 else "%+d min" % round(d / 60) for d, e, o in rows).most_common(40))
 import buy_rule
 for d, e, o in rows[:60]:

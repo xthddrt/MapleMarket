@@ -1,16 +1,13 @@
-"""Buying to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
-trigger if its a good enough order ... have all those items classified as npc sell. so anytime before a shop is open
-you go to npc to sell them if theres atleast 25k of liquidation value or more ... some sort of discount factor based
-on total fair price (in this case npc price)"). Offline: the NPC S-curve (buyer.npc_share / npc_buy), the scraper's
-order (buyer.on_page -> npc_offer), the buyer's check of it (order_units), the items we sell to an NPC
-(store.npc_sell / plan) and the NPC trip at any amount (npc_trip.sell_held; 25,000+ until 2026-12-16).
+"""Buying to sell to an NPC (owner, 2026-11-25). Offline: the NPC rule (buyer.npc_share / npc_buy), the scraper's order
+(buyer.on_page -> npc_offer), the buyer's check of it (order_units), the items we sell to an NPC (store.npc_sell / plan)
+and the NPC trip at any amount (npc_trip.sell_held).
 
     python tests/test_npc_buying.py      ends with FAILURES: n
 """
 import os
-import time
 import sys
 import tempfile
+from conclude import conclude
 
 TMP = tempfile.mkdtemp()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -28,13 +25,8 @@ buyer.traded = lambda iid: iid in TRADED
 import trade_items  # noqa: E402
 trade_items.NOT_TRADED.clear()   # (this test's own traded items, TRADED; the not-traded list: tests/test_not_traded.py)
 
-# the rule: at least 25% under the NPC price, and the lot brings NPC_MIN_PROFIT or more there over its cost, the whole
-# lot's: 15,000 (owner, 2026-12-12: "reduce npc lot min to 15k"; OWNER_DECISIONS 200); 25,000 from 2026-12-10 ~17:00
-# ("Lots bought to sell to NPC set it to 25k minimum"; OWNER_DECISIONS 163); 50,000
-# that afternoon ("a temporary thing min 50k profit to go on buy trip ... for all trades"); 15,000 from 2026-12-10
-# ("increase minimum profit needed from 10k to 15k for all buy order across everything"), 10,000 from 2026-12-07, 15,000
-# from 2026-12-03, 10,000 from 2026-11-26): more edge for a smaller lot
-# 10,000 since 2026-12-13 (owner: "npc lot you can reduce profit needed to 10k as well"; OWNER_DECISIONS 201)
+# the rule: at least 25% under the NPC price, and the whole lot brings NPC_MIN_PROFIT or more there over its cost (owner,
+# 2026-12-13; OWNER_DECISIONS 201): more edge for a smaller lot
 checks.append(("NPC_MIN_PROFIT: 10,000, a whole lot's", buyer.NPC_MIN_PROFIT, 10_000))
 share = {v: round(buyer.npc_share(v), 2) for v in (5000, 20000, 50000, 60000, 100000, 200000, 400000)}
 checks.append(("npc_share by the offer's total NPC value", share,
@@ -71,8 +63,7 @@ checks.append(("order_units: the order still a buy: all its units", buyer.order_
 checks.append(("... one of 150 units (7,500 more): declined", buyer.order_units(dict(o, units=150))[0], 0))
 checks.append(("... at 80 each: declined", buyer.order_units(dict(o, price=80))[0], 0))
 
-# the store: only what was bought to sell to an NPC goes there (owner, 2026-11-29: "make it such that only those ever
-# bought for npc sell can ever be sold to npc. and nothing else"), by the buys' purpose in logs/buys.jsonl
+# the store: only what was bought to sell to an NPC goes there (owner, 2026-11-29), by the buys' purpose in logs/buys.jsonl
 import store_policy  # noqa: E402
 store_policy.BUY_LOG = os.path.join(TMP, "buys.jsonl")
 with open(store_policy.BUY_LOG, "w", encoding="utf-8") as f:
@@ -107,9 +98,8 @@ checks.append(("... no equipment table: the copy bought for the NPC still is, no
                (store.npc_sell("equip", 1050028, {"serial": "aaaaaaaaaa000000"}), store.npc_sell("equip", 1040067, {})),
                (True, False)))
 import sync_client  # noqa: E402
-# only NPC buys ever go to an NPC (owner, 2026-12-10, decision 177: "lets turn this sell to NPC off now ... it was a 1 off.
-# don't have it anywhere near live code except selling what was designated as npc buys"): equipment worth 60,000 or
-# less (decision 169), the owner's npc_only serials and the one-off sell-all trip are gone
+# only NPC buys ever go to an NPC (owner, 2026-12-10; OWNER_DECISIONS 177): not cheap equipment, nor serials in config's
+# npc_only, nor all we hold
 sync_client.load_config = lambda: {"npc_only": ["3cb6049d40d06903"]}
 _ep = store._equip_price
 store._equip_price = lambda iid, copy, ours=(): {"fair": 30_000.0, "fair_formula": 30_000.0} if copy.get("k") else None
@@ -122,14 +112,10 @@ checks.append(("... the rules themselves gone from live code",
                + [hasattr(npc_trip, n) for n in ("sell_all_due", "SELL_ALL_FROM", "owner_held")], [False] * 6))
 store._equip_price = _ep
 
-# the store's slots: an NPC buy with a market price is listed only in a slot nothing else needs (owner, 2026-11-29: "if it
-# ever gets listed then list it. but it is the bottom of the barrel priority vs nx and scrolls then equipments + stars")
+# the store's slots: an NPC buy with a market price is listed only in a slot nothing else needs (owner, 2026-11-29)
 sync_client.get = lambda cfg, path, timeout=0: {"items": []}   # (the trip's feed: none here unless a test says so)
-store.partner_held_ids = lambda: set()
 ore = {"slot": 0, "name": "Black Crystal Ore", "count": 45, "item_id": 4020008}
-import trade_items  # noqa: E402
-# (18 stat scrolls we buy: one on the not-traded list goes to an NPC, trade_items.not_traded)
-bought = [i for i in range(2040000, 2050000) if not trade_items.not_traded(i)][:18]
+bought = range(2040000, 2040018)   # (18 stat scrolls)
 scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": bought[i]} for i in range(18)]
 feed = {4020008: {"fair": 3119.0}, **{bought[i]: {"fair": 50_000.0 + i} for i in range(18)}}
 store_policy._buys = lambda: []
@@ -147,7 +133,7 @@ checks.append(("the NPC trip: an NPC buy the store will list stays (no trip)",
                (npc_trip.sell_held(None, log=lambda m: None), trips), (0, [])))
 sync_client.get = lambda cfg, path, timeout=0: {"items": []}
 
-# the trip: whatever it brings at the NPC (OWNER_DECISIONS 254; from 25,000 until 2026-12-16)
+# the trip: whatever it brings at the NPC (OWNER_DECISIONS 254)
 trips = []
 inv = lambda n: (lambda tab: {"etc": [{"slot": 0, "name": "Orihalcon Ore", "count": n, "item_id": 4010005}]}.get(tab, []))
 npc_trip.trip = lambda hwnd, items, log: trips.append(items) or 100 * len(trips)
@@ -160,9 +146,4 @@ store.server_tab = inv(250)
 checks.append(("250 ores (25,000): the trip, every unit", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
                (100, [[("etc", "Orihalcon Ore", 250, 100, 0)]])))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -71,18 +71,10 @@ def _sd(d, seg):
     return d.get(seg, d.get('default'))
 
 
-def _codes(*cols):
-    """Factorize string columns jointly-consistent (one code space per column)."""
-    return [pd.factorize(c)[0].astype(np.int64) for c in cols]
-
-
 def outcome_table(ev):
     """All quote outcomes known in `ev` (one row per reading whose next look is known and unambiguous):
-    key, t_obs, v (= valid_until, knowledge time), a (ask lp), g (gap, days), y (1 sold / 0 unsold).
-      sold   (1): no reading of the lineage at v, and a sale of the key known at v at the same price; or the
-                  same slot read again at v with fewer items (partial)
-      unsold (0): the lineage is read again at v (still listed, relisted, repriced)
-      otherwise (withdrawn, shop gone): dropped as ambiguous. valid_until NaN (unknown yet): dropped."""
+    key, t_obs, v (= valid_until, knowledge time), a (ask lp), g (gap, days), y (1 sold / 0 unsold,
+    as defined in the module docstring, 2). Ambiguous and still unknown ones (valid_until NaN) are dropped."""
     q = ev.quotes
     cols = ['key', 't_obs', 'v', 'a', 'g', 'y']
     if len(q) == 0:
@@ -253,7 +245,7 @@ class CensoredQuoteFair(Forecaster):
         wo = self.w_out if self.use_outcomes else 0.0
         wa = self.w_ask if self.use_asks else 0.0
         wb = self.w_book if self.use_book else 0.0
-        S, O2, A2 = self._collect(ev, wo, wa, self.adaptive_alpha, wb)
+        S, _, _ = self._collect(ev, wo, wa, self.adaptive_alpha, wb)
         ok = (S.n >= 10).values
         self.prepare(ev)
         self.c_out = 0.0

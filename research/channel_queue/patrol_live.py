@@ -14,7 +14,7 @@ V = [(ts(s), m, ch, room, cid, {x["shop_id"] for x in json.loads(ss)}) for cid, 
      if ts(s) >= T0]
 V.sort()
 smx = db.execute("SELECT MAX(id) FROM scans").fetchone()[0]
-read, sold = {}, {}                             # (channel, shop) -> first read; its sold-on-first-sight lines then
+read = {}                                       # (channel, shop) -> (first read, scan id)
 for sid, at, ch, shop in db.execute("SELECT id, scanned_at, channel, shop_id FROM scans WHERE id > ? AND shop_id IS NOT NULL", (smx - 400000,)):
     t = ts(at)
     if t < read.get((ch, shop), (9e18,))[0]:

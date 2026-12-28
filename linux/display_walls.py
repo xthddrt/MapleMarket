@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""Every game display on this PC walled off from every other (owner, 2026-12-02: "each new sandbox and wayland display should
-have a full completely walled off and separate everything. so there is never any overlap. so no more copying any from anything
-in one to another when you create a new sandbox wayland"; "this should apply to existing 3 account one pc like home1 and home2
-as well").
+"""Every game display on this PC walled off from every other: nothing shared, nothing copied from one to another. It holds for the
+displays made before the rule too (owner, 2026-12-02).
 
 A display's own, all made from nothing by linux/new_display.sh: its checkout, Wine prefix, Chrome folder, sandbox state (its
 accounts' identities and game marks) and VPN tunnel. A copied Wine prefix carries values made once, at the prefix's first
-start, and never changed after (2026-12-02: identical in each of HOME-1's three displays, all copies of one prefix, and in
-mini-4's :6, a copy of the blocked z561's):
-  mntemp        C:\\ProgramData\\mntemp: 16 bytes the game writes at its first start (one second before its anti-cheat
-                installs its service), made from the account's identity, not at random: the same account on a prefix built
-                fresh writes the same 16 bytes again (HOME-2 :5, 2026-12-03: its new prefix's equal to the one its first start
-                wrote on 11-27; the other accounts' new ones each their own). Two accounts' in-use prefixes with one: a copy
+start, and never changed after (2026-12-02: HOME-1's three displays, copies of one prefix, had the same ones):
+  mntemp        C:\\ProgramData\\mntemp: 16 bytes the game writes at its first start, made from the account's identity, not at
+                random: the same account on a prefix built fresh writes the same 16 bytes again (HOME-2 :5, 2026-12-03). Two
+                accounts' in-use prefixes with the same ones: a copy
   launcher_key  the launcher's encryption key (its Local State's os_crypt.encrypted_key, random per install)
   video_id      Wine's id for the graphics card (system.reg, ...\\Device Parameters, "VideoID"), made by wineboot
   audio_id      Wine's ids for the sound devices (user.reg, winealsa.drv\\devices, "guid")
@@ -20,9 +16,8 @@ random install value (chrome_key) the same way.
 
 The game's marks in user.reg (maple_ur, the device stamp maple_hf2 with the account number it was issued to, maple_te;
 linux/sandbox_identity.py keeps each account's set) are compared across every account on this PC, and each account's identity
-(linux/sandbox_identity.py: machine-id, MAC, host name, MachineGuid, board, install date) too: the same value for two accounts
-links them. On prefixes built fresh, a mark the game makes the same for two accounts comes from this PC itself (its hardware),
-not from a copy (owner: "if that still keeps a link of sorts, then most likely it is the hardware itself").
+(IDENTITY below) too: the same value for two accounts links them. On prefixes built fresh, a mark the game makes the same for
+two accounts comes from this PC itself (its hardware), not from a copy.
 
     python3 linux/display_walls.py                  every prefix, Chrome folder and account on this PC, and what any two
                                                     share (exit 1 if anything)
@@ -51,8 +46,7 @@ not from a copy (owner: "if that still keeps a link of sorts, then most likely i
                                                     every checkout's config path into OLD made to name NEW (a buyer's
                                                     "crawl_db"), each change one line
 
-The report also checks the checkouts' configs (config_walls): a config that is a link to another checkout's, and a machine name,
-Google account or Wine prefix named by two checkouts, are shared; every display's are its own.
+The report also checks what the checkouts' configs share (config_walls).
 
 The limit (owner, 2026-12-02: "all mini-pcs and work-pc can have at most 2 full sandbox displays. and home- can have atmost 4. so
 anything that is not used needs to be deleted for storage purposes. so building a new one if you are at limit inform owner and they
@@ -132,8 +126,8 @@ def chrome_key(folder):
 
 def chrome_folders():
     """{path: in use}: every display's Chrome folder (in use), and any other ~/.config/google-chrome-maple* folder (not in use: set
-    aside by a rebuild, or retired). A set-aside copy counts for nothing: it no longer runs (WORK, 2026-12-02: with it counted, the
-    second display rebuilt had its own Chrome folder set aside too, and lost its Google sign-in)."""
+    aside by a rebuild, or retired). A set-aside copy no longer runs and counts for nothing: counted, it made the next display
+    rebuilt lose its own Chrome folder and Google sign-in (WORK, 2026-12-02)."""
     used = {_real(chrome_folder(n)) for n in displays()}
     found = {_real(p) for p in glob.glob(os.path.join(HOME, ".config", "google-chrome-maple*")) if os.path.isdir(p)}
     return {p: p in used for p in sorted(used | found) if os.path.isdir(p)}
@@ -142,7 +136,7 @@ def chrome_folders():
 def chrome_shares(folder):
     """The Chrome folders in use, other than folder, with folder's install value: copies of it, or it of them."""
     k = chrome_key(folder)
-    return [m for m, used in chrome_folders().items() if used and m != _real(folder) and k and chrome_key(m) == k] if k else []
+    return [m for m, used in chrome_folders().items() if used and m != _real(folder) and chrome_key(m) == k] if k else []
 
 
 def chrome_folder(n):
@@ -197,8 +191,7 @@ def displays():
 def prefixes():
     """{path: in use} of every Wine prefix on this PC: the ones a checkout's config or a display names (in use), and any other
     ~/.wine-nexon* folder (not in use: retired, or set aside by a rebuild)."""
-    used = {_real(c["wine_prefix"]) for cfg in glob.glob(os.path.join(HOME, "*", "config.local.json"))
-            for c in [_json(cfg) or {}] if c.get("wine_prefix")}
+    used = {_real(c["config"]["wine_prefix"]) for c in configs().values() if c["config"].get("wine_prefix")}
     used |= {d["prefix"] for d in displays().values() if d["prefix"]}
     found = {_real(p) for p in glob.glob(os.path.join(HOME, ".wine-nexon*")) if os.path.isdir(os.path.join(p, "drive_c"))}
     return {p: p in used for p in sorted(used | found) if os.path.isdir(p)}
@@ -336,7 +329,7 @@ def label(acct):
     return (acct[:4] + "…") if acct and acct != "default" else (acct or "?")
 
 
-# ---- the two commands
+# ---- check and report
 
 def check(n, prefix):
     """(exit code, lines) for display :n about to start on prefix; see the header."""
@@ -344,9 +337,8 @@ def check(n, prefix):
     state = state_folder(n)
     lines, code = [], 0
     fresh, why = born_fresh(state, prefix)
-    # (only the prefixes in use: a set-aside one no longer runs, as for Chrome folders. The same account's mntemp comes back on
-    #  its new prefix (above), so its own old one, set aside, shares it: HOME-2 :5 was refused a start for that, 2026-12-03 13:23,
-    #  its VPN exit changed and the sandbox started again; owner: "check that all the runners are scraping data properly")
+    # (only the prefixes in use: an account's own old prefix, set aside, has the mntemp of its new one (header); HOME-2 :5 was
+    #  refused a start for that, 2026-12-03)
     others = [p for p, used in prefixes().items() if used and p != prefix]
     copied = shares(prefix, others)
     for other, same in copied:
@@ -379,16 +371,12 @@ def report():
     lines, bad = [], 0
     for p, used in ps.items():
         n = by_prefix.get(p)
-        fresh = born_fresh(state_folder(n), p) if n else (False, "no display")
+        fresh, why = born_fresh(state_folder(n), p) if n else (False, "no display")
         lines.append(f"{p}  " + (f":{n}" if n else "-") + ("" if used else " (not in use)")
-                     + (f"  built fresh {read_birth(state_folder(n)).get('made')}" if fresh[0] else "  NOT built fresh"))
-    seen = set()
-    for p in ps:
-        for other, same in shares(p, [q for q in ps if q != p]):
-            pair = tuple(sorted((p, other)))
-            if pair in seen:
-                continue
-            seen.add(pair)
+                     + (f"  {why}" if fresh else "  NOT built fresh"))
+    paths = list(ps)
+    for i, p in enumerate(paths):
+        for other, same in shares(p, paths[i + 1:]):
             live = ps[p] and ps[other]
             bad += live
             lines.append(f"{'SHARED' if live else 'shared'}  {p} and {other}: the same {', '.join(same)}"
@@ -413,7 +401,7 @@ def report():
             for m, e in ds.items():
                 ey = _json(os.path.join(e["state"], "exit-region.json")) or {}
                 if m > n and ey.get("ip") == ex["ip"] and not ey.get("no_vpn"):
-                    # (allowed: owner, 2026-12-03, "vpn shared is fine i dont care about that"; shown, not counted)
+                    # (allowed: owner, 2026-12-03; shown, not counted)
                     lines.append(f"note    :{n} and :{m} were last on the same VPN exit (allowed)")
     walls, notes = config_walls()
     bad += len(walls)
@@ -437,8 +425,7 @@ def report():
     return (1 if bad else 0), lines
 
 
-LEGACY_INSTALLER = os.path.join(HOME, ".cache", "maple-market", "NexonLauncherSetup.exe")   # (one for every display, until
-# 2026-12-03: each display downloads its own now, linux/new_display.sh)
+LEGACY_INSTALLER = os.path.join(HOME, ".cache", "maple-market", "NexonLauncherSetup.exe")   # (every display's until 2026-12-03)
 
 
 def config_walls():
@@ -469,10 +456,9 @@ def config_walls():
     if os.path.exists(LEGACY_INSTALLER):
         notes.append(f"unused  {LEGACY_INSTALLER}: one installer for every display, from before 2026-12-03 (each display "
                      f"downloads its own now): rm {LEGACY_INSTALLER}")
-    # (a path in one display's config into another display's checkout: SHARED. But a buyer's "crawl_db", a scraper's database
-    #  on the same PC read directly (read-only), for its fallback room list, space chances and where shops stand: allowed,
-    #  shown (HOME-1 :8 reading :6's; owner, 2026-12-03: "so it sounds like a non issue"). The PC's own checkout counts only
-    #  for its data, its code is everyone's)
+    # (a path in one display's config into another display's checkout: SHARED. But a buyer's "crawl_db", the database of a scraper
+    #  on the same PC, read only: allowed, shown (owner, 2026-12-03). The PC's own checkout counts only for its data, its code
+    #  is everyone's)
     for co, c in cs.items():
         if c["link"]:
             continue
@@ -497,9 +483,8 @@ DATA = ("logs", "captures", "exports", "web_lists", "sync_state.json", "room_vie
 
 def _is_data(rel):
     """A path, relative to a checkout, that is a display's data there (DATA, or a top-level database)."""
-    top = rel.split(os.sep)[0]
     return (any(rel == d or rel.startswith(d + os.sep) for d in DATA)
-            or (os.sep not in rel and re.search(r"\.db(-wal|-shm|-journal)?$|^market\.db\.before-", top) is not None))
+            or (os.sep not in rel and re.search(r"\.db(-wal|-shm|-journal)?$|^market\.db\.before-", rel) is not None))
 
 
 def config_paths(c):
@@ -549,9 +534,9 @@ def users(paths):
 
 
 def units(paths):
-    """[{unit, timer, active, cwd, argv, calendar, memory_max}] of this user's systemd services whose working folder or command
-    is in one of paths (a transient timer's service: mm-buyer-report-N, made with systemd-run in a checkout), with the timer
-    that starts it: what a move of them breaks at its next start."""
+    """[{unit, timer, active, cwd, argv, calendar, memory_max, transient}] of this user's systemd services whose working
+    folder or command is in one of paths (a buyer's mm-buyer-report-N, linux/buyer_report_timers.sh),
+    with the timer that starts it: what a move of them breaks at its next start."""
     import subprocess
     roots = [_real(p) for p in paths]
     under = lambda x: any(x == r or x.startswith(r + os.sep) for r in roots)   # noqa: E731
@@ -575,7 +560,7 @@ def units(paths):
         argv = re.search(r"argv\[\]=(.*?) ;", s.get("ExecStart", ""))
         argv = argv.group(1).split() if argv else []
         wd = s.get("WorkingDirectory", "")
-        if not (under(_real(wd)) if wd.startswith("/") else False) and not any(a.startswith("/") and under(_real(a)) for a in argv):
+        if not any(a.startswith("/") and under(_real(a)) for a in [wd, *argv]):
             continue
         timer = next((t for t in s.get("TriggeredBy", "").split() if t.endswith(".timer")), "")
         cal = ""
@@ -607,7 +592,7 @@ def restart_command(u, old, new):
 def display_units(n, old, main=False):
     """units(old) that are display :n's. In the PC's own checkout (main) only those named for :n (mm-buyer-report-5, mm5-...)
     or running a display's program there (buyer_report.py, task_runner.py, keep_runner.sh, sync_client.py): the PC's own
-    (HOME-1's tab refresh, the feed backup) stay where they are."""
+    (as the shift timer, mm-shift-follow) stay where they are."""
     out = []
     for u in units([old]):
         named = re.search(rf"(^|\D){n}(\D|$)", (u["timer"] or u["unit"]).rsplit(".", 1)[0]) is not None
@@ -678,8 +663,8 @@ def running(n, checkout=None):
 
 
 def checkout_of(n):
-    """Display :n's checkout: the one whose config names its prefix (STATE/prefix, written at each start). None when no checkout
-    here names it. Not ~/MapleMarket-N by its number: on HOME-2 ~/MapleMarket-5 is :9's, and :5 runs in ~/MapleMarket."""
+    """Display :n's checkout: the one whose config names its prefix (STATE/prefix, written at each start), not ~/MapleMarket-N
+    by its number (header). None when no checkout here names it."""
     d = displays().get(str(n))
     return d["checkout"] if d else None
 
@@ -707,7 +692,7 @@ def others(n):
     return out
 
 
-DEFAULT_MAX_DISPLAYS = 2   # (WORK; the Minis set "max_displays": 3, the HOME PCs 4)
+DEFAULT_MAX_DISPLAYS = 2   # (no "max_displays" set; the Minis and WORK set 3, the HOME PCs more)
 
 
 def max_displays():

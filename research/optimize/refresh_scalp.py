@@ -1,4 +1,5 @@
-"""Refresh the Scalp and Backtest tabs on the newest data, end to end, with no manual steps.
+"""Refresh the Scalp and Backtest tabs on the newest data, end to end, with no manual steps. That refresh is retired
+(owner, 2026-10-13): main() stops at once without --fair, --feed or --freeze-only, so server mode doesn't run either.
 
 This PC (the default):
   1. fetch     deploy/fetch_central.py: a consistent copy of the server's database -> central/central.db
@@ -23,8 +24,9 @@ This PC (the default):
                folder, checked, then swapped in
      then research/fairprice/export_fair.py -> central/fair_web (the Fair price tab: every item's history)
   5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp fair
-  --fair: only the Fair price tab (fetch, freeze, fair events, export fair, push fair: ~10-12 minutes); what
-  refresh_tabs.cmd runs (owner, 2026-10-11: the Scalp and Backtest tabs take too long; the Fair tab is what matters)
+  --fair: only the Fair price tab (fetch, freeze, quote events, equipment model, export fair, export deviation, push:
+  ~10-12 minutes); what refresh_tabs.cmd runs (owner, 2026-10-11: the Scalp and Backtest tabs take too
+  long; the Fair tab is what matters)
 
     <repo>/.venv/bin/python <repo>/research/optimize/refresh_scalp.py
         [--push] [--no-fetch]   (--no-fetch: freeze the central/central.db already here)
@@ -109,7 +111,6 @@ TRIM = (
     ("crawl_shops", "DELETE FROM crawl_shops WHERE crawl_id NOT IN (SELECT id FROM crawls)"),
     ("channel_log", "DELETE FROM channel_log WHERE julianday(at) < :cut"),
     ("auto_exclusions", "DELETE FROM auto_exclusions WHERE scan_id NOT IN (SELECT id FROM scans)"),
-
 )
 KEEP_WHOLE = {"game_items", "item_kinds", "nx_boxes", "nx_box_items", "sales_rules", "uploads", "corrections",
               "deleted"}
@@ -195,8 +196,8 @@ LOCK_WAIT_S = 10 * 60   # how long freeze waits for research.db to be let go (Wi
 
 def _replace_waiting(a, b, wait_s=LOCK_WAIT_S):
     """os.replace(a, b), waiting while Windows says the file is in use (a reader holds it open: the money account's
-    store search reads research.db for a few minutes after a store opens, store.space_chances; 2026-10-16 10:28 and 4
-    times before, the feed failed on it). PermissionError after wait_s."""
+    store search reads research.db for a few minutes after a store opens, store.space_chances; the feed failed on it
+    5 times by 2026-10-16). PermissionError after wait_s."""
     end, told = time.time() + wait_s, False
     while True:
         try:
@@ -374,8 +375,7 @@ def main(argv=None):
                          "the 6-hourly Fair tab task waits for the 15-minute feed run (deploy/setup_fair_task.cmd)")
     args = ap.parse_args(argv)
     if not (args.fair or args.feed or args.freeze_only):
-        # (the Scalp and Backtest tabs are retired, owner 2026-10-13: "you can just retire backtest and scalp update
-        # and the tabs from the webpage themselves. i don't use that anymore only use fair price now")
+        # (the Scalp and Backtest tabs are retired: owner, 2026-10-13)
         print("refresh_scalp: the Scalp and Backtest refresh is retired; --fair (the Fair price tab) and --feed (the "
               "pricing feed) still run", flush=True)
         return 0
@@ -447,7 +447,7 @@ def main(argv=None):
                            "--keep-days", f"{keep_days:g}"], env)
         else:
             central_db = os.path.join(CENTRAL, "central.db")
-            if not args.no_fetch:   # (--fair: only the rows added since the last fetch, into research.db too: 7-11 s, was 68-198)
+            if not args.no_fetch:   # (--fair: only the rows added since the last fetch, into research.db too: 7-11 s)
                 run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")]
                     + (["--delta", "--also", research_db] if args.fair else []), env)
             sys.path.insert(0, os.path.join(REPO, "deploy"))
@@ -493,7 +493,7 @@ def main(argv=None):
                 extras = threading.Thread(target=_extras, name="feed extras")
                 extras.start()
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
-            # (the Deviation tab: with the Fair tab since 2026-11-19, below; it needs the feed no more)
+            # (the Deviation tab: with the Fair tab, below)
             if args.push:
                 run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
             log(f"=== feed {'pushed' if args.push else 'made'} in {time.time() - t0:.0f} s"

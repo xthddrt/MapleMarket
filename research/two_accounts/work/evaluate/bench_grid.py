@@ -2,7 +2,7 @@
 scored on the main seeds 0-11 (no in-sample pick). Writes bench_grid.csv."""
 import sys, os, itertools
 sys.dont_write_bytecode = True
-import numpy as np, pandas as pd
+import pandas as pd
 from multiprocessing import Pool
 E = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, E)
 from sim import prep, arrivals, simulate

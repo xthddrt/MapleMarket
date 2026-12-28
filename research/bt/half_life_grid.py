@@ -1,7 +1,6 @@
-"""The medians' half-life settings against the blended fair's miss (owner, 2026-12-14: "H = N/8, kept between 3 and 20 for
-sales and 3 and 50 for quotes. can we test this to see what is the best fit over all the data we have now ... the 6*H
-points limit i again feel like its arbitary. and the limit of 3 and 20. can we test no limit, or limit of 1.5 or 2 as a
-min"; "also yes test faster half-lives").
+"""The medians' half-life settings against the blended fair's miss (owner, 2026-12-14: is H = N/8, kept in 3-20 for sales
+and 3-50 for quotes, the best fit over all the data; are those limits and the 6H points arbitrary; test no floor, 1.5 or
+2, and faster half-lives).
 
 A spec overrides live's settings, comma-separated:
   sd, qd   H = N / d for sales / quotes (live 8, 8)
@@ -11,9 +10,8 @@ A spec overrides live's settings, comma-separated:
   sh, qh   N's half-life in days for the sales / quotes side only (overrides hd for that side)
   w        the window: live max(6H, 20); 6h: 6H, no 20 floor (a point 6 half-lives back weighs 1.6%); k: the newest 6 x the
            side's cap (the fair of 2026-12-14, OWNER_DECISIONS 215: 60 sales, 300 quotes)
-  qx       the ask cap (WORK for the owner, 2026-12-14: "ask it to backtest all data with it across all items we trade"): a
-           quote over qx x its group's sales median as of its time (this spec's sales settings; none before a sale) is
-           dropped, out of the quote median and Nq
+  qx       the ask cap (WORK for the owner, 2026-12-14): a quote over qx x its group's sales median as of its time (this
+           spec's sales settings; none before a sale) is dropped, out of the quote median and Nq
 e.g. "sd16,sf1.5" or "hd2". Each spec's medians and N's are saved in <out>/<spec>.npz (a spec already there is not worked
 out again), then every spec in <out> is scored: the blended fair (C 10, live premiums) against each sale of a traded
 item, mesos-weighted at the going price of live's sales median: mean / 95th pct / bias, by kind, and on the first and
@@ -22,7 +20,6 @@ the second half of the days.
     MM_TAPE=... .venv/bin/python research/bt/half_life_grid.py <out folder> <spec> ... [--fit <spec> ...]
 (no spec: score only; --fit: refit C, premiums and a shift per kind for those specs)
 """
-import math
 import os
 import sys
 
@@ -144,8 +141,7 @@ def capped(data, name, p, h, spec):
         sel = kq == k
         d[int(k)] = (int((~keep[sel]).sum()), int(sel.sum()))
     R.HALF_D = h
-    out = R.side(qg[keep], qt[keep], qlp[keep])[1:]
-    return out
+    return R.side(qg[keep], qt[keep], qlp[keep])[1:]
 
 
 def score_cap(folder, rows, base, specs):
@@ -232,11 +228,10 @@ def score_all(folder, rows):
 
 
 def score_sides(folder, rows):
-    """Each side alone as the fair (owner, 2026-12-14: "i want to have a quotes fair as optimal as it can be and a sales
-    fair as optimal as you can have it. assuming you only can use one of the two"): the sales median S against the next
-    sale, and the quote median over its kind's premium, Q / p (p each kind's best for this spec: the mesos-weighted
-    median of log Q - log price, exact for the mean miss; fitted on the first half too, scored on the second). The
-    same sales for every spec (those with a sale / a quote before them: the settings don't change which)."""
+    """Each side alone as the fair, as good as it can be if only one could be used (owner, 2026-12-14): the sales median S
+    against the next sale, and the quote median over its kind's premium, Q / p (p each kind's best for this spec: the
+    mesos-weighted median of log Q - log price, exact for the mean miss; fitted on the first half too, scored on the
+    second). The same sales for every spec (those with a sale / a quote before them: the settings don't change which)."""
     specs = sorted(f[:-4] for f in os.listdir(folder) if f.endswith(".npz"))
     base = dict(np.load(os.path.join(folder, "live.npz")))
     d = dict(rows, S=base["S"].astype(np.float64))
@@ -277,7 +272,7 @@ def score_sides(folder, rows):
 def fit_specs(folder, rows, specs):
     """C and the premiums refit for each spec (c_grid.fit: exact premiums per C), then a shift per kind (the fair x a
     constant: the mesos-weighted median of log price - log fair), each fitted on the first half of the days and scored
-    on the second; beside them the all-days miss at live's C 10 + premiums and at the all-days refit (in-sample)."""
+    on the second; beside them the all-days miss at live's C 20 + premiums and at the all-days refit (in-sample)."""
     base = np.load(os.path.join(folder, "live.npz"))
     lp, kind = rows["lp"].astype(np.float64), rows["kind"]
     S0 = base["S"].astype(np.float64)

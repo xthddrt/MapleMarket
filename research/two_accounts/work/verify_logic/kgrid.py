@@ -4,7 +4,7 @@ import sys, os, itertools
 sys.dont_write_bytecode = True
 E = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, E); sys.path.insert(1, os.path.join(os.path.dirname(E), 'evaluate'))
-import numpy as np, pandas as pd
+import pandas as pd
 from multiprocessing import Pool
 from sim2 import prep, arrivals, simulate
 import rules as R

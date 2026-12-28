@@ -1,5 +1,5 @@
 # Features of every no-chance buy (replay.py's nochance.json), each from what was known before the point.
-import json, math, sys, bisect, statistics
+import json, sys, bisect, statistics
 sys.path.insert(0, "/home/bob/MapleMarket/.claude/worktrees/four-fair")
 import fair_formula as F
 D = "/tmp/claude-1000/s/661459137565/scratchpad/nochance/"

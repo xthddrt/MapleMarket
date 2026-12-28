@@ -7,7 +7,7 @@
     lo, hi = m.band('4000021', times, 0.10), m.band('4000021', times, 0.90)   # empirical-z quantiles
     path = m.path('4000021')                     # DataFrame for plotting (event times + 5-minute grid)
 
-Everything is log10 mesos per item; times are julian days. FAIR_V2.md (next to this file) explains the
+Everything is log10 mesos per item; times are julian days. FAIR_V2.md (one folder up) explains the
 method for the owner, the formulas, the hyperparameters and the evidence. In short:
 
   fair_k(t)  = I_g(t) + Y_k(t) + (share_seen(t) - lam) * gap_g
@@ -36,7 +36,6 @@ after the last event with time < t (searchsorted side='left') and evolves it in 
 result never depends on the other times of the batch. All per-item work is lazy (computed on the first
 predict of a key of that item), and prepare() only rebinds caches.
 """
-import os
 import sys
 
 import numpy as np
@@ -258,7 +257,7 @@ class FairModel(Forecaster):
         return fair, sig, np.where(ok, c + I, np.nan)
 
     def _share_at(self, times):
-        """Market-wide EW share of seen sales among the non-fat-finger sales known before t (ablation)."""
+        """Market-wide EW share of seen sales among the non-fat-finger sales known before t."""
         sh = self._index.get('_share')
         if sh is None:
             s = self.events.sales
@@ -382,9 +381,9 @@ class FairModel(Forecaster):
         return st.get(key)
 
     def _book_obs(self, key):
-        """Standing-book observations of one key: at every scan time and every known end time of a reading,
-        the q_pct weighted quantile of the live book (latest reading per lineage, scan time <= tau, not known
-        superseded at tau, age < age_cap_h), weights exp(-age / h_q). Returns (tau, Q, n_live)."""
+        """Standing-book observations of one key: at each observation time tau of the book_mode (see DEFAULTS),
+        the q_pct weighted quantile of the live book (latest reading per lineage, not known superseded at tau,
+        age < age_cap_h). Returns (tau, Q, n_live)."""
         p = self.p
         q = self.events.quotes_arrays(key)
         t = q['t'].astype(float)

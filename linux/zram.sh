@@ -7,18 +7,17 @@
 #   sudo linux/zram.sh --undo      zram off, the swap settings back to Ubuntu's (the package stays installed)
 #
 # The setting, and why:
-#   ALGO=zstd       ~3:1 (linux-B 12-12: 2.2:1 during a game's restart, 4:1 after) against lz4's ~2:1. Its CPU is spent
-#                   only while pages move in or out, which is near nothing while a game scrapes.
+#   ALGO=zstd       ~3:1 against lz4's ~2:1. Its CPU is spent only while pages move in or out, which is near nothing
+#                   while a game scrapes.
 #   PERCENT=50      zram holds up to half the RAM's size in pages (3.8 GB on 8 GB), which take a third of that in RAM.
 #                   More takes RAM from the games and CPU for compressing (MULTI_DISPLAY_PERFORMANCE.md, work-1).
 #   PRIORITY=100    zram is used before the disk swap file, which stays as overflow (never removed).
 #   vm.swappiness=100, vm.page-cluster=0 (/etc/sysctl.d/99-zram.conf): with swap in RAM, moving idle pages out is
 #                   cheap, and a page comes back alone (no read-ahead, which only pays on a disk).
 #   vm.compaction_proactiveness=0 (same file): the kernel stops moving pages around ahead of time to make big free
-#                   blocks (kcompactd, ~1% of a core on linux-B with zram; nothing a game asks for needs them ready;
-#                   it still compacts when an allocation needs it). Owner, 2026-12-12: "make it less cpu draining but
-#                   the exact same scraper outcome".
-# What it did: MINI_PC_MEMORY.md.
+#                   blocks (kcompactd, ~1% of a core on linux-B; nothing a game asks for needs them ready, and it still
+#                   compacts when an allocation needs it) (owner, 2026-12-12).
+# What it did: MULTI_DISPLAY_PERFORMANCE.md (linux-B, 2026-12-12).
 set -u
 PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin   # sysctl, swapon, zramctl (a service's session may have no sbin in its PATH)
 CONF=/etc/default/zramswap SYSCTL=/etc/sysctl.d/99-zram.conf

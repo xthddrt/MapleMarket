@@ -1,8 +1,8 @@
-"""spot_model: the v2 store-spot model (research/spotfind) as the live store search uses it (owner, 2026-10-13: "use the
-v2 model in the live store search"). Made-up rooms on the learned model file; nothing in the game. Prints each case and
-ends with "FAILURES: n"."""
+"""spot_model: the v2 store-spot model (research/spotfind) as the live store search uses it (owner, 2026-10-13).
+Made-up rooms on the learned model file; nothing in the game. Prints each case and ends with "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import spot_model as S
@@ -31,9 +31,4 @@ checks.append(("free places come one per stretch, most often taken first", [r fo
 checks.append(("a refusal inside a zone isn't a bad place for the search (allowed False drops it)",
                [b for b in (1161, 1152) if S.allowed(11, 207, b)], [1152]))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

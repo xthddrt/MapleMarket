@@ -1,7 +1,7 @@
 """The scrolls / NX style chart for the list-base rule (onegraph.py "list", 4 d, N+2): every replay offer at price / base
 against base (base = min(our list fair, cheapest unsold) x N / (N + 2)), the refitted S and the 0.80 cap; the bought
 ones marked; the live rule's curve (on its own, value-based base) dashed for reference."""
-import json, math, pickle, sys, importlib.util
+import json, math, pickle, importlib.util
 import numpy as np
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -40,8 +40,7 @@ ax.set_ylabel("Price ÷ base", color="#52514e")
 ax.set_title("Equipment on one graph, like scrolls and NX: base = what we expect to get", color="#0b0b0b", fontsize=13, loc="left")
 ax.legend(frameon=False, fontsize=9.5, loc="upper left", labelcolor="#0b0b0b", bbox_to_anchor=(0, 0.95))
 fig.tight_layout(); fig.savefig(f"{H}/onegraph_list.png", dpi=140, facecolor="#fcfcfb")
-c0 = sc["list_h4_a2"]["curve"]
-print("list h4 a2 share at 100k/300k/1m:", [round(float(S(math.log10(v), c0)), 2) for v in (1e5, 3e5, 1e6)])
+print("list h4 a2 share at 100k/300k/1m:", [round(float(S(math.log10(v), c)), 2) for v in (1e5, 3e5, 1e6)])
 for k_ in ("value_h4_a2", "list_h4_a2"):
     r = sc[k_]["1.0"]; pol = np.array(r["paid_over_list"]); cc = sc[k_]["curve"]
     at_cap = sum(1 for _, p, _, b, L, R in r["bought"] if float(S(math.log10(b), cc)) >= 0.7999)

@@ -1,7 +1,9 @@
 """Run the Scalp tab's hourly refresh ON the central server (systemd timer), over SSH like deploy/push_server.py.
-DRAFT (2026-10-10): written, not run yet. research/optimize/SERVER_REFRESH.md explains what runs where.
+DRAFT (2026-10-10): written, not run yet; the Scalp and Backtest tabs are retired since, and the hourly command
+(REFRESH) now only prints that and writes nothing.
+research/optimize/SERVER_REFRESH.md explains what runs where.
 
-    python deploy/setup_scalp_server.py [--host 99.79.85.228]            install: code, venv, work folder, units
+    python deploy/setup_scalp_server.py [--host HOST]                    install: code, venv, work folder, units
     python deploy/setup_scalp_server.py --update                         new research code only
     python deploy/setup_scalp_server.py --status                         timer, last runs' log, memory, swap
     python deploy/setup_scalp_server.py --disable                        stop the hourly runs (files stay)
@@ -10,19 +12,16 @@ DRAFT (2026-10-10): written, not run yet. research/optimize/SERVER_REFRESH.md ex
                                                                          the server has no swap
     ... --yes                                                            don't ask before doing it
 
-Every mode prints what it will do on the server and asks first (unless --yes). Needs the server's SSH key
-(~/.ssh/maple-lightsail.pem). What it does on install:
-  1. copies CODE (only the files the refresh imports, from this checkout; no caches, outputs or data) to
+Every mode prints what it will do on the server and asks first (unless --yes; --status only reads, so it
+doesn't ask). Needs the server's SSH key (~/.ssh/maple-lightsail.pem). What it does on install:
+  1. copies FILES (only what the refresh imports, from this checkout; no caches, outputs or data) to
      /srv/market/research (unpacked next to the old copy, then swapped in), owned by root, readable by all
-  2. apt: python3-venv; /srv/market/research-venv with research/requirements.txt (PINNED: numpy 2.0.2, pandas 2.3.3,
-     scipy 1.13.1 and pandas' own dependencies, binary wheels only: cp312 manylinux wheels exist for all three)
+  2. apt: python3-venv; /srv/market/research-venv with the pins of research/requirements.txt, binary wheels only
   3. /srv/market/research-work (owned by market): research.db (the trimmed frozen copy), caches, the run stamp
-  4. /etc/systemd/system/market-scalp.service (oneshot, User=market, Nice=19, idle I/O, MemoryMax=1200M,
-     MemorySwapMax=2G, TimeoutStartSec=20min) and market-scalp.timer (hourly, RandomizedDelaySec=120,
-     Persistent=true); enables the timer. The first run comes at the next hour (or: --status shows how to start one)
-The service writes /srv/market/data/scalp_web and /srv/market/data/backtest_web, each a symlink to a version folder
-next to it (scalp_web.v<time>), switched in one rename; the market app (User=market, review_server.py reads
-MARKET_ROOT/scalp_web and backtest_web per request) reads them. After this, don't push them from a PC any more:
+  4. market-scalp.service and market-scalp.timer (SERVICE, TIMER below: hourly, as market, at the lowest priority);
+     enables the timer. The first run comes at the next hour (or: --status shows how to start one)
+The service was to write /srv/market/data/scalp_web and /srv/market/data/backtest_web, each a symlink to a version folder
+next to it (scalp_web.v<time>), switched in one rename. After that, don't push them from a PC any more:
 deploy/push_backtest.py refuses a symlinked folder unless --force.
 """
 import argparse
@@ -32,14 +31,15 @@ import sys
 import tarfile
 import tempfile
 
-HOST = "maplestory-market.com"   # (by name: the server moved from 99.79.85.228 to 16.55.71.78, 2026-11-12, and the fixed address went nowhere)
+HOST = "maplestory-market.com"   # (by name: its address changed on 2026-11-12)
 KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
 CODE_DIR, VENV, WORK, DATA = "/srv/market/research", "/srv/market/research-venv", "/srv/market/research-work", "/srv/market/data"
-# What refresh_scalp.py (server mode) imports or runs, and nothing else (checked by running it from a copy of
-# exactly these files). sales.py: quote_book chains scans with it (keep it the same as the app's: --update after
-# deploy/push_server.py brings a new one). schema.py: shared with sales.py.
+# What refresh_scalp.py (server mode) imported or ran on 2026-10-10, and nothing else (checked then by running it
+# from a copy of exactly these files); what it came to need since, as trade_items.py and equip_value.py, isn't here.
+# sales.py: quote_book chains scans with it (keep it the same as the app's: --update after deploy/push_server.py
+# brings a new one). schema.py: shared with sales.py.
 FILES = ["sales.py", "schema.py", "research/mm_paths.py", "research/requirements.txt",
          "research/optimize/refresh_scalp.py", "research/optimize/export_scalp.py", "research/optimize/strategy.py",
          "research/optimize/fill_check.py", "research/backtest/engine.py", "research/backtest/export_web.py",
@@ -51,7 +51,7 @@ REQUIREMENTS = "research/requirements.txt"   # the venv's pins (one place: refre
 PINNED = [ln.split("#")[0].strip() for ln in open(os.path.join(ROOT, REQUIREMENTS), encoding="utf-8")
           if "==" in ln.split("#")[0]]
 # --no-lean: full caches, until the lean ones keep the columns fill_check.py reads (outcome, next_t, next_qty_items:
-# quote_book.LEAN_COLS / engine.LEAN_EV); measured on the Mac at today's data: every step <= 0.82 GB resident
+# quote_book.LEAN_COLS / engine.LEAN_EV); measured on the Mac at 2026-10-10's data: every step <= 0.82 GB resident
 REFRESH = (f"{VENV}/bin/python {CODE_DIR}/research/optimize/refresh_scalp.py --source-db {DATA}/central.db "
            f"--out {DATA}/scalp_web --keep-days 3 --no-lean")
 

@@ -1,7 +1,6 @@
-"""A buy order served by the game's own messages (owner, 2026-11-24: "make the process more packet driven. but have a
-fall back for the ocr version"): packet_shop.order_slot finds the order's offer in the server's list of the shop
-opened, packet_shop.bought_since tells our buy from the client's buy request and the item into our inventory; both
-answer None without a recording (the screen then decides, as before).
+"""A buy order served by the game's own messages (owner, 2026-11-24): packet_shop.order_slot finds the order's offer in
+the server's list of the shop opened, packet_shop.bought_since tells our buy from the client's buy request and the item
+into our inventory; both answer None without a recording (the screen then decides).
 Run: python tests/test_packet_buy.py"""
 import json
 import os
@@ -9,6 +8,7 @@ import struct
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_numbers  # noqa: E402
@@ -49,9 +49,16 @@ checks.append(("... not another item", ps.bought_since(t0, ITEM + 1), None))
 write("client_to_server", "shop_buy", b"\xa3\x73" + struct.pack("<IBHHHq", 2, 2, 3, 1, 1, 28_999))
 feed.poll()
 checks.append(("an item put into our own store isn't a buy", len(feed.buys), 1))
+
+
+def change(*fields):
+    """An inventory message of one change: its type, tab and slot (a move's also: the slot it goes to)."""
+    return b"\x72\x00\x01\x00" + struct.pack("<iBBBH" + "h" * (len(fields) - 3), 1, 0, *fields)
+
+
 inv = {"use": {3: [2040001, 1], 4: [2040002, 5]}, "setup": {}, "etc": {}, "cash": {}, "other": 0}
 checks.append(("its slot emptied in the inventory (change type 3)",
-               (ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 2, 3)), inv["use"]),
+               (ps.apply_inventory_ops(inv, change(3, 2, 3)), inv["use"]),
                (True, {4: [2040002, 5]})))
 # a move within a tab (change type 2; :8 2026-11-28 08:47, Equip slot 2 -> 6: the item put back after a missed store drop),
 # the message as recorded; and one onto a taken slot: the two swap
@@ -60,26 +67,25 @@ checks.append(("an item moved within its tab: known still (was: the inventory lo
                (ps.apply_inventory_ops(inv, bytes.fromhex("720001000100000000020102000600")), inv["equip"]),
                (True, {6: [1060063, 1]})))
 checks.append(("... onto a taken slot: the two swap",
-               (ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBHh", 1, 0, 2, 2, 3, 4)), inv["use"]),
+               (ps.apply_inventory_ops(inv, change(2, 2, 3, 4)), inv["use"]),
                (True, {4: [2040001, 1], 3: [2040002, 5]})))
-checks.append(("... to a worn place: not followed", ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack(
-               "<iBBBHh", 1, 0, 2, 1, 6, -5)), False))
+checks.append(("... to a worn place: not followed", ps.apply_inventory_ops(inv, change(2, 1, 6, -5)), False))
 checks.append(("no item list from the server since: our store's list isn't known this way", ps.store_list(time.time()), None))
 # equipment (owner, 2026-11-25: bought, so listed): a piece into the Equip tab keeps its record (its stats price it)
 _real_item = ps._item
 ps._item = lambda b, off, strict=True: ({"item_id": 1302000, "qty": None, "stats": {"x": 7}}, off + 3)
 try:
     inv = {"equip": {}, "use": {}, "setup": {}, "etc": {}, "cash": {}, "other": 0}
-    ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 0, 1, 2) + bytes(3))
+    ok = ps.apply_inventory_ops(inv, change(0, 1, 2) + bytes(3))
     checks.append(("a piece bought: in the Equip tab at its position, its record kept",
                    (ok, dict(inv["equip"])), (True, {2: [1302000, 1, {"item_id": 1302000, "qty": None, "stats": {"x": 7}}]})))
-    ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 1, 2))
+    ok = ps.apply_inventory_ops(inv, change(3, 1, 2))
     checks.append(("... and gone from it when listed or sold", (ok, inv["equip"]), (True, {})))
-    # the Deco tab (NX items) is the inventory's kind 6: an NX bought and listed keeps the inventory known (was None)
+    # the Deco tab (NX items) is the inventory's kind 6: an NX bought and listed keeps the inventory known
     inv["deco"] = {}
-    ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 0, 6, 2) + bytes(3))
+    ok = ps.apply_inventory_ops(inv, change(0, 6, 2) + bytes(3))
     got = dict(inv["deco"])
-    ok2 = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 6, 2))
+    ok2 = ps.apply_inventory_ops(inv, change(3, 6, 2))
     checks.append(("an NX into the Deco tab (kind 6), then listed: known throughout",
                    (ok, got, ok2, inv["deco"]), (True, {2: [1302000, 1]}, True, {})))
 finally:
@@ -116,7 +122,7 @@ try:
     feed.opens[:] = [(time.time_ns(), b"", b"")]
     checks.append(("equipment: the order's copy sold, another copy of it at that price in the next slot: not that one",
                    ps.order_slot(t0, order), (4, 0)))
-    # (owner, 2026-11-29: "get equipment orders to carry the copy's serial number"): the order's copy by its serial
+    # (the order's copy by its serial: owner, 2026-11-29)
     slots[4] = dict(slots[4], bundles=1, serial="aaaaaaaaaa000000")
     feed.opens[:] = [(time.time_ns(), b"", b"")]
     checks.append(("equipment with the order's serial in its slot: that copy",
@@ -176,7 +182,7 @@ finally:
 checks.append(("sales logged once each, a new store's list from its first row",
                added, [[], [(0, "Bo", 9696)], [], [(1, "Al", 28130)], [(0, "Al", 28130)]]))
 
-# one money account: an order it can't afford gets no trip, by the server's own number (room_mover._serve_orders)
+# one money account: an order it can't afford gets no trip, by the server's own number (room_mover.serve_orders)
 import buyer  # noqa: E402
 import money_swap  # noqa: E402
 import orders  # noqa: E402
@@ -195,17 +201,16 @@ room_mover.order_trip = lambda hwnd, batch, log, db: trips.append([o["id"] for o
 backs, logins = [], []
 room_mover.back_to_entrance = lambda hwnd, log=print: backs.append(1) or True
 try:
-    room_mover._serve_orders(None, log=lambda *a: None)
-    # logged out while it holds nothing (owner, 2026-11-25: "log out of that account but have it ready to be logged in
-    # when a buy order comes"): an order it can't afford costs no login; one it can logs in, into the order's channel
-    first_run = (list(trips), list(reported), len(backs))
+    room_mover.serve_orders(None, log=lambda *a: None)
+    # logged out while it holds nothing (owner, 2026-11-25): an order it can't afford costs no login; one it can logs in,
+    # into the order's channel
     room_mover.LOGGED_OUT[0] = True
     room_mover.LOG_IN[0] = lambda ch: logins.append(ch) or room_mover.LOGGED_OUT.__setitem__(0, False)
     claims[:] = [[dict(O, id=11)], []]
-    room_mover._serve_orders(None, log=lambda *a: None)
+    room_mover.serve_orders(None, log=lambda *a: None)
     out_still = (list(logins), len(trips), len(backs), room_mover.LOGGED_OUT[0])
     claims[:] = [[dict(O, id=12, price=90, channel=23)], []]
-    room_mover._serve_orders(None, log=lambda *a: None)
+    room_mover.serve_orders(None, log=lambda *a: None)
     back_in = (list(logins), trips[-1], len(backs), room_mover.LOGGED_OUT[0])
     del trips[1:], reported[2:]
 finally:
@@ -217,8 +222,4 @@ checks.append(("logged out: an order we can't afford: no login, no trip, no walk
 checks.append(("100 mesos by the server: no trip for a 400 order, a trip for a 90 one", (trips, reported),
                ([[10]], [{9: "not bought: the money account can't afford it"}, {10: "bought"}])))
 
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in checks:
-    print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

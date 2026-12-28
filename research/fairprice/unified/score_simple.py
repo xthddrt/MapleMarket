@@ -1,6 +1,5 @@
-"""A simpler fair (owner, 2026-12-01: "the fair price logic is good but i feel like its slightly over fitted ... what more
-simple overall formulation ... where we might have even less parameters or logic but reach same results"). The middle of
-three prices, no hold, no blend weights, no confirmation rule:
+"""A simpler fair (owner, 2026-12-01: today's is slightly overfitted; which one with fewer parameters does as well?). The
+middle of three prices, no hold, no blend weights, no confirmation rule:
     fair = the middle of (S, A, R)   with 1+ ask, else S
     S: Sa (the champion's sales middle) or S5 (the last 20 sales, half weight every 5 back); A: the 10th-percentile ask;
     R: the newest sale (L1) or the middle of the last 3 (L3)

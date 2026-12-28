@@ -1,8 +1,7 @@
-"""linux/vpn_netns.sh VPN_COUNTRIES: exits only in the countries listed (owner, 2026-12-02: "lets only use vpn from Canada,
-nothing from USA going forward until i change it"; 2026-12-22: Canada or the US again, "i want it to be all Canada or USA
-VPNs are allowed"). A connect with no country tries this display's own last cities and
-then FAST_PLACES, each only when its country is listed; a country given by hand that isn't listed is refused; `check`
-fails for a tunnel up elsewhere; `allowed` answers for linux/sandbox.sh's live exit.
+"""linux/vpn_netns.sh VPN_COUNTRIES: exits only in the countries listed (owner, 2026-12-02: Canada only; 2026-12-22: Canada
+and the US). A connect with no country tries this display's own last cities, this PC's places, then FAST_PLACES, each only
+when its country is listed; a country given by hand that isn't listed is refused; `check` fails for a tunnel up elsewhere;
+`allowed` answers for linux/sandbox.sh's live exit.
 Offline: the functions taken from the script and run in bash.
 
     python tests/test_vpn_countries.py      ends with FAILURES: n
@@ -30,7 +29,7 @@ PARTS = "\n".join([
 ])
 
 
-def bash(body, countries="CA", hist=""):   # (the setting as the owner gave it, 2026-12-02; the script's own may change)
+def bash(body, countries="CA", hist=""):   # (Canada only, whatever the script's own setting is)
     with tempfile.NamedTemporaryFile("w", suffix=".hist", delete=False) as f:
         f.write(hist)
     try:
@@ -72,7 +71,7 @@ out = bash("connect_places", hist="1 9.9.9.9 US oregon\n2 8.8.8.8 US washington\
 check("a display that was only in the US: still Canadian places to try", out.stdout.split("\n")[:-1] == CA_FAST,
       out.stdout)
 
-# (the setting live: "CA US": the script's own; the checks above ran at "CA", the Canada-only logic)
+# (at "CA US", the script's own setting; the checks above ran at "CA")
 out = bash("connect_places", countries="CA US", hist="")
 check("CA US, no history: the fast places in the script's order, the US ones first (the game's servers are in Oregon)",
       out.stdout.split("\n")[0] == "US oregon" and "CA quebec" in out.stdout and len(out.stdout.split("\n")[:-1]) == 12, out.stdout)
@@ -81,7 +80,7 @@ places = out.stdout.split("\n")[:-1]
 check("set back to CA US: the US places come back, own 3 cities first",
       places[:3] == ["US oregon", "CA regina", "US washington"] and "US california" in places, places)
 
-# This PC's own places (PC_PLACES, `places`; owner, 2026-12-21, Mini-2: "prefer calgary Vancouver or Toronto vs Quebec")
+# This PC's own places (PC_PLACES, `places`; owner, 2026-12-21)
 with tempfile.NamedTemporaryFile("w", suffix=".places", delete=False) as pf:
     pf.write("CA calgary\nCA vancouver\nUS oregon\nCA toronto\n")
 try:

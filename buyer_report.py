@@ -1,33 +1,28 @@
-"""A buyer account's report for the website's Buyers tab (owner, 2026-12-02: "read the actual packets of all buy orders
-and come up with something accurate for me"): every buy order this PC took, judged from its own packet recording, with
-its times, and the account's hours logged in and with real keyboard or mouse input. Posted to the server (POST
-/api/buyers/report); run every 2 minutes by a timer (5 till 2026-12-08: owner, the store's sales on the tab sooner), and
-at once when the runner logs a sale or a buy (kick(), asked in the runner's loop: a path unit made by hand did it from
-2026-12-12, and a reboot dropped it; owner, 2026-12-12: "have that update in a faster way": a sale on the server ~10 s
-after it, not up to 2 min). The first run judges the last 7
-days. An order is judged only 60 s after its result (its last messages on disk first), so a run that early is no harm.
+"""A buyer account's report for the website's Buyers tab (owner, 2026-12-02).
+
+Every buy order this PC took, judged from its own packet recording, with its times, and the account's hours logged in and
+with real keyboard or mouse input. Posted to the server (POST /api/buyers/report) every 2 minutes by a timer, and at once
+when the runner logs a sale or a buy (kick()). A run judges the orders of the last 7 days that have no verdict yet, each
+only 60 s after its result (its last messages on disk first).
 
 The verdict of an order, from the messages between its claim and its result:
   bought / bought_part   our buy went through (all of the order's units or some)
   sold_before            we opened the seller's shop and the item's slot was already sold (0 left)
   sold_inside            it was up when we came in and someone else's buy took it while we were inside
+  not_bought_inside      it was up while we were inside and we didn't get it
   relisted               the item wasn't at the order's price, the same item was there at another price (the bait
                          trick, fm-bait-switch-scam: the shop closed and reopened higher)
   gone                   the shop was open but the item wasn't in it any more (taken out, or the shop reopened without it)
   full                   the shop was full: the server refused our visit
   no_shop                we didn't get the seller's shop open (closed or moved by then), or it closed as it opened for us
-  no_mesos / too_old / not_tried   no trip: couldn't afford it, seen too long before, or another reason in the result
-  shut_at_once           cancelled: its shop closed within a second of the scraper being in it (central_server.order_closes)
+  no_mesos / too_old / not_tried / shut_at_once ...   we never went for it, by the result's text (buyers.no_trip)
   no_packets             no recording of the trip: the result's text only
 
     .venv/bin/python buyer_report.py [--hours 168] [--dry] [--redo] [--orders file.json]
     .venv/bin/python buyer_report.py --selfcheck
 
-On a buyer PC, from its runner's folder (a timer of its own, in its own cgroup; gone at a reboot, like the runners):
-    systemd-run --user --unit=mm-buyer-report-8 --on-calendar='*:0/2' -p MemoryMax=800M \
-        --working-directory=$PWD $PWD/.venv/bin/python buyer_report.py
-(the run at once is the runner's: kick() starts that timer's service, so a run never overlaps another. The path unit
-mm-buyer-kick-N that did it until 2026-12-15 is no longer needed: one left running does no harm)
+On a buyer PC the timer is mm-buyer-report-N, run from display N's checkout (made by linux/buyer_report_timers.sh N). kick()
+starts that timer's service, so a run never overlaps another.
 """
 import argparse
 import bisect
@@ -48,16 +43,14 @@ import packet_shop as ps  # noqa: E402
 from buyers import _skey as serial_key, no_trip  # noqa: E402
 
 PACKETS = os.path.join(ROOT, "captures", "packets")
-# The report at once when the runner logs a sale or a buy (kick; owner, 2026-12-15: Realized profit up to 2 min behind
-# Trades on HOME-2, whose hand-made path units were gone): this checkout's report service, found by its folder and
-# program, started when one of these logs changed since the runner's last ask
+# kick: the report service is started when one of these logs changed since the runner's last ask
 KICK_LOGS = ("store_sales.jsonl", "buys.jsonl")
 KICK_LOOK_S = 600   # (no report service found: looked for again this often)
 _kick = {"m": None, "unit": None, "looked": None}
 
 
 def report_unit(root):
-    """root's report service (its 2-min timer's, mm-buyer-report-N.service, made with systemd-run there), or None."""
+    """root's report service (its 2-min timer's, mm-buyer-report-N.service), or None."""
     from linux import display_walls
     return next((u["unit"] for u in display_walls.units([root])
                  if any(os.path.basename(a) == "buyer_report.py" for a in u["argv"])), None)
@@ -65,7 +58,7 @@ def report_unit(root):
 
 def kick(root=ROOT, now=None, find=report_unit, start=None):
     """Starts root's report service now when one of its KICK_LOGS changed since the last call (the first call only notes
-    them): the unit started, or None. Two stat calls a call; the service looked up once (every KICK_LOOK_S while none).
+    them): the unit started, or None. The service is looked up once (every KICK_LOOK_S while none is found).
     systemctl start of a run going already does nothing: never two at a time."""
     import subprocess
     now = time.time() if now is None else now
@@ -87,7 +80,7 @@ def kick(root=ROOT, now=None, find=report_unit, start=None):
 NAMES = ("shop_header", "shop_item_list", "mini_room_member", "set_field")
 CLIENT = ("mini_room_action", "shop_buy")
 GAP_S = 10          # inputs this close together are one stretch of activity
-SPAN_H = 26         # online and active stretches sent: the last this many hours (the tab shows 12 and 24)
+SPAN_H = 26         # online and active stretches sent: the last this many hours (no page shows them now)
 PAD_S = 15          # an order's messages: from its claim (or creation) to this long after its result
 
 
@@ -97,16 +90,9 @@ def ns(iso):
 
 def _opcodes():
     """{numbers set name: {(direction, opcode): name}} of the messages read (a game build renumbers them)."""
-    out = {}
-    for s in packet_numbers.SETS:
-        m = out[s["name"]] = {}
-        for n in NAMES:
-            if n in s["server"]:
-                m[("server_to_client", s["server"][n])] = n
-        for n in CLIENT:
-            if n in s["client"]:
-                m[("client_to_server", s["client"][n])] = n
-    return out
+    ways = (("server_to_client", "server", NAMES), ("client_to_server", "client", CLIENT))
+    return {s["name"]: {(way, s[side][n]): n for way, side, names in ways for n in names if n in s[side]}
+            for s in packet_numbers.SETS}
 
 
 def recordings(lo_ns, hi_ns, folder=PACKETS):
@@ -175,7 +161,7 @@ def _bought_units(result):
 
 
 def _room(b):
-    """(channel, room) of a Free Market room's set_field, else None."""
+    """(channel, room) of a Free Market map's set_field (room 0: the Entrance), else None."""
     try:
         m = ps.map_id(b)
         return (ps.channel_of(b), m - ps.FM_MAP) if ps.FM_MAP <= m <= ps.FM_MAP + 22 else None
@@ -185,11 +171,9 @@ def _room(b):
 
 def own_buy(o, buys, items, mates=None):
     """When order o's own buy was clicked (time_ns), of a visit's buy clicks buys [(time_ns, slot from 0)] in the shop
-    whose list (ps.parse_items) was items. Every order of a visit had the visit's last click until 2026-12-07 (owner:
-    "does the buyer tab accurately reflect that": Illusionists' 6 buys in TwilySpark's shop all showed 19.2 s, the
-    first one made at 10.9 s). The order's slot when it has one (o["slot"], from 1); else the slots holding its item at
-    its price (and serial), in the order they were first clicked, the bought orders of the trip with that same item
-    and price (mates) taking them in id order: the 2nd of three identical orders the 2nd such slot clicked. A slot's
+    whose list (ps.parse_items) was items. The order's slot when it has one (o["slot"], from 1); else the slots holding
+    its item at its price (and serial), in the order they were first clicked, the bought orders of the trip with that same
+    item and price (mates) taking them in id order: the 2nd of three identical orders the 2nd such slot clicked. A slot's
     last click (a stack bought in several clicks). The visit's last click when none matches (no list read)."""
     if not buys:
         return None
@@ -268,8 +252,7 @@ def judge(o, ev, me=None, mates=None):
                   and struct.unpack_from("<I", b, 2)[0] == 3), hi)
     buys = [(t, b[6]) for t, name, conn, b in win if t_in < t <= leave and name == "shop_buy" and len(b) >= 17
             and struct.unpack_from("<I", b, 2)[0] == 3]   # (time, the slot clicked: 0 the first)
-    # (the owner's slot 0 leaving, action 3: the shop closed with us in it; order 5297, 2026-12-15: StrifeCrow left the
-    #  map 0.08 s after its item list reached us, read as "up, not bought"; owner: "why did it say up but not bought")
+    # (action 3 of slot 0, the owner leaving: the shop closed with us in it; order 5297, 2026-12-15)
     closed = next((t for t, name, conn, b in win if t_in < t <= leave and conn == shop["conn"]
                    and name == "mini_room_member" and len(b) >= 10 and struct.unpack_from("<II", b, 2) == (3, 0)), None)
     joins = []
@@ -310,9 +293,9 @@ def judge(o, ev, me=None, mates=None):
                         f"; we were buying {len(mine)} other slot{'s' if len(mine) != 1 else ''} first" if mine
                         else "; before our click") + who)
                     break
-        if out["verdict"] is None and not any(sl == k for _, sl in buys) and no_trip(o.get("result")):
-            # (not gone for on purpose: order 800, 2026-12-02 00:07 CST, its 11,111 short after the other order in the
-            #  same shop took 15,555 of our 25,445)
+        clicked = any(sl == k for _, sl in buys)
+        if out["verdict"] is None and not clicked and no_trip(o.get("result")):
+            # (left on purpose: order 800, 2026-12-02, short of mesos after the other order in the same shop)
             out["verdict"] = no_trip(o.get("result"))
             out["detail"] = f"in the shop with it up; not clicked: {o.get('result')}"
         elif out["verdict"] is None and closed is not None and not any(sl == k and t < closed for t, sl in buys):
@@ -320,8 +303,8 @@ def judge(o, ev, me=None, mates=None):
             out["detail"] = f"the seller closed the shop {(closed - t_in) / 1e9:.2f} s after it opened for us, before our click"
         elif out["verdict"] is None:
             out["verdict"] = "not_bought_inside"
-            out["detail"] = "the item was up and we didn't get it (" + ("our click on it didn't go through" if any(
-                sl == k for _, sl in buys) else "no click on it") + ")"
+            out["detail"] = "the item was up and we didn't get it (" + (
+                "our click on it didn't go through" if clicked else "no click on it") + ")"
     elif want:
         out["verdict"] = "relisted"
         out["detail"] = f"up at {', '.join(f'{s['price']:,}' for s in want)} instead of {o.get('price') or 0:,}"
@@ -331,7 +314,7 @@ def judge(o, ev, me=None, mates=None):
 
 
 def spans_from_seconds(secs, gap=GAP_S):
-    """[[start, end]] of the seconds (sorted unix seconds with an input) less than gap apart; each second lasts 1."""
+    """[[start, end]] of the seconds (sorted unix seconds with an input): at most gap s idle inside one, a second lasts 1."""
     out = []
     for s in secs:
         if out and s - out[-1][1] <= gap:
@@ -377,8 +360,8 @@ def log_rows(path, keys, keep=lambda r: True):
 
 
 def with_serials(sales, root=ROOT):
-    """The sales, each with the serial of the copy that sold: its own (logged since 2026-12-10), else the one
-    tools/backfill_sale_serials.py found for it (logs/store_sale_serials.json); "row" (the key's) left out."""
+    """The sales, each with the serial of the copy that sold: its own, else the one tools/backfill_sale_serials.py
+    found for it (logs/store_sale_serials.json); "row" (the key's) left out."""
     try:
         got = json.load(open(os.path.join(root, "logs", "store_sale_serials.json"), encoding="utf-8"))
     except (OSError, ValueError):
@@ -397,13 +380,12 @@ CUTS_BACK_S = 24 * 3600   # a sale's set-up is looked for this far back (a store
 
 
 def with_cuts(sales, root=ROOT):
-    """The sales, each with the timed cuts it had had when it sold ("cuts") and its price before any ("full"): its row in
-    the newest set-up before the sale that listed it at the price it sold for (logs/list_rule.jsonl, store.note_list_rule),
-    the same copy where both have a serial (owner, 2026-12-15: "in realized sales tab ... add a column for cut number and
-    cut % for all the sales"). A sale from before the timed cuts (2026-12-15 01:46) has no "cuts", one with no such row
-    none of these. The row's copy key and blend too ("key", "blend": buyers.keep_realized's table of every sale).
-    An equipment copy's own hours in the store too ("listed_h": the row's, and from that opening to the sale): the tab's
-    count by the item's units gave a Skull Earrings with 4 cuts 0.0 h, its 7.8 on a copy gone without a sale logged."""
+    """The sales, each with the timed cuts it had had when it sold ("cuts"), its price before any ("full"), its copy key and
+    blend ("key", "blend": buyers.keep_realized's table of every sale), from its row in the newest set-up before the sale
+    that listed it at the price it sold for (logs/list_rule.jsonl, store.note_list_rule), the same copy where both have a
+    serial. A sale with no such row has none of these, one from before the timed cuts (2026-12-15 01:46) no "cuts" or
+    "listed_h". An equipment copy's own hours in the store too ("listed_h": the row's, and from that opening to the sale):
+    the tab's count by the item's units mixes up copies."""
     ups = sorted(((r["at"], r["rows"]) for r in _jsonl(os.path.join(root, "logs", "list_rule.jsonl"))
                   if isinstance(r, dict) and isinstance(r.get("at"), (int, float)) and isinstance(r.get("rows"), list)),
                  key=lambda x: x[0], reverse=True)
@@ -472,13 +454,12 @@ def _secs(t):
 
 
 def listed_spans(root=ROOT, since=None, now=None, units=False):
-    """Our store's listings as [item_id, name, from, to] (unix s) since `since` (owner, 2026-12-02: "a metric of listed
-    hours. so it logs the length of time the item is actually listed for"): each opening's rows
+    """Our store's listings as [item_id, name, from, to] (unix s) since `since`: each opening's rows
     (logs/store_listed.jsonl, store_policy.save_open_rows; the store open now from logs/store_open_rows.json too), each
     item from the opening until the first of: the store closed (logs/store_closed.jsonl), the next opening, logged out
     (logs/online.json), its units all sold (logs/store_sales.jsonl), now. -> (spans, the first opening logged, or None:
-    nothing logged yet). units: each span with a fifth number, the item's units in the store as it opened (the Buyers
-    tab gives each unit held its own listed hours by them: buyers.lots_of; owner, 2026-12-09)."""
+    nothing logged yet). units: two more numbers a span, the item's units in the store as it opened (buyers.lots_of gives
+    each unit held its own listed hours by them) and the store's slots it still fills."""
     now = time.time() if now is None else now
     since = now - LOG_DAYS * 86400 if since is None else since
     logs = os.path.join(root, "logs")
@@ -490,7 +471,7 @@ def listed_spans(root=ROOT, since=None, now=None, units=False):
     if not opens:
         return [], None
     times = sorted(opens)
-    ends = sorted(t for t in (_secs(r.get("closed_at")) for r in _jsonl(os.path.join(logs, "store_closed.jsonl"))) if t)
+    ends = [t for t in (_secs(r.get("closed_at")) for r in _jsonl(os.path.join(logs, "store_closed.jsonl"))) if t]
     try:   # (logged out: the store went with it)
         with open(os.path.join(logs, "online.json"), encoding="utf-8") as f:
             for rec in json.load(f).values():
@@ -499,9 +480,9 @@ def listed_spans(root=ROOT, since=None, now=None, units=False):
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     ends.sort()
-    sales = list((t, r.get("item_id"), r.get("name"), int(r.get("units") or 1))
-                   for r in _jsonl(os.path.join(logs, "store_sales.jsonl")) for t in [_secs(r.get("at"))] if t)
-    sales.sort(key=lambda x: x[0])   # (by time only: an item id and a name of None don't compare)
+    sales = sorted(((t, r.get("item_id"), r.get("name"), int(r.get("units") or 1))
+                    for r in _jsonl(os.path.join(logs, "store_sales.jsonl")) for t in [_secs(r.get("at"))] if t),
+                   key=lambda x: x[0])   # (by time only: an item id and a name of None don't compare)
     sale_at = [x[0] for x in sales]
     spans = []
     for k, t0 in enumerate(times):
@@ -532,9 +513,7 @@ def listed_spans(root=ROOT, since=None, now=None, units=False):
         for it in items.values():
             a, b = max(t0, since), min(it["to"], now)
             if b > a:
-                # (units: the units as it opened, and the store's slots it still fills: two copies of an equipment
-                #  piece are two slots, one span; owner, 2026-12-09: "why does listed shop show 16/18 when we listed
-                #  all 18/18" (two Mebas, two Arc Staffs); a stack's units sold one by one keep its slot)
+                # (two copies of an equipment piece are two slots, one span; a stack's units sold one by one keep its slot)
                 spans.append([it["item_id"], it["name"], round(a), round(b)]
                              + ([it["opened"], min(it["rows"], max(it["units"], 0))] if units else []))
     return spans, float(times[0])
@@ -583,10 +562,10 @@ def main():
             "sales": with_cuts(with_serials(log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS + ("row",)),
                                              a.root), a.root),
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
-    import sell_ok   # (what the owner OK'd selling at 5M or more: in Stock, not under Held, Others; owner, 2026-12-24)
+    import sell_ok   # (what the owner OK'd selling at 5M or more: in Stock, not under Held, Others)
     body["sell_ok"] = [[r.get("item_id"), r.get("serial"), r.get("at")] for r in sell_ok.read(os.path.join(a.root, "sell_ok.json"))]
     sp, body["listed_since"] = listed_spans(a.root, units=True)
-    # (the units beside the spans, not in them: a server before them reads each span as four numbers and drops the key)
+    # (the units beside the spans, not in them: an older server reads each span as four numbers)
     body["listed"], body["listed_units"], body["listed_rows"] = [s[:4] for s in sp], [s[4] for s in sp], [s[5] for s in sp]
     for f in glob.glob(os.path.join(a.root, "logs", "inputs-*.txt")):   # (a day a file: 3 days kept)
         if os.path.getmtime(f) < time.time() - 3 * 86400:

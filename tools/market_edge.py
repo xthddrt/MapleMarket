@@ -1,10 +1,9 @@
-"""Our share of the market's edge (owner, 2026-11-28: "over the period of last 5 hours, what percent of the total market's
-edge did we get. market's edge as is total expected profit"; "in future i will ask for our edge of market edge").
+"""Our share of the market's edge, its total expected profit, over the last hours (owner, 2026-11-28).
 
-The market: every listing our scrapers saw at a price the buy rule takes (pricing.units for an item, equip_feed.decide
-for an equipment copy) that was still listed in the window
-(last seen listed at or after its start) and sold in it, whoever bought it: the central database's sales. Plus our own
-buys (the buyer's logs/buys.jsonl), which the sales table leaves out. Edge = (fair - price) x units.
+The market: every sale in the central database at a price the buy rule takes (pricing.units for an item,
+equip_feed.decide for an equipment copy), last seen listed at or after the window's start (sold_after: a sale
+worked out since 2026-12-05 has none and isn't counted); plus our own buys (the buyer's logs/buys.jsonl), which the
+sales table leaves out. Edge = (fair - price) x units.
 
 Limits: the others' deals are judged by today's fairs and rule, not those of the moment they were listed; a listing
 that came and sold between two scraper visits was never seen; a sale is placed by its last sighting, not its moment.
@@ -37,8 +36,7 @@ def tally(others, ours):
 
 
 def judge(sale, feed, tab, units=None):
-    """(kind, our list price) when the buy rule (pricing.py) takes this sale's listing at its price, else None. units:
-    the sale's."""
+    """(kind, our list price) when the buy rule takes this sale's listing at its price, else None. units: the sale's."""
     import buyer
     import equip_feed
     import pricing

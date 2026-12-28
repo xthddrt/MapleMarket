@@ -1,20 +1,20 @@
-"""Two or more buyer/seller accounts (owner, 2026-12-01; cut to this 2026-12-05): every account that buys on orders and
+"""Two or more buyer/seller accounts (owner, 2026-12-01 and 12-05): every account that buys on orders and
 runs our store (task_runner --orders-only) tells the server, every BEAT_S and right after each trip, its mesos (the game
-server's number), whether it can take an order now, its store's slots, how many items it holds, its fullest inventory
-tab and whether its store is open (central_server.trader_beat). The server answers with this account's role:
+server's number), whether it can take an order now, its store's slots, how many items it holds, its slots used by tab
+and whether its store is open (central_server.trader_beat). The server answers with this account's role:
 
-- "both": the only live account: buyer and seller at once, as the lone buyer always was;
+- "both": the only live account, unless the server keeps it the buyer (central_server._stays_buyer, as in its shift's
+  lone hour): buyer and seller at once, as the lone buyer always was;
 - "buyer": no store of ours; it waits in the Free Market's Entrance for orders (room_mover.to_wait_spot). With dual
-  sellers (the server's "dual", central_server.DUAL_SELLERS, however many are live; owner, 2026-12-10: "so a dual
-  seller logic", and with three: "where all 3 are sellers and there is one that is priority buyer that alternates") it keeps a
-  store as the seller does, closed for each buy trip and set up again after; it is still the one the orders go to first,
-  unless the two take turns (the server's "turns", central_server.TAKE_TURNS: the one whose last trip is older goes);
+  sellers (the server's "dual", central_server._dual, however many are live; owner, 2026-12-10) it keeps a store as the
+  seller does, closed for each buy trip and set up again after; it is still the one the orders go to first, unless the
+  accounts take turns (the server's "turns", central_server.TAKE_TURNS: the one whose last trip is the oldest goes);
 - "seller": our store between orders; it buys too (a room the buyer can't take, and every room whose orders together
   are worth central_server.HOT_PROFIT or more).
 
-The server makes one live account the buyer and swaps it by itself: when the buyer is full (25 slots used in a tab) or
-can't afford an order a seller can, a seller with room becomes the buyer (central_server._swap_if_full, _swap_for_mesos;
-owner: "if an account has 25 or more items in any one slot it should automatically swap with a seller"). An order this
+The server makes one live account the buyer and swaps it by itself: when the buyer is full (central_server.FULL_AT slots
+used in a tab) or can't afford an order a seller can, a seller with room becomes the buyer (_swap_if_full,
+_swap_for_mesos; with no dual sellers also _swap_if_short: a seller whose stock can't fill its store). An order this
 account can't take after all is opened again for the others and not offered here again (release). No items change
 hands between the accounts.
 
@@ -24,7 +24,7 @@ config.local.json, per PC:
     "role": "seller_only"             our store only, no buy orders (shop sell only mode; "shop_sell_only": true too)
     "role": "buyer_only"              buy orders only, never a store of ours: the buyer even as the only live account
 Each beat tells the server this PC's "role" ("role_set"), read as it's sent: a config change counts at the next beat,
-no restart (owner, 2026-12-11: "why don't you automatically coordinate what the pc sets and what the server knows").
+no restart (owner, 2026-12-11; OWNER_DECISIONS 185).
 The server routes by it (central_server.route_room): a buyer_only account gets every room it can take; a HOT_PROFIT
 room goes to every account; seller_only takes no orders (its beat says it can't).
 
@@ -80,7 +80,7 @@ def _mesos():
 
 
 def _channel():
-    """The channel we're in (the server's high-profit ties go to an account already there: central_server.route_room):
+    """The channel we're in (a change of it counts as a move, for the PCs tab's idle colour: central_server.trader_beat):
     the game server's latest set field, else the runner's own (a runner started in its store hasn't changed channel)."""
     import channel
     try:
@@ -99,7 +99,7 @@ def beat(log=print):
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(), "channel": _channel(),
             "role_set": role_set(), **STATUS}
     if _cfg_sell_only():   # (shop sell only mode by config: can't take orders, so the server routes none here and doesn't
-        body.update(available=False, note=sell_only_note())   # count it live. Its shift's last hour: the server knows)
+        body.update(available=False, note=sell_only_note())   # count it live. Past its shift's logout: the server knows)
     try:
         st = sync_client.post(sync_client.load_config(), "/api/traders/beat", body, timeout=10)
     except Exception as e:   # noqa: BLE001  (an older server, or out of reach: buyer and seller here, role())
@@ -149,16 +149,13 @@ def state():
 
 
 def role():
-    """"buyer", "seller" or "both" (one live account, or nothing known from the server). Config "role": "buyer_only":
-    always "buyer", alone too (owner, 2026-12-10: "keep brahma as just a buyer only ... in this time period only 1
-    account is buyer seller and that is brahma"): no store of ours, it waits in the Entrance for orders, what it buys
-    stays in its inventory."""
-    if account() is not None and _cfg().get("role") == "buyer_only":
-        return "buyer"
-    st = state()
-    if account() is None or st is None:
+    """"buyer", "seller" or "both" (one live account that the server doesn't keep the buyer, or nothing known from it).
+    Config "role": "buyer_only": always "buyer", alone too (owner, 2026-12-10; OWNER_DECISIONS 138)."""
+    if account() is None:
         return "both"
-    return st.get("you") or "both"
+    if _cfg().get("role") == "buyer_only":
+        return "buyer"
+    return (state() or {}).get("you") or "both"
 
 
 def multi():
@@ -168,30 +165,27 @@ def multi():
 
 
 def no_store():
-    """True while this account is the buyer of two or more: no store of ours, and never logged out for holding nothing;
-    it waits in the Entrance (room_mover.to_wait_spot). The server's role, read as it's needed. Not with dual sellers
-    (the server's "dual"): the buyer keeps a store too. Config "role": "buyer_only": never a store."""
+    """True while this account is the buyer, alone too (central_server._stays_buyer): no store of ours, and never logged
+    out for holding nothing; it waits in the Entrance (room_mover.to_wait_spot). The server's role, read as it's needed.
+    Not with dual sellers (the server's "dual"): the buyer keeps a store too. Config "role": "buyer_only": never a store."""
     if account() is not None and _cfg().get("role") == "buyer_only":
         return True
     return role() == "buyer" and not (state() or {}).get("dual")
 
 
 def may_list():
-    """Our store may stand: as a seller, or as the only live account."""
+    """Our store may stand: always, but for a buyer that keeps none (no_store)."""
     return not no_store()
 
 
-# SHOP SELL ONLY MODE (owner, 2026-12-02: "lets leave it in shop for 30 minutes to sell some items and then after that
-# turn off the account. so still log and track everything but no more executing buy orders and server should consider
-# this not an active buyer", "add this as a mode ... call it shop sell only mode"): config "shop_sell_only": true. The
-# account takes no buy order (orders.pending and orders.claim: none for it) and its beat says it can't take one
-# (available false, note "shop sell only mode"): the server routes it nothing and leaves it out of the live accounts, so
-# another live account is the buyer and seller alone. Everything else goes on: our store sells what we hold and is set
-# up again, its sales logged (store_policy.record_packet_sales), the beat, the login limit, NPC trips. Holding nothing,
-# it logs out as usual and stays out (no buy order brings it back). Config "shop_sell_only_until" (optional; a time,
-# "2026-12-02T11:15" local or with its zone, or epoch seconds): then the account is turned off: its store's last sales
-# logged, the store closed, logged out, the game and launcher closed, and the runner and its keeper end
-# (task_runner, stop_after_pass.txt). Both read from the config as they're needed: no restart to turn it on or off.
+# SHOP SELL ONLY MODE (owner, 2026-12-02): config "role": "seller_only", or the older "shop_sell_only": true. The account
+# takes no buy order (orders.pending and orders.claim: none for it) and its beat says it can't take one (available
+# false, note "shop sell only mode"): the server routes it nothing and leaves it out of the live accounts. Everything else
+# goes on: our store sells what we hold and is set up again, its sales logged (store_policy.record_packet_sales), the beat,
+# NPC trips. Holding nothing, it logs out as usual and stays out (no buy order brings it back). Config
+# "shop_sell_only_until" (optional; sell_only_until): then the account is turned off: its store's last sales logged, the
+# store closed, logged out, the game and launcher closed, and the runner and its keeper end (task_runner,
+# stop_after_pass.txt). All read from the config as they're needed: no restart to turn it on or off.
 
 
 def role_set():
@@ -210,15 +204,14 @@ def _cfg_sell_only():
 
 
 def _shift_sell_only():
-    """The server's word that this account's 12 h shift is in its last hour or over (central_server.trade_shift; owner,
-    2026-12-07: "1h before to be seller only. That way they sell out all the inventory"): {"until": its logout, epoch
-    seconds}; None: not so, or nothing known from the server."""
+    """The server's word that this account is past its shift's logout (central_server.trade_shift's stage "off"):
+    {"until": that logout, epoch seconds}; None: not so, or nothing known from the server."""
     return (state() or {}).get("sell_only")
 
 
 def sell_only():
-    """Shop sell only mode: config "role": "seller_only", or "shop_sell_only" (no buy orders; our store only), or its
-    shift's last hour (the server's word, then turned off at its logout time: sell_only_over)."""
+    """Shop sell only mode: config "role": "seller_only", or "shop_sell_only" (no buy orders; our store only), or past
+    its shift's logout (the server's word; turned off at once: sell_only_over)."""
     return _cfg_sell_only() or bool(_shift_sell_only())
 
 
@@ -260,37 +253,30 @@ def order_cost(o):
 
 
 def split_whole(batch, mesos):
-    """(go, cant): the orders our mesos cover whole, the most profitable listing first (owner, 2026-12-10: "in order from
-    most expected profit"; the batch's order breaks a tie; was the batch's order alone); the rest, whole, for another
-    account. Orders for one
-    listing (one seller's slot: a listing repriced, two orders for it, e.g. 427/428 on 2026-10-15) go or are handed on
-    together, as one: only one of them can be bought, so none goes to another account for a listing we travel to
-    (HOME-1's review, 2026-12-01). A listing goes when its cheapest order is covered; it sets aside the dearest of its
-    orders we can cover (room_mover.split_affordable's shared budget)."""
+    """(go, cant): the orders our mesos cover whole, the most profitable listing first (owner, 2026-12-10; the batch's
+    order breaks a tie); the rest, whole, for another account. Both in the batch's own order. Orders for one listing (one
+    seller's slot: a listing repriced, two orders for it, e.g. 427/428 on 2026-10-15) go or are handed on together, as
+    one: only one of them can be bought, so none goes to another account for a listing we travel to. A listing goes when
+    its cheapest order is covered; it sets aside the dearest of its orders we can cover (as room_mover.split_affordable)."""
     groups = {}
     for o in batch:
         key = (o.get("seller"), o.get("slot"))
         groups.setdefault(key if None not in key else ("order", id(o)), []).append(o)   # (no listing named: its own)
-    go, cant, left = [], [], mesos
+    went, left = set(), mesos   # (went: the id() of each order that goes)
     for os_ in sorted(groups.values(), key=lambda g: -max((o.get("expected_profit") or 0) for o in g)):
         costs = [order_cost(o) for o in os_]
         if min(costs) <= left:
-            go += os_
+            went.update(map(id, os_))
             left -= max(c for c in costs if c <= left)
-        else:
-            cant += os_
-    order = {id(o): k for k, o in enumerate(batch)}   # (each list in the batch's own order)
-    return sorted(go, key=lambda o: order[id(o)]), sorted(cant, key=lambda o: order[id(o)])
+    return [o for o in batch if id(o) in went], [o for o in batch if id(o) not in went]
 
 
 def release(batch, log=print, said=None):
     """Orders we didn't get whose offer may still be up (orders.still_open; said: {order id: why}, default: we can't
     afford it): open again for any account, now or when one comes within its hour, the server giving each only to an
-    account whose last mesos cover it (central_server._goes_to; owner, 2026-12-02: "if it is not acted upon by any
-    account it stays as a buy order outstanding. any time any account either has the mesos or meets the criteria to
-    pursue it they should"). Was: handed to another live account, else closed (order 788, 2026-12-01: Rower at 145,000,
-    closed "can't afford" by Counterfeits 20 s before Brahma was back from a restart). Our beat goes first, so the
-    server has our mesos now and doesn't give back what we can't afford."""
+    account whose last mesos cover it (central_server._goes_to; owner, 2026-12-02). Never closed for want of a live
+    account that can take it: another may be back in seconds (order 788, 2026-12-01). Our beat goes first, so the server
+    has our mesos now and doesn't give back what we can't afford."""
     import orders
     me, mesos = account(), _mesos()
     beat(log)

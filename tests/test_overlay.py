@@ -1,6 +1,6 @@
 """overlay.close: Nexon's overlay (NxOverlay\\DwarfAxe.exe) of this display's prefix ended once the game is in, at most
-once a minute; another prefix's, the game's own processes and the Mac left alone (owner, 2026-12-10: "lets save it in our
-wayland logic that we always close the overlay you just did to save memory"). Offline: no game, no process is signalled.
+once a minute; another prefix's, the game's own processes and the Mac left alone (owner, 2026-12-10). Offline: no game, no
+process is signalled.
 
     python tests/test_overlay.py      ends with FAILURES: n
 """
@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as arm  # noqa: E402
@@ -22,15 +23,15 @@ ps = ("101 C:\\Nexon\\Library\\maplestorycw\\appdata\\MapleStory.exe -nxl x\n"
       "104 C:\\Nexon\\Library\\maplestorycw\\appdata\\NxOverlay\\DwarfAxe.exe --type=gpu-process\n"
       "105 C:\\Nexon\\Library\\maplestorycw\\appdata\\NxOverlay\\DwarfAxe.exe (another display's prefix)\n"
       "106 grep DwarfAxe.exe\n")
+ps_runs = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)  # noqa: E731
 saved = (subprocess.run, os.kill, arm.LINUX, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S)
 sent, logs, alive = [], [], set()
 saved_md = os.environ.get("MM_DISPLAY")
 try:
     os.environ.pop("MM_DISPLAY", None)
-    subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
+    subprocess.run = ps_runs
     checks.append(("not a display's runner (no MM_DISPLAY): nothing", overlay.close(logs.append, force=True), 0))
     os.environ["MM_DISPLAY"] = ":99"
-    subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
     arm._own_prefix = lambda pid: pid in ("101", "102", "103", "104", "106")
     overlay._mb = lambda pid: 290
     overlay._alive = lambda pid: pid in alive
@@ -66,7 +67,7 @@ try:
     overlay.CLOSE = True
 
     arm.LINUX = False
-    subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
+    subprocess.run = ps_runs
     overlay._LAST[0] = 0.0
     checks.append(("the Mac: nothing", (overlay.close(logs.append), list(sent)), (0, [])))
 
@@ -75,8 +76,7 @@ try:
     overlay._LAST[0] = 0.0
     checks.append(("an error: logged, not raised", (overlay.close(logs.append), "couldn't close it" in logs[-1]),
                    (0, True)))
-    arm.LINUX = True
-    subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
+    subprocess.run = ps_runs
     alive.update({103})
     sent.clear()
     overlay._LAST[0] = time.time()
@@ -105,10 +105,4 @@ finally:
         os.environ["MM_DISPLAY"] = saved_md
     subprocess.run, os.kill, arm.LINUX, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S = saved
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

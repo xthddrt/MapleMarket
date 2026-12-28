@@ -4,8 +4,7 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
-import sys, importlib
+import importlib
 from sim import *
 name = sys.argv[1]
 mod = importlib.import_module(name)

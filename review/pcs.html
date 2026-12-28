@@ -30,9 +30,8 @@
   th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); }
   th.l, td.l { text-align: left; }
   td.line { white-space: normal; min-width: 260px; max-width: 520px; color: var(--muted); font-size: 12px; }
-  #blocked summary { cursor: pointer; } .bl { overflow-x: auto; margin-top: 8px; } .bl table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .bl th, .bl td { position: static; text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .bl th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  #blocked summary { cursor: pointer; } .bl { overflow-x: auto; margin-top: 8px; }
+  .bl th, .bl td { text-align: left; padding: 5px 10px 5px 0; }
   @media (max-width: 700px) { .bl table { font-size: 12px; } .bl .ac { display: none; } .bl th, .bl td { padding-right: 6px; } }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .scraping .dot, .store .dot, .order .dot, .fm .dot, .setup .dot { background: var(--ok); } .off .dot { background: var(--bad); }
@@ -60,9 +59,8 @@
   .up .d i.g1 { background: #0e4429; } .up .d i.g2 { background: #006d32; } .up .d i.g3 { background: #26a641; }
   .up .d i.g4 { background: #39d353; } .up .d i.fut { background: none; box-shadow: inset 0 0 0 1px var(--line); }
   .up .hrs { display: flex; gap: 3px; color: var(--muted); font-weight: 400; } .up .hrs span { flex: 0 0 12px; overflow: visible; }
-  /* phones (owner, 2026-12-18, after the Buyers tab's: "Do the same for pc tab"): the PCs first, a PC in one line (its
-     name, state, channel, rooms in the last hour, last room read or order), the rest under a tap; Uptime (today) and the
-     Mysterium plans folded to one line each, opened by a tap. Nothing of it on the desktop (.ph, .fold) */
+  /* phones (owner, 2026-12-18): the PCs first, a PC in one line, the rest of it under a tap; Uptime (today) and the
+     Mysterium plans folded to one line each. Nothing of it on the desktop (.ph, .fold) */
   .ph, .fold { display: none; }
   @media (max-width: 700px) {
     header { padding: 8px 10px; gap: 6px; } header h1 { display: none; }
@@ -126,20 +124,15 @@ function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from th
   const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`;
 }
-// (owner, 2026-12-06: "i care if its scraping"; a buyer/seller: "if it is in store, in route to order or in fm. and time til
-//  last order. or time since store has been up"; "keep the waiting for your sign-in flag")
-// (owner, 2026-12-07: "it really should show grey like everything else if down and some sort of color if no movement for say
-//  5min like in shop so i know the different status")
+// a PC's status (central_server._pcs_make) in words (owner, 2026-12-06)
 const STATE = {scraping: "scraping", off: "not scraping", store: "in its store", order: "on the way to an order",
                fm: "waiting in the FM", signin: "needs your sign-in", setup: "setting up its store",
                store_idle: "in its store", fm_idle: "waiting in the FM", down: "off", maint: "under maintenance",
                code: "needs Nexon's emailed code"};
-// (owner, 2026-12-17: "on the pc website it will tell you that it is undermaintenance for the information line")
-// (it tries again at :10 and :40: "so it logs attempt again at 7:40 next, then 8:10 next")
+// (owner, 2026-12-17; maint_next: its next try, at :10 or :40; null, or already past: trying now)
 const maintText = p => `<b>The game is under maintenance</b> (seen ${ago(p.maint_at)} ago): ` +
   (p.maint_next && Date.parse(p.maint_next) > Date.parse(data.now) + Date.now() - fetchedAt ? `tries to sign in again at <b>${clock(p.maint_next)}</b>` : "trying to sign in now");
-// the row's information line: a sign-in or the maintenance, and a buyer/seller's hours
-// (owner, 2026-12-24: Nexon's emailed sign-in code, 3 in a row: the runner stops and waits, shown blue)
+// the row's information line: Nexon's code, a sign-in or the maintenance, and a buyer/seller's hours
 const infoText = p => p.status === "code" ? `<b>Enter Nexon's emailed code on its display</b> (waiting ${ago(p.code_at)}): ${esc(p.code_line)}`
   : p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}`
   : [p.status === "maint" ? maintText(p) : "", hoursText(p)].filter(Boolean).join(" · ");
@@ -149,8 +142,8 @@ function shiftText(p) {   // a buyer/seller's shift (owner, 2026-12-13): when it
   if (!s) return "";
   return s.stage === "off" ? ` · resting, back ${clock(s.until)}` : (s.alone ? " · alone, buying only" : "") + ` · logs out ${clock(s.until)}`;
 }
-// (owner, 2026-12-15: "a 8 hour shift with 4 overlap for the trade accounts ... set it up so the pc tab accurately reflects
-//  it"): all from the server's own clock: the next swap on the heading, each account's hours of every day on its row
+// The buyers'/sellers' shifts, from the server's own clock (owner, 2026-12-15): the next swap on the heading, each account's
+// hours of every day on its row
 function hour(ts) {
   const d = new Date(Date.parse(ts)), h = d.getHours(), m = d.getMinutes();
   return m ? clock(ts) : h === 0 ? "midnight" : h === 12 ? "noon" : d.toLocaleTimeString([], {hour: "numeric"});
@@ -160,14 +153,12 @@ const hoursText = p => p.shift && (p.shift.hours || []).length ? "every day " + 
   .map(([a, b]) => `${hour(a)} to ${hour(b)}`).join(" and ") + " (your time)" : "";
 function tradeLabel() {
   const t = data.trade;
-  // (owner, 2026-12-20, OWNER_DECISIONS 304: 7 h shifts, one in every 4 h, alone and buying only the hour before each login)
-  // (the other schedule, "overlap": 8 h on, two in at any time; owner, 2026-12-24, OWNER_DECISIONS 327)
-  if (t && t.out_at && !t.alone_h) return `Buyers / sellers · full overlap: ${t.hours} h on, ${t.rest_h} h off, two in at any time · ` +
+  if (!t) return "Buyers / sellers · no shifts on, started and stopped by hand";
+  // (the two schedules: "overlap", OWNER_DECISIONS 327, and "solo", 304)
+  if (!t.alone_h) return `Buyers / sellers · full overlap: ${t.hours} h on, ${t.rest_h} h off, two in at any time · ` +
     `next swap ${clock(t.at)}: ${esc(t.in)} in, ${esc(t.out)} out (your time)`;
-  if (t && t.out_at) return "Buyers / sellers · 1-hour solo: " + `${t.hours} h on, ${t.rest_h} h off, one in every ${t.every_h} h, the one in alone ` +
+  return `Buyers / sellers · 1-hour solo: ${t.hours} h on, ${t.rest_h} h off, one in every ${t.every_h} h, the one in alone ` +
     `and buying only for ${t.alone_h} h before each login · next out ${clock(t.out_at)}: ${esc(t.out)} · next in ${clock(t.at)}: ${esc(t.in)} (your time)`;
-  return "Buyers / sellers · " + (t ? `${t.hours} h on, ${t.rest_h} h off, two in at a time · next swap ${clock(t.at)} (your time): ${esc(t.in)} in, ${esc(t.out)} out`
-    : "no shifts on, started and stopped by hand");
 }
 function stateText(p) {
   const t = STATE[p.status] || esc(p.status);
@@ -175,9 +166,7 @@ function stateText(p) {
   if (p.status === "down") return `${t} · last heard ${ago(p.beat_at)} ago${shiftText(p)}`;
   return t + shiftText(p) + miniText(p);
 }
-// (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3 waylands set up ... there will be two running at any
-//  one point in time ... the shifts would be 16 hours each with 8h overlap between any 2"; "split scraper logic tracking on
-//  pc tab for that"): a Mini's display on its 16 h shifts says until when it runs or rests; one not moved yet, its 12 h set
+// A Mini's display on its 16 h shifts (owner, 2026-12-12) says until when it runs or rests; one not moved yet, its 12 h set
 function miniText(p) {
   const r = p.rotation, S = data.shift || {};
   if (!p.mini) return "";
@@ -185,11 +174,9 @@ function miniText(p) {
   return p.set ? ` · 12 h set ${p.set}${S.set === p.set ? "" : ", resting"}` : "";
 }
 const nat = n => n.replace(/\d+/g, d => d.padStart(4, "0"));   // (mini-1, mini-1.1, mini-1.2, mini-2, ... mini-10)
-// (owner, 2026-12-07: "clump and group the scrapers into 2 buckets. They are one of each 12 hour shift ... visually i need
-//  you to split them into 2 on the pc tab as well"): the buyers/sellers, scraper set 1, set 2, scrapers given no set yet
 const auto = p => p.follows ? ` <span class="muted" title="its PC starts and stops it by the server's shift clock">auto</span>` : "";
-// (owner, 2026-12-12: "re-organize it so its all one shift banded together. so the 16h first set, second set, and third
-//  set"): the Minis' displays in three bands, one a 16 h set (p.slot, central_server.mini_slot), each Mini's in name order
+// The table's bands (owner, 2026-12-07 and 12-12): the buyers/sellers; the Minis' displays, a band for each 16 h set (p.slot,
+// central_server.mini_slot), in name order; scraper set 1, set 2 and those given no set
 const MINI_SPAN = ["8 PM to noon", "4 AM to 8 PM", "noon to 4 AM"];
 function groups() {
   const S = data.shift || {}, R = data.rotation || {on: []},
@@ -200,7 +187,7 @@ function groups() {
       (sl ? (sl.on ? ` · <b>on now</b>, until ${clock(sl.until)} (your time)` : ` · resting, back ${clock(sl.until)}`) : "") +
       (j ? "" : ` · three accounts a Mini, two sets in at a time · ` + (R.on.length ? `on the 16 h shifts: ${R.on.join(", ")}` +
         (R.on.length < minis ? ", the others on the 12 h sets until moved" : "") : "no Mini on the 16 h shifts yet, all on the 12 h sets")); };
-  const set = k => { const ps = data.pcs.filter(p => of(p) === k);   // (owner, 2026-12-10: "automatically swaps it between sets every 12h")
+  const set = k => { const ps = data.pcs.filter(p => of(p) === k);
     return `Scrapers · set ${k} · ${k === 1 ? "8 PM to 8 AM" : "8 AM to 8 PM"} Regina · ` +
       (S.set === k ? `<b>on now</b>, until ${clock(S.until)} (your time)` : "resting") +
       (S.auto ? ` · swaps by itself: ${ps.filter(p => p.follows).length} of ${ps.length} PCs following` : " · swapped by hand"); };
@@ -215,11 +202,7 @@ const SHORT = {scraping: "scraping", off: "not scraping", store: "in its store",
                signin: "sign in!", setup: "setting up", store_idle: "in store, idle", fm_idle: "in FM, idle", down: "off",
                maint: "maintenance", code: "Nexon code!"};
 const openPcs = new Set(), PHONE = matchMedia("(max-width: 700px)");
-function since(ts) {   // ("12s", "4m", "2.1h", "3d" ago)
-  if (!ts) return "—";
-  const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
-  return s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : s < 172800 ? `${(s / 3600).toFixed(1)}h` : `${Math.round(s / 86400)}d`;
-}
+const since = ts => ago(ts).replace(" min", "m").replace(" ", "");   // ("12s", "4m", "2.1h", "3d" ago)
 function resting(p) {
   const S = data.shift || {};
   return (p.shift && p.shift.stage === "off") || (p.rotation && !p.rotation.on) ||
@@ -248,30 +231,28 @@ document.addEventListener("click", e => {   // (phones: Uptime and the Mysterium
   const f = e.target.closest(".fold");
   if (f) f.parentElement.classList.toggle("open");
 });
-// The displays whose account Nexon blocked, off the list above by themselves (owner, 2026-12-22: "just shove it to the bottom
-// of the PC tab under a blocked list and log which PC it was with, the date it was blocked and when it was first initialized
-// in terms of running"). A block noted by its day alone shows the day alone.
+// The displays whose account Nexon blocked, off the list above by themselves (owner, 2026-12-22). A block noted by its day
+// alone shows the day alone. The section is closed until it is clicked, and left as it is by the page's refreshes.
 function blockedList() {
   const L = data.blocked || [], box = document.getElementById("blocked");
   const at = t => !t ? "—" : new Date(t.length === 10 ? t + "T12:00" : t).toLocaleString([], {month: "short", day: "numeric", ...(t.length === 10 ? {} : {hour: "2-digit", minute: "2-digit"})});
   const ran = b => { if (!b.first_at) return "—";
     const h = (Date.parse(b.at) - Date.parse(b.first_at)) / 36e5; return h < 0 ? "—" : h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(1)} days`; };
   box.hidden = !L.length;
-  // (closed until it is clicked, and left as it is by the page's refreshes; owner, 2026-12-22: "make that list like a section
-  //  thats hidden until I click open on it")
   box.querySelector("summary").innerHTML = `<b>Blocked by Nexon</b> <span class="muted">${L.length} display${L.length === 1 ? "" : "s"}</span>`;
   box.querySelector(".bl").innerHTML = `<table><thead><tr><th>PC</th><th>Display</th><th class="ac">Account</th><th>First ran</th><th>Blocked</th><th>Ran for</th></tr></thead><tbody>${L.map(b =>
       `<tr><td><b>${esc(b.pc)}</b></td><td>${esc(b.name)}</td><td class="ac">${esc(b.account || "—")}</td><td>${at(b.first_at)}</td><td>${at(b.at)}</td><td>${ran(b)}</td></tr>`).join("")}</tbody></table>`;
 }
 function render() {
   if (!data) return;
-  const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, tradersUp = data.pcs.filter(p => p.trader && !["down", "maint"].includes(p.status)).length, R = data.rooms;
+  const n = k => data.pcs.filter(p => p.status === k).length, R = data.rooms,
+    traders = data.pcs.filter(p => p.trader), tradersUp = traders.filter(p => !["down", "maint"].includes(p.status));
   document.getElementById("sum").innerHTML =
     (n("code") ? `<span><b style="color:var(--code)">${n("code")}</b> need${n("code") === 1 ? "s" : ""} Nexon's emailed code</span>` : "") +
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
     (n("maint") ? `<span><b style="color:var(--warn)">${n("maint")}</b> under maintenance</span>` : "") +
-    `<span><b>${tradersUp}</b> of ${traders} buyer/seller up</span>` +
+    `<span><b>${tradersUp.length}</b> of ${traders.length} buyer/seller up</span>` +
     (R.most_at ? `<span>most stale channel <b>${ago(R.most_at)}</b> (${esc(R.most)}, next handed out)</span>` : "") +
     (R.median_at ? `<span>median channel <b>${ago(R.median_at)}</b> (of ${R.channels})</span>` : "") +
     (R.n ? "" : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
@@ -290,8 +271,8 @@ function render() {
     `A buyer/seller: green while it moves (an order's trip, setting up its store, or a move in the last ${data.idle_s / 60} min), ` +
     `amber when it has sat in its store or the FM longer, grey once it's closed (no word from it for ${data.live_s} s).`;
 }
-// Mysterium plans (owner, 2026-12-10: two plans of 10 lines; "build something that our server or website knows this and its in the
-// pc tab"): every PC's tunnels by the plan each is signed in to (vpn_plans.py), a line per signed-in tunnel, named here once
+// Mysterium plans (owner, 2026-12-10): every PC's tunnels by the plan each is signed in to (vpn_plans.py), each plan named
+// here once
 let vpn = null, vpnAt = 0;
 function renderVpn() {
   const el = document.getElementById("vpn");
@@ -299,9 +280,8 @@ function renderVpn() {
   if (vpn.error) { el.innerHTML = `<div class="fold err">Mysterium plans couldn't load</div><span class="err">Mysterium plans couldn't load: ${esc(vpn.error)}</span>`; return; }
   const since = ts => { const s = Math.max(0, (Date.parse(vpn.now) - Date.parse(ts)) / 1000 + (Date.now() - vpnAt) / 1000);
     return s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`; };
-  // (owner, 2026-12-12: "sallyliu is 15 limit and richardzhangg is 10 limit ... the 25 limit is split between the 20 running
-  //  mini-pc waylands and 5 for the two home scrapers. the work pc will run without vpn ip address for now"): each account's
-  //  connected tunnels against its own limit, the split by kind of PC, and what's left to put it right
+  // each account's connected tunnels against its own limit, the split by kind of PC (central_server.VPN_BUDGET; owner,
+  // 2026-12-12), and what's left to put it right
   const plan = p => { const L = p.limit, idle = p.lines - p.connected;
     return `<div class="plan"><h3>${p.name ? esc(p.name) : `<span class="muted">unnamed plan</span>`} <span class="muted">· ${esc(p.plan)}</span></h3>
     <div><b>${p.connected}</b> of ${L} connected now${p.connected > L ? ` · <span class="err">${p.connected - L} over</span>` : p.connected === L ? ` · <span class="err">full</span>` : ` · ${L - p.connected} free`}${idle ? ` <span class="muted">· ${idle} more signed in, idle</span>` : ""}</div>
@@ -322,7 +302,7 @@ function renderVpn() {
     `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` +
     ((vpn.own_line || []).length ? `<div style="margin-top:4px">No VPN, on their PC's own line: ${vpn.own_line.map(o => `<b>${esc(o.pc)}</b>`).join(" · ")}</div>` : "") +
     (minis ? `<div class="muted" style="margin-top:4px">Sign-ins a Mini (it needs ${vpn.mini_live}, one for each live display, best one on each account; hover for which): ${minis}</div>` : "") +
-    ((vpn.todo || []).length ? `<ul class="todo" style="margin:6px 0 0 1.2em">${vpn.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="muted" style="margin-top:6px">Nothing to fix.</div>`) +
+    (fix ? `<ul class="todo" style="margin:6px 0 0 1.2em">${vpn.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="muted" style="margin-top:6px">Nothing to fix.</div>`) +
     (vpn.plans.length ? `<div class="plans">${vpn.plans.map(plan).join("")}</div>` : `<div class="muted" style="margin-top:6px">No PC has reported its tunnels yet.</div>`) +
     `<div class="muted" style="margin-top:8px">Reported: ${vpn.hosts.map(h => `${esc(h.pc || h.host)} ${since(h.at)} ago`).join(" · ") || "none"}` +
     (vpn.signed_out.length ? ` · signed out (no line): ${vpn.signed_out.map(t => `${esc(t.pc)} ${esc(t.ns)}`).join(", ")}` : "") + `</div>`;
@@ -351,19 +331,17 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
   const live = (spans, a, b) => spans.reduce((s, [f, t]) => s + Math.max(0, Math.min(b, t * 1000) - Math.max(a, f * 1000)), 0);
   const hm = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-  const row = (name, cls, liveOf, tip, total, mark = "") => `<tr class="${cls}"><td class="l"><b>${esc(name)}</b>${mark}</td>` +
+  const row = p => `<tr class=""><td class="l"><b>${esc(p.name)}</b>${auto(p)}</td>` +
     blocks.map(day => `<td><div class="d">${day.map(([a, b]) => {
       if (a >= now) return `<i class="fut"></i>`;
-      const span = Math.min(b, now) - a, l = liveOf(a, b), f = l / span;
-      return `<i class="${upLevel(f)}" title="${esc(name)} · ${new Date(a).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})} ${t(a)}–${t(Math.min(b, now))} · ${tip(l, span, f)}"></i>`;
-    }).join("")}</div></td>`).join("") + `<td class="muted">${total}</td></tr>`;
-  const from = now - 86400000;   // (the Live column: the last 24 h; owner, 2026-12-05)
+      const span = Math.min(b, now) - a, l = live(p.uptime || [], a, b), f = l / span;
+      return `<i class="${upLevel(f)}" title="${esc(p.name)} · ${new Date(a).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})} ${t(a)}–${t(Math.min(b, now))} · scraping ${hm(l)} of ${hm(span)} (${Math.round(100 * f)}%)"></i>`;
+    }).join("")}</div></td>`).join("") + `<td class="muted">${(live(p.uptime || [], now - 86400000, now) / 3600000).toFixed(1)} h</td></tr>`;
   document.getElementById("up").innerHTML = `<div class="fold"><span>Uptime <span class="muted" style="font-weight:400">· today, a dot per 2 hours</span></span></div>` +
     `<div class="muted dk" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was scraping (a room read; a buyer/seller: its log), saved every 3 hours (the last few hours show at the next save); grey: not scraping. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
     `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Scraping, 24 h</th></tr></thead><tbody>` +
     groups().map(([label, ps]) => `<tr class="grp"><td colspan="${days.length + 2}" style="padding-top:8px;background:none">${label}</td></tr>` +
-      [...ps].sort((x, y) => x.name.localeCompare(y.name, undefined, {numeric: true})).map(p => row(p.name, "", (a, b) => live(p.uptime || [], a, b),
-        (l, span, f) => `scraping ${hm(l)} of ${hm(span)} (${Math.round(100 * f)}%)`, `${(live(p.uptime || [], from, now) / 3600000).toFixed(1)} h`, auto(p))).join("")).join("") + `</tbody></table>`;
+      [...ps].sort((x, y) => x.name.localeCompare(y.name, undefined, {numeric: true})).map(row).join("")).join("") + `</tbody></table>`;
 }
 async function load() {
   try {

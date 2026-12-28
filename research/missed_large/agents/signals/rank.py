@@ -3,7 +3,7 @@
 # large-deal shops / of the large missed mesos / of the any-deal shops / of all missed deal mesos that sits in the
 # best-ranked 1 / 5 / 10 / 25 / 50% of the day's set-up shops.
 # Model: plain logistic regression on binned signals with a ridge penalty (numpy, Newton steps); no tuning on the scored day.
-import sys, json, collections, math, re
+import sys, json, math, re
 import numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 R = json.load(open(D + "agents/signals/feat.json")); S = [r for r in R if r["setup"]]; del R

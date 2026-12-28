@@ -33,8 +33,7 @@ by_ch = collections.defaultdict(list)
 for p in W: by_ch[p["ch"]].append(p)
 for ps in by_ch.values():
     for a, b in zip(ps, ps[1:]):
-        a["next_t"], a["gap"] = b["t"], (b["t"] - a["t"]) / 60
-nxt = {}
+        a["gap"] = (b["t"] - a["t"]) / 60
 for m in by_m:                  # a pass's cost: to the same scraper's next pass start
     ps = [p for p in W if p["machine"] == m]
     for a, b in zip(ps, ps[1:]):
@@ -74,4 +73,4 @@ top = sorted(by_ch, key=lambda c: -ch_profit[c])
 print("\nchannels by deal profit: top 10 of 40 hold", f"{sum(ch_profit[c] for c in top[:10]) / sum(ch_profit.values()):.0%} of the profit, {sum(ch_deals[c] for c in top[:10]) / len(deals):.0%} of the deals;",
       "top 20:", f"{sum(ch_profit[c] for c in top[:20]) / sum(ch_profit.values()):.0%}")
 print("channel: deals, new setup shops per pass, pass s  ->", "  ".join(f"{c}: {ch_deals[c]}, {sum(p['new_setup'] for p in by_ch[c]) / len(by_ch[c]):.1f}, {st.median([p.get('cost', 90) for p in by_ch[c]]):.0f}" for c in sorted(by_ch)))
-json.dump([{k: v for k, v in p.items() if k != "next_t"} for p in W], open(f"{Q}/passes.json", "w"))
+json.dump(W, open(f"{Q}/passes.json", "w"))

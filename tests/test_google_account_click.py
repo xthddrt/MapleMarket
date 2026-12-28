@@ -1,12 +1,10 @@
 """Google's "Choose an account" (account_recover_mac.sign_in_with_google): the account clicked only once it has stayed
-at one place STEADY_S, and Google's "Email or phone" page after the click (the click in the "Use another account" row)
-answered with Back and the account again, once (owner, 2026-12-03, :6: "click use anotehr account instaed of the email
-to use and it lead you to enter new email ... i pressed back and pressed the account and it got you signed in"). The
-page as it was on :6 at 12:55:16 while loading (the account 32 px lower) and once loaded. And a step's wait ends once it's
-signed in meanwhile (_signed_in_meanwhile: the game open, or the launcher's games page; mini-5 :8, 2026-12-04 15:48: the
-owner pressed PLAY while the account's choice was waited for, 90 s later the launcher quit and the owner's game ended;
-owner: "why did launcher shut down when i pressed play. fix it"; was tests/test_signin_meanwhile.py). Offline: windows,
-OCR, clicks, keys and the clock faked.
+at one place STEADY_S, and Google's "Email or phone" page after the click (it landed in the "Use another account" row)
+answered with Back and the account again, once, as the owner did (:6, 2026-12-03; the page as it was there while loading,
+the account 32 px lower, and once loaded). And a step's wait ends once it's signed in meanwhile (_signed_in_meanwhile: the
+game open, or the launcher's games page; mini-5 :8, 2026-12-04: the owner pressed PLAY while the account's choice was
+waited for, and 90 s later the launcher was quit and the game with it). Offline: windows, OCR, clicks, keys and the clock
+faked.
 
     python tests/test_google_account_click.py      ends with FAILURES: n
 """
@@ -14,6 +12,7 @@ import os
 import sys
 import time
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -73,6 +72,15 @@ def run(pages, after_click):
         return clicks, keys, "EmailAsked"
 
 
+def signin():
+    """sign_in_with_google's outcome, its log in `lines`."""
+    try:
+        ar.sign_in_with_google("a@x", lines.append)
+        return "returned"
+    except ar.Stuck as e:
+        return f"Stuck: {e}"
+
+
 NAMES = ("time", "_words", "_click", "_grab", "_front", "_shot", "_chrome_signin", "_signin_page", "_launcher_windows",
          "_launcher_shows_play", "_account_profile_in_front", "_find_and_click", "LAUNCHER_WAIT_S", "_nudge_if_blank",
          "_launcher_page")
@@ -118,12 +126,8 @@ try:
         if clock[0] - t0 > 10:
             state["game"] = 4242   # (the owner's PLAY, 10 s in)
     ar.time.sleep = sleep_then_play
-    try:
-        ar.sign_in_with_google("a@x", lines.append)
-        got = ("returned", clock[0] - t0 < 20)
-    except ar.Stuck as e:
-        got = (f"Stuck: {e}", clock[0] - t0 < 20)
-    checks.append(("the owner's PLAY during the account's wait: returned within 20 s, not Stuck", got, ("returned", True)))
+    checks.append(("the owner's PLAY during the account's wait: returned within 20 s, not Stuck",
+                   (signin(), clock[0] - t0 < 20), ("returned", True)))
     checks.append(("... said why", any("not needed, signed in (the game is open)" in m for m in lines), True))
     checks.append(("... only Continue with Google clicked", list(clicks), [(100, 100)]))
 
@@ -131,34 +135,19 @@ try:
     ar.time.sleep = real_sleep
     state.update(game=None, page="signed in")
     clicks.clear()
-    try:
-        ar.sign_in_with_google("a@x", lines.append)
-        got = "returned"
-    except ar.Stuck as e:
-        got = f"Stuck: {e}"
-    checks.append(("the launcher's games page: Continue with Google not waited for, returned", (got, list(clicks)),
+    checks.append(("the launcher's games page: Continue with Google not waited for, returned", (signin(), list(clicks)),
                    ("returned", [])))
 
-    # nothing signed in: the account's choice still waited for its full time, then Stuck as before
+    # nothing signed in: the account's choice waited for its full time, then Stuck
     state.update(game=None, page="waiting")
     clicks.clear()
     t0 = clock[0]
-    try:
-        ar.sign_in_with_google("a@x", lambda m: None)
-        got = "returned"
-    except ar.Stuck as e:
-        got = "Stuck" if "not seen in" in str(e) else f"Stuck: {e}"
-    checks.append(("not signed in: Stuck after the account's full wait", (got, clock[0] - t0 >= ar.STEP_TIMEOUT_S),
-                   ("Stuck", True)))
+    got = signin()
+    checks.append(("not signed in: Stuck after the account's full wait",
+                   ("Stuck" if "not seen in" in got else got, clock[0] - t0 >= ar.STEP_TIMEOUT_S), ("Stuck", True)))
 finally:
     for k, v in saved.items():
         setattr(ar, k, v)
     ar.gio.key_down, ar.gio.key_up, ar.gio.find_window = saved_keys
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

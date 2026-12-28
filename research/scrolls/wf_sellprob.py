@@ -1,5 +1,5 @@
 """Does our price sell? Sale probability of traded listings (stat scrolls by stat group, NX) by price / fair, from
-the quote book (research/deepdive/quotes/quote_events.pkl: every unsold listing row at a usable scan and what the
+the quote book (research/deepdive/quotes/quote_events.store.pkl: every unsold listing row at a usable scan and what the
 shop's next look showed for it). Read-only on central/research.db and its caches; analysis only, changes nothing.
 
     .venv-research/Scripts/python.exe research/scrolls/wf_sellprob.py          (~15 s)
@@ -15,7 +15,7 @@ time asked), as the store's price uses it.
      sold before anyone looked are never seen unsold at all (they are the sold_on_first_sight sales).
   B  fresh listings (no left truncation): listings that appeared in a relisted shop session whose previous look was
      <= 6 h before, clocked from that previous look, including the rows already greyed at first sight (those sold
-     inside the gap). Measured from the previous look, so "within 24 h" here is within 24-30 h of being listed.
+     inside the gap). Measured from the previous look, so "within 24 h" here is within 18-24 h of being listed.
   C  per-hour sale rate by CURRENT price / fair (each look-to-look interval at the price / fair of its start), the
      store's case (it reprices to the current fair about hourly): P(sold within T) = 1 - exp(-rate x T).
 Our own buys (buy_orders 'bought ...') are censored at the look before, not counted as market sales.

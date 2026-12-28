@@ -1,9 +1,8 @@
 #!/bin/bash
 # How this PC came back after a reboot: the automatic login, this shift's displays, the buyers' report timers, Claude without
-# the app (owner, 2026-12-17: "lets set it up auto restart everything after a reboot"; "push the proper framework to github so
-# other home and mini and work pc can reused it"). Reads only. The setup: linux/AFTER_REBOOT.md.
+# the app (owner, 2026-12-17). Reads only. The setup: linux/AFTER_REBOOT.md.
 #   linux/after_reboot.sh      a line for each part; exit 1 when one isn't as it should be
-# The displays start 90 s after the login, one that failed again at 5 min: look 6 minutes after it.
+# The shift timer starts the displays, with a look every 2 minutes from the login on: run this 6 minutes after the login.
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 2
 bad=0
 ok() { echo "ok    $*"; }; no() { echo "NOT   $*"; bad=1; }; info() { echo "      $*"; }

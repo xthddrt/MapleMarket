@@ -15,7 +15,7 @@ def load(name, lo, hi):
 def q(xs, p):
     xs = sorted(xs); return xs[min(int(p * len(xs)), len(xs) - 1)] if xs else float("nan")
 def gaps_of(V):
-    """per visit: (gap since the room's visit before, visit) ; None for a room's first visit."""
+    """(gap since the room's visit before, visit, the visit before) per visit; a room's first visit is left out."""
     last = {}; out = []
     for v in V:
         k = (v[2], v[3]); p = last.get(k); last[k] = v
@@ -60,7 +60,7 @@ Gb = summary("BEFORE (17 scrapers)", before); Ga = summary("AFTER (26 scrapers),
 V9 = load("crawls_1209", ts("2026-12-08T15:00:00Z"), ts("2026-12-09T15:00:00Z"))
 G9 = summary("12-08/09 day (15-17 scrapers)", V9)
 same = [v for v in V9 if (ts("2026-12-09T09:30:00Z") <= v[0] <= ts("2026-12-09T15:00:00Z")) or v[0] <= ts("2026-12-08T19:25:00Z")]
-G9s = summary("12-08/09 day, the same clock hours as AFTER (03:30-13:25 CST)", same)
+summary("12-08/09 day, the same clock hours as AFTER (03:30-13:25 CST)", same)
 # rooms: all faster, or only some?
 rb = by("", Gb, lambda x: (x[1][2], x[1][3])); ra = by("", Ga, lambda x: (x[1][2], x[1][3]))
 rooms = sorted(set(rb) & set(ra)); ratio = sorted(ra[k][1] / rb[k][1] for k in rooms if rb[k][0] >= 10 and ra[k][0] >= 10)
@@ -87,7 +87,7 @@ def overlap(title, V, G):
     # a channel pass = one PC's consecutive visits in one channel; two PCs in a channel at once = an overlap
     per = collections.defaultdict(list)
     for v in V: per[v[8]].append(v)
-    passes = []; idle = []; chg = []
+    passes = []; chg = []
     for m, vs in per.items():
         s = vs[0]; prev = vs[0]; k = 1
         for v in vs[1:]:

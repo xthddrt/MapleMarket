@@ -1,12 +1,13 @@
-"""The pricing feed's age is since its prices were last worked out, not since the newest sale (2026-12-17: 4.5 hours of
-maintenance, every shop new and none sold from: the traders bought nothing while the server's refresh ran every 15 min;
-owner: "why is buying paused. i want it up asap"). A refresh that stopped still stops the buying after MAX_AGE_MIN.
+"""The pricing feed's age is since its prices were last worked out, not since the newest sale (2026-12-17: after 4.5
+hours of maintenance, no sale in the new shops yet, the traders bought nothing while the server's refresh ran every 15
+min). A refresh that stopped still stops the buying after MAX_AGE_MIN.
 
     python tests/test_feed_age.py      ends with FAILURES: n
 """
 import os
 import sys
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import alerts  # noqa: E402
@@ -39,10 +40,4 @@ checks = [
     ("a table without generated_ms: its newest sale, as before", (feed(snapshot_ms=old)[0], feed(snapshot_ms=now)[0]),
      (None, ITEMS)),
 ]
-bad = 0
-for name, got, want in checks:
-    if got != want:
-        bad += 1
-        print(f"FAIL {name}: {got!r}, not {want!r}")
-print(f"{len(checks)} checks\nFAILURES: {bad}")
-sys.exit(bool(bad))
+conclude(checks)

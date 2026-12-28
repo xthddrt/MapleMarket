@@ -24,17 +24,16 @@ live rule's other checks: our list fair 60k+ (equip_feed.MIN_FAIR), the copy bri
 Missed: offers the live curve passed on (over its bid) that would have brought 100k+ and 25%+ at our list, the next
 5 identical sales' middle confirming it, best row of each copy.
 """
-import importlib.util, json, math, os, sqlite3, sys
+import json, math, os, sqlite3, sys
 import numpy as np, pandas as pd
 from scipy.optimize import minimize
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-H = os.path.join(REPO, "research", "equip_scrolled", "assess_2026-11-28_listed")
 sys.path[:0] = [os.path.join(REPO, "research", "optimize"), REPO]
 import pickle  # noqa: E402
 import equip_feed as EF, buy_rule as BR      # noqa: E402
 
-ARGS = [a for a in sys.argv[1:]]
+ARGS = sys.argv[1:]
 opt = lambda name, d: (type(d)(ARGS[ARGS.index(name) + 1]) if name in ARGS else d)
 K_NEW, A_CH = opt("--k", 0.14), opt("--a", 2.0)
 SHARES = [float(v) for v in opt("--shares", "0.02,0.03,0.04,0.05").split(",")]

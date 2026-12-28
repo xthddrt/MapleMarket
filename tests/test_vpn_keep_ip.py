@@ -1,7 +1,7 @@
-"""The account keeps its exit IP across a shift's rest (owner, 2026-12-14: "retain the same ip address as before or try to
-use one of the ones we had before"): a shift's end takes the tunnel down with `keep` (Mysterium's connection held, so the
-next start's resume gets the same IP back), `take` leaves each display its own saved connection, and connect keeps a
-good new exit instead of dropping it for one the display had (owner, 2026-12-16). Offline: `take` run on a fake /root.
+"""The account keeps its exit IP across a shift's rest (owner, 2026-12-14): a shift's end takes the tunnel down with
+`keep` (Mysterium's connection held, so the next start's resume gets the same IP back), `take` leaves each display its own
+saved connection, and connect keeps a good new exit instead of dropping it for one the display had (owner, 2026-12-16).
+Offline: `take` run on a fake /root.
 
     python tests/test_vpn_keep_ip.py      ends with FAILURES: n
 """
@@ -44,9 +44,8 @@ with tempfile.TemporaryDirectory() as d:
     check("mm9 resumes its own connection", open(f"{d}/mystvpn-mm9/mystvpn/session.json").read(), "lucas")
     check("mm10's connection stays with mm10", open(f"{d}/mystvpn-mm10/session.json").read(), "hmmi")
 
-# connect: a fast new IP is kept, never dropped for one the display had (owner, 2026-12-16: "you shouldn't be dropping good
-# connected vpn if you are already on one"); dead or unreliable ones are still passed over
-check("no connect more for a known IP", "known_tries" in VPN.lower() and "KNOWN_TRIES=" in VPN, False)
+# connect: a fast new IP is kept, never dropped for one the display had (owner, 2026-12-16)
+check("no connect more for a known IP", "KNOWN_TRIES=" in VPN, False)
 loop = re.search(r"^connect\).*?;;\n(?=\S)", VPN, re.S | re.M).group(0)
 after = loop[loop.index('is_bad "$ip" && [ "$bad_skips"'):]
 after = after[after.index("             fi\n") + len("             fi\n"):]
@@ -87,7 +86,7 @@ check("resumed onto mm7's exit IP: in use", in_use({"mm7": ("K7", "3.3.3.3", "17
 check("resumed onto a free IP", in_use({"mm7": ("K7", "3.3.3.3", "174.95.3.110")}, ("K8", "5.5.5.5", ""), "6.6.6.6"), "no")
 
 # a saved connection whose WireGuard config left with an earlier sign-in is moved aside before connecting (linux-B :6,
-# 2026-12-15 20:00: "invalid local WireGuard config ... no such file" on every connect for 50 min)
+# 2026-12-15: every connect failed for 50 min)
 block = re.search(r"^         sj=\$CONF/mystvpn/session\.json\n.*?^         fi\n", loop, re.S | re.M).group(0)
 
 
@@ -107,3 +106,4 @@ check("config there: session.json kept", stale_moved(True), False)
 check("the check runs before any resume", loop.index("sj=$CONF/mystvpn/session.json") < loop.index("ip=$(resume"), True)
 
 print(f"FAILURES: {failures}")
+raise SystemExit(1 if failures else 0)

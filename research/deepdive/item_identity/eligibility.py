@@ -11,8 +11,8 @@ Item key (see the lens summary):
     never price/bundle_size (the reader shows the same set as "1" or "700 for X")
   * everything else: price per item = price / bundle_size
 Eligibility (in order): category not Pet; equipment has stats; price not a fat finger (10x off the
-key's running median of earlier sales); scrolled copies (slots used > 0) dropped; key has >= K sales known before the
-quote's time; key has >= M sales in the test window (else nothing can be sold back).
+key's running median of earlier sales); scrolled copies (slots used or upgrades > 0) dropped; key has >= K
+sales known before the quote's time; key has >= M sales in the test window (else nothing can be sold back).
 
 Writes: eligibility_counts.csv, top_liquid_items.csv, item_keys_sales.csv (sales with key and flags).
 """
@@ -87,7 +87,6 @@ def running_median_flags(s):
 def main():
     s = pd.read_pickle(P + 'sales.pkl').rename(columns={'unit_price': 'price_raw'})
     q = pd.read_pickle(P + 'quotes.pkl').rename(columns={'price': 'price_raw'})
-    types = s.drop_duplicates('item_id').set_index('item_id').item_type
     import load
     gt = pd.read_sql_query("SELECT item_id, item_type FROM game_items", load.connect())
     gt['item_id'] = pd.to_numeric(gt.item_id)

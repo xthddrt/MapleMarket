@@ -1,4 +1,4 @@
-import numpy as np, pandas as pd, sqlite3
+import numpy as np, pandas as pd
 from common import OUTD, ro
 rd = pd.read_pickle(OUTD + "/rd_joined.pkl")
 rd["day"] = pd.to_datetime((rd.t - 2440587.5 - 6 / 24) * 86400, unit="s").dt.strftime("%m-%d")

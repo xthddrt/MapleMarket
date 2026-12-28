@@ -20,7 +20,6 @@ for r in F.itertuples():
     lifted = set(B[(B.key == r.key) & (B.t < r.sale_mid)].lineage_id)
     b = g[(g.t < r.sale_mid) & (g.vu > r.sale_mid) & ((r.sale_mid - g.t) * 24 <= 3) & ~g.lineage_id.isin(lifted) & (g.channel == r.sale_ch)]
     cheaper = b.loc[b.price_each < r.ask - 1e-9, 'qty_items'].sum()
-    # cheaper quotes that were NOT in the book at the epoch start
     rows.append(dict(cheaper=cheaper))
 c = pd.DataFrame(rows, index=F.index); F['cheaper_at_mid'] = c.cheaper
 for u in ('fungible', 'equip'):

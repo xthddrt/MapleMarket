@@ -4,11 +4,9 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
-import pickle, tl, numpy as np, std, collections
-T = std.load("sales"); g = std.groups(T); pct = std.pct
-out = pickle.load(open("ex4_out.pkl", "rb"))
-F = T.F_tree; res = T.y - F
+import numpy as np, std, collections
+T = std.load("sales"); g = std.groups(T)
+F = T.F_tree
 cu = g["clean unusual"]
 def show(name, k=14):
     mk = cu & (T.name == name)

@@ -1,7 +1,7 @@
 """Our real equipment buys under each grid cell (half-life h, chance N / (N + a), its own refitted 2% curve): which of
 them the cell would have bought (Titan and Brown Sonata named), the profit of those sold at our list price, the money in
 those unsold; with the cell's market replay (bad trades at its bids and at x1.5)."""
-import sys, importlib.util, glob
+import sys, glob
 sys.path.insert(0, "/tmp/claude-1000/-home-bob-MapleMarket/0bce0e9c-bbec-430d-b53f-15173a8f06ba/scratchpad/eq")
 from lib import *
 import buy_rule as BR
@@ -47,10 +47,8 @@ def cell(h, a, curve):
     return out
 scores = {}
 for fn in sorted(glob.glob(f"{S}/grid/score*.json")):
-    for k, v in json.load(open(fn)).items():
-        scores[k] = v
+    scores.update(json.load(open(fn)))
 print(f"{'cell':8s} | {'Titan bid (paid 49,999)':>24s} | {'Brown Sonata bid (paid 155,555)':>31s} | our buys: bought, sold profit, unsold paid | replay: buys gain bad | x1.5 lose/unsold")
-res = {}
 for k in sorted(scores, key=lambda k: (float(k.split('_a')[0][1:]), float(k.split('_a')[1]))):
     h, a = float(k.split("_a")[0][1:]), float(k.split("_a")[1])
     r = scores[k]; o = cell(h, a, r["curve"])
@@ -58,7 +56,6 @@ for k in sorted(scores, key=lambda k: (float(k.split('_a')[0][1:]), float(k.spli
     got = [c for c in cases if o[(c["name"], c["at"])][0]]
     prof = sum(0.97 * c["list"] - c["paid"] for c in got if c["sold"]); un = sum(c["paid"] for c in got if not c["sold"])
     m1, m15 = r["1.0"], r["1.5"]
-    res[k] = (ti, bs, len(got), prof, un)
     print(f"{k:8s} | {('BUY' if ti[0] else 'no '):3s} {ti[1]:>10,.0f} (N {ti[2]:4.2f}) | {('BUY' if bs[0] else 'no '):3s} {bs[1]:>10,.0f} (N {bs[2]:5.2f})          | "
           f"{len(got):2d}, +{prof/1e6:.2f}M, {un/1e3:,.0f}k | {m1['buys']} +{m1['gain']/1e6:.2f}M {len(m1['bad'])} | {m15['losing']} ({m15['lost']/1e6:.2f}M) / {m15['unsold']} ({m15['unsold_paid']/1e6:.2f}M)")
 print("our 35 buys as made:", len(cases), "priced;", f"+{sum(0.97 * c['list'] - c['paid'] for c in cases if c['sold'])/1e6:.2f}M sold, {sum(c['paid'] for c in cases if not c['sold'])/1e3:,.0f}k unsold")

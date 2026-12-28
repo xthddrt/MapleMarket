@@ -5,12 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Equipment deviation · MapleStory Market</title>
 <style>
-  /* the look of fair.html / factors.html */
+  /* the look of fair.html */
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
-    --accent: #3987e5; --ok: #0ca30c; --okbg: #1f3a2a; --bad: #e66767; --chip: #262624;
-    --add: #c98500; --addbg: #3a2c12; --drop: #898781; --dropbg: #2a2a28;
-    --hover: #242422; --sel: #1f2f45; --on-ink: #121212; --okchip: #17321c; --badchip: #3d1f1f; --stats: #c3c2b7; --imgbg: #0d0d0d; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
+    --ok: #0ca30c; --okbg: #1f3a2a; --bad: #e66767; --hover: #242422; --sel: #1f2f45; --on-ink: #121212; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -27,19 +25,6 @@
   .muted { color: var(--muted); }
   .bar { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
   .bar label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-  .rule { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--bg); transition: opacity .15s; }
-  .rule.off { opacity: .45; }
-  .rhead { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 14px; cursor: pointer; }
-  .rhead input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-  .tag { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
-  .rdesc { margin: 6px 0 10px; font-size: 12px; color: var(--muted); }
-  .rnote { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
-  .rfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 10px; }
-  .rfields label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
-  .rfields input[type=number] { width: 100%; }
-  .cond { display: grid; grid-template-columns: 1fr 76px auto; gap: 8px; align-items: center; font-size: 13px; }
-  .cond input[type=number] { width: 76px; }
   .rulefoot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
   #ruletext { color: var(--muted); }
   input[type=search], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
@@ -50,7 +35,6 @@
   .cmp th, .cmp td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
   .cmp th { color: var(--muted); font-weight: 600; font-size: 12px; position: static; cursor: default; }
   .cmp th.l, .cmp td.l { text-align: left; }
-  .cmp td.up { color: var(--ok); } .cmp td.down { color: var(--bad); }
   .tblwrap { overflow-x: auto; }
   .tbl { max-height: 72vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .tbl table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -59,9 +43,8 @@
   .tbl th.l, .tbl td.l { text-align: left; }
   td.item { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
   td.neg { color: var(--bad); font-weight: 600; }
-  tr.buy td { background: var(--okbg); } tr.add td { background: var(--addbg); } tr.drop td { background: var(--dropbg); }
+  tr.buy td { background: var(--okbg); }
   .pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--ok); color: var(--on-ink); }
-  .pill.add { background: var(--add); } .pill.drop { background: var(--drop); }
   .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .pager button:disabled { opacity: .4; cursor: default; }
   .err { color: var(--bad); }
@@ -144,26 +127,22 @@ const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Ro
   ["price", "Price"], ["fair", "Our list fair"], ["c1", "Cheapest other listing"], ["w", "Cheapest unsold, 3 d"], ["chance", "Chance it sells"], ["fu", "Base"], ["pf", "Price ÷ base"], ["bid", "Bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
   ["profit", "Profit at our list"], ["pick", "Rule buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (owner, 2026-11-19: price / base lowest first)
-// The equipment rule's numbers (pricing.py: FEE and KINDS["Equipment"]'s cap, minimum profit and identical sales
-// needed; pricing.CHANCE_BAR, the chance a copy sells N x fair / (N x fair + bar), N = sales N + quotes N / 20): the data's meta.rule when it has one, else these,
-// the code's of 2026-12-15 (owner: cap 0.80 since 12-14 evening, the chance's bar 500,000 since 12-18 (400,000 from 12-16), 3 identical sales and 80,000 since 12-14; no minimum fair).
-// They change at the owner's word, in pricing.py alone.
-// least: the fewest identical sales bought at all, at least/sales of the bid up to the whole at sales (pricing.sales_share;
-// 1 since 2026-12-19, OWNER_DECISIONS 302)
+// The equipment rule's numbers for data without meta.rule: pricing.py's FEE, KINDS["Equipment"]'s cap, minimum profit,
+// sales (identical ones needed for the whole bid) and least (the fewest bought at all; OWNER_DECISIONS 302), and
+// CHANCE_BAR: the one here is out of date, 250,000 there since 2026-12-21 (OWNER_DECISIONS 308)
 let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, least: 1, chance_bar: 500000};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
 // pricing.store_price: the price our store shows for a list price, ROUNDED DOWN to 3 leading digits followed by 9s
-// (188,600 -> 187,999; 1,880,000 -> 1,879,999; under 1,000 the whole mesos)
+// (188,600 -> 187,999; 5,996 -> 5,989; under 1,000 the whole mesos)
 function storePrice(p) {
   p = Math.trunc(p);
   const step = Math.pow(10, Math.max(String(p).length - 3, 0));
   return step === 1 ? Math.max(1, p) : Math.floor((p + 1) / step) * step - 1;
 }
-// pricing.bid for an equipment copy our store would list at listPrice: the lower of cap x list price x the chance it
-// sells and what leaves the minimum profit at our store's price after the fee, both on the list price x share (a new
-// item's, pricing.new_share: the row's cut when the data has one); 0: never a buy
+// pricing.bid for an equipment copy our store would list at listPrice; 0: never a buy. share: the part of its
+// list price a new item is bid on (pricing.new_share; 1: no cut, or none in the data)
 function bidOf(listPrice, chance, share = 1) {
   const lp = (listPrice || 0) * share;
   return lp > 0 ? Math.max(0, Math.min(RULE.cap * lp * chance, (1 - RULE.fee) * storePrice(lp) - RULE.min_profit)) : 0;
@@ -171,14 +150,14 @@ function bidOf(listPrice, chance, share = 1) {
 let OWN_CHANCE = false;   // (the data has the buyer's own chance for each copy: a "chance" column)
 function recompute() {
   for (const r of DATA) {
-    // (as equip_feed.price: the chance it sells, the base = our list fair x the chance, and pricing.bid on them)
-    // (this tab's own: on the list fair shown here; the buyer's is on the formula's fair, never over it)
+    // (data without the buyer's chance: on the list fair shown here; the buyer's is on the formula's fair, never over it)
     if (!OWN_CHANCE) r.chance = r.N * r.fair > 0 ? r.N * r.fair / (r.N * r.fair + RULE.chance_bar) : 0;
     r.fu = r.fair * r.chance;
     r.bid = bidOf(r.fair, r.chance, r.cut ?? 1);
     r.profit = (1 - RULE.fee) * storePrice(r.fair) - r.price;
-    r.pick = r.src === "sales" && r.n >= RULE.least && r.price <= r.bid * Math.min(1, r.n / RULE.sales) ? 1 : 0;   // (only a
-    //  fair from identical sales: 1/2 or 3/4 of the bid with 1 or 2, OWNER_DECISIONS 308)
+    r.pick = r.src === "sales" && r.n >= RULE.least && r.price <= r.bid * Math.min(1, r.n / RULE.sales) ? 1 : 0;
+    // (1/3 or 2/3 of the bid with 1 or 2 identical sales; the buyer pays 1/2 or 3/4 since 2026-12-21: pricing.sales_share,
+    //  OWNER_DECISIONS 308)
   }
   const pct = x => `${+(100 * x).toFixed(2)}%`;
   $("t-sales").textContent = RULE.sales; $("t-least").textContent = RULE.least; $("t-cap").textContent = pct(RULE.cap); $("t-fee").textContent = pct(RULE.fee);
@@ -187,7 +166,7 @@ function recompute() {
   $("ruletext").textContent = RULE.text ? `The rule as the code says it (pricing.py), every kind's: ${RULE.text}.` : "";
   apply();
 }
-function summary(rows) {   // (over the offers the filters below let through: a fair price from one sale is not one from fifty)
+function summary(rows) {   // (over the offers the filters let through)
   let n = 0, spent = 0, profit = 0;
   for (const r of rows) if (r.pick) { n++; spent += r.price; profit += r.profit; }
   $("cmp").innerHTML = `<tr><th class="l"></th><th>Cap × base</th><th>Minimum profit a copy</th><th>Offers</th><th>Mesos spent</th><th>Profit at our list</th><th>ROI at list</th>
@@ -199,8 +178,7 @@ function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, mf = parseFloat($("minfair").value),
         xf = parseFloat($("maxfair").value), sh = $("show").value;
   VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q) || (r.seller || "").toLowerCase().includes(q)) && (!kind || r.kind === kind) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
-  // (owner, 2026-11-21: the tab shows what we could have bought, as the Deviation tab; every sold copy only under "All sold")
-  // (2026-11-26: "by default it only shows what we would have bought as well": the sold copies the rule picks, before all of them)
+  // (sold copies only under the two Sold views: owner, 2026-11-21 and 11-26)
   VIEW = VIEW.filter(r => sh.startsWith("sold") ? r.sold : !r.sold);
   summary(VIEW);
   if (sh === "buy" || sh === "soldbuy") VIEW = VIEW.filter(r => r.pick);
@@ -227,8 +205,7 @@ function draw() {
 ["q", "kind", "minfair", "maxfair", "show"].forEach(id => $(id).addEventListener("input", apply));
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
-// ---- the evidence behind a fair price (owner, 2026-11-17: "if i click it it shows me all the sales data that was used to
-// derive the fair price ... when and how much and the specs to know its not bs") ----------------------------------------
+// ---- the evidence behind a fair price: a click on an offer shows the sales it came from (owner, 2026-11-17) ----------
 let SALES = {}, CELLS = {}, LAST_N = 20;
 const when = t => { const d = new Date(t); return d.toLocaleDateString("en-CA") + " " + d.toTimeString().slice(0, 5); };
 const same = (a, b) => a >= 0 && a === b;    // (an unknown seller or copy, -1, is nobody's)
@@ -275,15 +252,14 @@ function toggle(tr) {
 }
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
-  // the data's numbers over the built-in ones: meta.rule {fee, cap, min_profit, sales, chance_bar, text}, or the Deviation
-  // tab's shape with equipment's row ({fee, kinds: {Equipment: {cap, min_profit, sales}}, text})
+  // the data's numbers over the built-in ones: meta.rule {fee, cap, min_profit, sales, least, chance_bar, text}, or the
+  // Deviation tab's shape with equipment's row ({fee, kinds: {Equipment: {cap, min_profit, sales}}, text})
   const mr = m.rule || {};
   RULE = {...RULE, ...(m.fee != null ? {fee: m.fee} : {}), ...mr, ...((mr.kinds || {}).Equipment || {})};
   OWN_CHANCE = j.cols.includes("chance");
   LAST_N = m.last_n || 1e9; SALES = j.sales || {}; CELLS = j.cells || {};
   const every = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
-  // only what we trade: copies priced from enough identical sales (owner, 2026-11-21: "in the equipments tab i still see
-  // some sort of fair from and it include other stuff we don't trade"; 3 since 2026-12-14, 1 since 2026-12-19: 302)
+  // only what we trade: copies priced from enough identical sales (owner, 2026-11-21)
   DATA = every.filter(r => r.src === "sales" && r.n >= RULE.least);
   $("meta").innerHTML = `Every equipment copy first seen listed (what we could have bought; <i>All sold</i> under Show: every copy seen sold, most bought before a visit saw them listed), from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, of which <b>${fmt(DATA.length)}</b> priced from ${RULE.least} or more identical sales (the ones we trade) are shown. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +

@@ -60,8 +60,7 @@ T_END = engine.T_END
 OUT_DIR = mm_paths.work_dir(HERE, "optimize")
 TAG = ("." + mm_paths.TAG) if mm_paths.TAG else ""
 SHARE_OLD = 0.35          # the constant per-interval share the Scalp config used (review 1.1)
-MIN_BIN = 100             # a k bin fitted on fewer intervals is listed in thin_bins; engine.run refuses the table when
-                          # its epochs reach such a bin
+MIN_BIN = 100             # a k bin fitted on fewer intervals is listed in thin_bins
 FULL_SCANS_H = 1000       # a full-coverage clock hour has at least this many (non-excluded) shop scans
 LAG_Q = 0.90              # censoring lag: this quantile of the qualifying sales' half window (seen_at - midpoint)
 FIT_VERSION = 2           # 2: coverage + censoring rules, valid / reason / min_bin recorded (engine strict mode needs 2)
@@ -252,7 +251,7 @@ def fit_table(prep, cutoff, since=None, valid_until="hard", age_h=3.0, iv=None, 
         fit_version=FIT_VERSION, valid=not empty, reason=reason,
         k_def=engine.K_DEF, bins=list(engine.K_BINS), labels=list(engine.K_LABELS), p=p, se=se,
         n_intervals=n_iv, n_sold=n_sold, n_qualifying_sales=n_sales, min_bin=MIN_BIN,
-        thin_bins=[lab for lab, n in zip(engine.K_LABELS, n_iv) if n < MIN_BIN],   # fewer than MIN_BIN intervals
+        thin_bins=[lab for lab, n in zip(engine.K_LABELS, n_iv) if n < MIN_BIN],
         p_by_group={g: [nan0(x[0]) for x in v] for g, v in by_group.items()},
         n_by_group={g: [x[1] for x in v] for g, v in by_group.items()},
         cutoff=float(cutoff), since=None if since is None else float(since), rules=rules,

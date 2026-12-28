@@ -1,15 +1,16 @@
-"""A game update tells this PC's Claude session by itself (owner, 2026-12-17: "yes build it").
+"""A game update tells this PC's Claude session by itself (owner, 2026-12-17; OWNER_DECISIONS 276-279).
 
 A game update can renumber the game's messages (2026-11-18, 11-24, 12-09). The displays then read shops from the screen,
-slower, and raise the alert "packet_numbers"; until now nothing more came of it until the owner asked a session.
+slower, and raise the alert "packet_numbers".
 One message goes to the session without the desktop app (linux/claude_session.sh, NAME-NA): it follows PATCH_UPDATE.md,
 pushes, and tells the owner. One PC with this is enough, the one that leads: the others' displays take the new numbers from
 GitHub while they run (packet_numbers.follow).
 
 It runs only when the launcher has replaced a display's game file, as it does after a maintenance with an update (owner,
-2026-12-17, of its first form, a look every 5 minutes: "you should only do it after a maintenance"): mm-patch-check.path
-waits for that and starts mm-patch-check.service, which stays until the session has the message, or at once has nothing to
-do (a version packet_numbers.py knows, here or on GitHub). Once after a login too: a reboot may have ended it halfway.
+2026-12-17): mm-patch-check.path waits for that and starts mm-patch-check.service, which looks for SETTLE_MIN at least and
+until nothing is left to tell. Nothing to tell: a version whose numbers are in packet_numbers.py here and fit, or are on
+GitHub (asked only after READ_MIN or SILENT_MIN). It runs after a login too, without the SETTLE_MIN: a reboot may have
+ended it halfway.
 
     patch_check.py --wait        what the service runs
     patch_check.py --status      what it sees and what it has sent; sends nothing
@@ -34,7 +35,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 STATE = os.path.join(ROOT, "logs", "patch_check.json")
 KEYS = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "claude-session", "keys")
-READ_MIN = 5       # after the first alert: some shops opened meanwhile (owner, 2026-12-17: "instead of 15min ... 5min")
+READ_MIN = 5       # after the first alert: some shops opened meanwhile (owner, 2026-12-17)
 SILENT_MIN = 20    # a new game file and no alert: no display got into the game since, so the sign-in may need a look
 OLD_DAYS = 3       # alerts older than this: not looked at
 TRIES = 3
@@ -87,13 +88,13 @@ def look(now):
     """{key: {"build", "misfit", "alert": the first alert's time or None, "displays"}} of what needs new numbers."""
     out = {}
     for n, folder in displays().items():
-        found = [(b, misfit, t) for t, b, misfit in alerts_of(folder, now)]
+        found = alerts_of(folder, now)
         build = packet_numbers.game_build(game_file(folder) or "/nonexistent")
         if build is not None:
-            found.append((build, False, None))
-        for b, misfit, t in found:
+            found.append((None, build, False))
+        for t, b, misfit in found:
             if not misfit and packet_numbers.for_build(b):
-                continue   # (known by now: a display on older code still says so until its next start)
+                continue   # (known by now: a display without the numbers yet still says so)
             e = out.setdefault(f"0x{b:08x}" + ("-misfit" if misfit else ""),
                                {"build": b, "misfit": misfit, "alert": None, "displays": set()})
             e["displays"].add(n)
@@ -158,7 +159,7 @@ def arrived(sent):
         return False
 
 
-def message(key, e, mark):
+def message(e, mark):
     where = " ".join(f":{n}" for n in sorted(e["displays"]))
     if e["misfit"]:
         what = f"The messages of the game's version 0x{e['build']:08x} don't fit its numbers in packet_numbers.py"
@@ -208,7 +209,7 @@ def run(now=None):
             continue
         mark = f"Automatic patch check {key} no. {s['tries'] + 1}"
         sent = {"at": now, "mark": mark, "file": who[1], "from": os.path.getsize(who[1])}
-        if typed(message(key, e, mark)):
+        if typed(message(e, mark)):
             s["tries"] += 1
             s["sent"] = sent
             print(f"{key}: message typed into the session")

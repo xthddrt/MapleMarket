@@ -1,9 +1,8 @@
 """Sell-price study, step 6: checks. Equipment with a well-known copy price; stacks; where today's rounding rule lands;
 how fast rows still unsold after some hours go on to sell."""
-import os, sys
+import os
 import numpy as np, pandas as pd
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-sys.path.insert(0, os.path.join(D, "..", "..", ".."))
 df = pd.read_pickle(os.path.join(D, "df.pkl"))
 AB = [0, .5, 1, 2, 3, 4, 6, 9, 14, 1e9]
 AMID = np.array([.25, .75, 1.5, 2.5, 3.5, 5, 7.5, 11.5, 19])
@@ -24,14 +23,11 @@ def med(g, col="sold"):
 RB = [.7, .9, .95, .99, 1.01, 1.05, 1.2]
 lab = ["0.70-0.90", "0.90-0.95", "0.95-0.99", "0.99-1.01", "1.01-1.05", "1.05-1.20"]
 one = df[(df.listed == 1) & df.age.notna()]
-# equipment: how many identical copies had sold before (the precision of its fair)
-z = np.load(os.path.join(D, "rows.npz"))
 print("median hours to sell, single units, by price/fair:")
 out = {}
 out["all but equipment"] = [med(one[(one.kind != "equip") & (one.r > lo) & (one.r <= hi)]) for lo, hi in zip(RB[:-1], RB[1:])]
 out["equipment"] = [med(one[(one.kind == "equip") & (one.r > lo) & (one.r <= hi)]) for lo, hi in zip(RB[:-1], RB[1:])]
 eq = one[one.kind == "equip"]
-n_ref = eq.groupby(["item", "ref"]).size()          # (rows sharing one reference value: a proxy for how settled the copy's price is)
 big_items = eq.groupby("item").sold.sum()
 out["equipment, item with 300+ sold rows"] = [med(eq[eq.item.isin(big_items[big_items >= 300].index) & (eq.r > lo) & (eq.r <= hi)]) for lo, hi in zip(RB[:-1], RB[1:])]
 st = df[(df.listed > 1) & df.age.notna()].assign(frac=lambda d: d.units_sold / d.listed)

@@ -14,7 +14,7 @@ sales = collections.defaultdict(list)
 for item, c, t, p, s, ser in st.execute("SELECT item, cell, t, price, seller, serial FROM e_sale ORDER BY t, sid"):
     sales[(item, c)].append((t, p, s, ser))
 t_end = max(t for g in sales.values() for t, *_ in g)
-R = []   # (age h, fair, low, later, item, cell, fair_used-free value)
+R = []   # (age h, fair, low, later, item, cell)
 for item, c, t, p, s, ser, fair, ns in st.execute("SELECT item, cell, t, price, seller, serial, fair, ns FROM e_copy ORDER BY t, cid"):
     if fair is None or ns < 3 or fair < math.log10(EF.MIN_FAIR) or s in OURS or t > t_end - 48 * H_: continue
     G = sales[(item, c)]; k = bisect.bisect_left(G, (t,))

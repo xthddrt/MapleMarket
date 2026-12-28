@@ -1,25 +1,20 @@
-"""Upload this PC's scraped data to the central server (central_server.py), every INTERVAL seconds.
+"""Upload this PC's scraped data to the central server (central_server.py) every interval_s seconds.
 
-Each round: every row of market.db is compared with what was last sent (a fingerprint per row, kept
-in sync_state.db), and new or changed rows go up in order (crawls, then each scan with its listings,
-then the rest), so corrections made here (reverify.py etc.) reach the server too. Rows deleted here go
-too: a scan's listings as they are now, whole rows (crawls, scans with their listings, crawl_shops,
-channel_log) deleted on the server by id. A market.db that looks restored from a backup or new (a table's
-highest id below what was sent, or many rows gone) is refused: nothing is sent (check_ids). Then new screenshots
-from the last IMAGE_DAYS days (item rows, title, seller and tooltip images, and each room with its shops
-circled and as the game showed it, as JPEG) go up as zips. The game's reference tables (game_items, nx boxes) are sent whole when they change.
+Each round compares market.db's rows with what was last sent (a fingerprint per row, kept in sync_state.db) and sends
+the new and changed ones in order (crawls, then each scan with its listings, then the rest), so corrections made here
+(reverify.py etc.) reach the server too. Rows deleted here (crawls, scans with their listings, crawl_shops,
+channel_log) are deleted there by id. A market.db that looks restored from a backup or new is refused: nothing is sent
+(check_ids). The game's reference tables (game_items, nx boxes) are sent whole when they change. Screenshots aren't
+sent since 2026-11-24 (sync_once).
 Once an hour (and whenever the disk runs short) files here that are safe to go are deleted and finished packet
 recordings compressed, so a scraper can run for weeks: prune (the rules: ROOM_KEEP_DAYS and the lines after it).
 
-Speed (owner, 2026-10-18: "room scraping has to be fast ... correctness needs to not be lowered at all"): the uploads
-run in their own low-priority process (start_background; a thread inside the scraper competed with the shop reading for
-Python's lock while each round re-read and fingerprinted all 1.2M listings: shops took up to 28 s to read instead of
-1-2), and a round only fingerprints the scans (with their listings) and crawl_shops rows that changed since the last
-round: triggers in market.db (ensure_change_log, installed by the scraper when it opens it) note every insert, update
-and delete there, whoever makes it (the scraper, sales.py, channel.py, reverify.py, a hand edit). Everything else is as
-before: the same rows go up, compared with the same fingerprints. A full round (every row, as before) the first time,
-once a day (FULL_EVERY_S), and whenever the change log can't be trusted (its triggers missing, a gap in it, a different
-database).
+Speed (owner, 2026-10-18: room scraping has to be fast, and not one bit less correct): the uploads run in their own
+low-priority process (start_background; a thread inside the scraper competed with the shop reading for Python's lock),
+and a round only compares the scans (with their listings) and crawl_shops rows that changed since the last one:
+triggers in market.db (ensure_change_log, installed by the scraper when it opens it) note every insert, update and
+delete of them, whoever makes it (the scraper, sales.py, reverify.py, a hand edit). A full round compares
+every row: the first time, once a day (FULL_EVERY_S), and whenever the change log can't be trusted (plan_round).
 
 Settings in config.local.json (not in git):
     {"machine": "desk1", "server": "https://...", "token": "...", "interval_s": 60}
@@ -38,6 +33,7 @@ import glob
 import gzip
 import hashlib
 import io
+import itertools
 import json
 import os
 import shutil
@@ -58,11 +54,9 @@ STATE_PATH = os.path.join(ROOT, "sync_state.db")
 CONFIG = os.path.join(ROOT, "config.local.json")
 IMAGE_DAYS = 14
 ROOM_SHOTS = ("_room.png", "_room_raw.png")   # the room with its shops circled, and as the game showed it
-                                              # (the page circles one shop on that): sent as JPEG (~0.4 MB, not ~1.3)
 ROOM_JPEG_QUALITY = 85
 CHUNK_ROWS = 500           # rows per upload request
-SCAN_PAGE = 2000           # scans read at a time, with their listings: a full round held every listing at once, 1.4 GB
-                           # at 1.2 million listings and growing daily, in the runner's scope (code review, 2026-11-22)
+SCAN_PAGE = 2000           # scans (with their listings) or crawl_shops rows read at a time: all at once took GBs
 ZIP_BYTES = 20 * 2 ** 20   # screenshots per upload request
 IMAGE_SUFFIXES = ("_rows.png", "_title.png", "_seller.png", "_sellerbox.png") + ROOM_SHOTS
 TABLES = ("crawls", "scans", "crawl_shops", "channel_log", "item_kinds")   # listings go with their scan
@@ -75,28 +69,26 @@ MAX_DELETIONS = 100   # rows of a table deleted since the last round, at most, w
 LOG = None   # a file to write progress to (when run inside the scraper's task), else the console
 LOCK_PATH = os.path.join(ROOT, "logs", "sync.lock")   # one uploading process at a time (run)
 CHANGE_TABLES = ("scans", "crawl_shops")   # sent by what changed (the change log); the other tables are small: every
-#   row compared every round, as before
+#   row compared every round
 TRIGGERS = tuple(f"sync_{t}_{op}" for t in ("scans", "listings", "crawl_shops") for op in ("ins", "upd", "del"))
 FULL_EVERY_S = 24 * 3600   # a full round (every row compared) at least this often anyway
-# Local clean-up (prune; 2026-11-16: the linux PC's disk filled at 14:30, "No space left on device", the scraper and
-# market.db's writes failed: screenshots were never deleted here, ~10 GB a day, 96% of it the room shots)
-# 2026-11-21 (owner, "automatic storage management" for weeks unattended): one runner wrote ~3 GB a day and the disk
-# filled in ~10 days. Since 11-16 every shop is read from packets, so its screenshots are evidence only (uploaded; the
-# server keeps IMAGE_DAYS) and the packet recordings are the data itself: kept long, compressed (~19x).
-ROOM_KEEP_DAYS = 1     # uploaded screenshots (room shots; rows, title and seller images of a packet-read shop): today's
-#   and yesterday's kept here
+# Local clean-up (prune), for weeks unattended (owner, 2026-11-21): ~10 GB of screenshots a day filled the linux PC's
+# disk on 2026-11-16, and market.db's writes failed. Shops are read from packets since then: their screenshots are
+# evidence only, the packet recordings are the data itself (kept long, compressed ~19x).
+ROOM_KEEP_DAYS = 1     # room shots, and the rows, title and seller images of a packet-read shop: today's and yesterday's
+#   kept here
 SMALL_KEEP_DAYS = 30   # everything else in captures/<day>/ (a screen-read shop's images reverify.py reads again,
 #   tooltips, sign-in shots)
 FAILED_KEEP_DAYS = 7   # captures/<day>/failed/ (full-screen shots regress.py tests on; ~0.35 GB a day)
-PACKET_KEEP_DAYS = 30  # captures/packets/ (packet_proxy.py's recordings: the source of every shop read; 90 until 2026-12-16,
-#   owner: "cut stored additional per day in half": ~50 MB a day per display, ~13 GB a PC at 90 days)
+PACKET_KEEP_DAYS = 30  # captures/packets/ (packet_proxy.py's recordings: the source of every shop read; ~50 MB a day per
+#   display; owner, 2026-12-16, OWNER_DECISIONS 267)
 RECORDING_KEEP_DAYS = 7   # client-server's full sandbox recordings (linux/packet_redirect.sh; ~2 GB a day, ~6x smaller
 #   compressed); the scraper doesn't read them
 LOG_KEEP_DAYS = 30     # logs/crawl_*.log
 FINISHED_S = 3600      # a recording not written to for this long is finished: compressed (.gz), never before
 CS_CAPTURES = os.path.join(os.environ.get("MM_CS_DIR") or os.path.expanduser("~/client-server"), "captures")
-MIN_FREE_GB = 10       # less free than this: deleted early, oldest first, until there's enough: uploaded screenshots,
-#   then failed/ shots, then client-server's recordings, then crawl logs (never packets/ nor market.db)
+MIN_FREE_GB = 10       # less free than this: deleted early, oldest first, until there's enough: ROOM_KEEP_DAYS'
+#   screenshots, then failed/ shots, then client-server's recordings, then crawl logs (never packets/ nor market.db)
 STOP_FREE_GB = 2       # still less: the scraper stops between rooms (stop_now.txt) and an alert, before market.db fails
 PRUNE_EVERY_S = 3600
 
@@ -155,8 +147,8 @@ def get(cfg, path, timeout=120):
 
 def get_new(cfg, path, since, timeout=120):
     """(data, its Last-Modified), or (None, since) when the server's copy is the one we hold (304, no body: the pricing
-    feed and the equipment table, central_server.send_pulled_file). Asks for gzip: the website's Caddy compresses
-    (the equipment table 8.6 MB -> 3.2, the feed 0.64 -> 0.08; owner, 2026-12-09)."""
+    feed and the equipment table, central_server.send_pulled_file). Asks for gzip (the website's Caddy
+    compresses; the equipment table: 8.6 MB -> 3.2; owner, 2026-12-09)."""
     headers = {"Authorization": f"Bearer {cfg['token']}", "Accept-Encoding": "gzip"}
     if since:
         headers["If-Modified-Since"] = since
@@ -180,7 +172,8 @@ def bootstrap(cfg):
     rows from 1 again, and under an old name those would overwrite that machine's records."""
     if os.path.exists(DB_PATH):
         old = sqlite3.connect(DB_PATH)
-        has = old.execute("SELECT 1 FROM sqlite_master WHERE name = 'scans'").fetchone() and             old.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+        has = old.execute("SELECT 1 FROM sqlite_master WHERE name = 'scans'").fetchone() and \
+            old.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
         old.close()
         if has:
             raise SystemExit(f"{DB_PATH} already has scans: not starting over")
@@ -188,8 +181,8 @@ def bootstrap(cfg):
     if cfg["machine"] in names:
         raise SystemExit(f"the server already has data from machine {cfg['machine']!r} (machines: {names}); "
                          "a new PC needs a new machine name in config.local.json, e.g. desk2")
-    # every table fetched first, then written in one transaction: the DROPs used to commit at once (Python's
-    # sqlite3 opens no transaction for them), so a failed fetch (502 on nx_boxes, 2026-11-16) left game_items empty
+    # every table fetched first, then written in one transaction (BEGIN: Python's sqlite3 opens none for a DROP):
+    # before, a failed fetch (502 on nx_boxes, 2026-11-16) left game_items empty
     data = {tbl: get(cfg, f"/api/reference?table={tbl}") for tbl in REFERENCE_TABLES + ("item_kinds",)}
     import schema
     db = sqlite3.connect(DB_PATH)
@@ -267,9 +260,8 @@ def plan_round(db, st, full=False):
     last = int(meta["last_seq"]) if meta.get("last_seq") is not None else None
     if full or last is None or time.time() - float(meta.get("full_at") or 0) > FULL_EVERY_S:
         return None, mark
-    # (every entry since the last round still there: AUTOINCREMENT numbers them without gaps (a rolled-back insert's
-    # number is given again) and only handled ones are ever cleared; anything else, another database or entries gone
-    # unseen: a full round)
+    # (AUTOINCREMENT numbers the entries without gaps (a rolled-back insert's number is given again) and only handled
+    # ones are ever cleared: one missing means another database or entries gone unseen, so a full round)
     n = db.execute("SELECT COUNT(*) FROM sync_changes WHERE seq > ? AND seq <= ?", (last, mark)).fetchone()[0]
     if mark < last or n != mark - last:
         return None, mark
@@ -283,7 +275,7 @@ def plan_round(db, st, full=False):
 
 
 def _rows_in(db, sql, keys):
-    """sql ("... WHERE {col} IN ({qs}) ...") for every key, 500 at a time."""
+    """sql ("... IN ({qs}) ...") for every key, 500 at a time."""
     ks, out = sorted(keys), []
     for i in range(0, len(ks), 500):
         chunk = ks[i:i + 500]
@@ -309,8 +301,8 @@ def open_state():
 
 def relative(path):
     """A screenshot path as the server stores it: from its captures folder on (captures/...). Cut at the
-    folder's name, not relative to this project: a path saved by a copy of the project elsewhere (another
-    folder, a renamed user) went up as NULL and the row was marked sent (audit 2026-10-09)."""
+    folder's name, not relative to this project: the path may have been saved by a copy of the project elsewhere
+    (another folder, a renamed user)."""
     if not path:
         return path
     parts = path.replace("\\", "/").split("/")
@@ -337,11 +329,11 @@ def check_ids(db, st, accept_deletions=False):
     Refused (nothing sent, nothing marked) when a table's highest id is below the highest one already
     sent, or when more than MAX_DELETIONS of a table's rows are gone: market.db restored from a backup
     (market_backup_*.db) or started over. Its new rows would reuse ids the server already holds for other
-    rows and overwrite them, and the rows only the server still has would be deleted (audit 2026-10-09).
+    rows and overwrite them, and the rows only the server still has would be deleted.
     accept_deletions (--accept-deletions): rows deleted here on purpose (e.g. the newest scan, by hand).
     A refusal sticks (sync_state.db) until --accept-deletions: the scraper hands the lost ids out again, and once it
-    has reused the last of them both checks pass and its new rows would overwrite the server's (code review
-    2026-10-11: restoring the day's newest backup would have cleared the refusal within about an hour)."""
+    has reused the last of them (about an hour after the day's newest backup is restored) both checks pass and its new
+    rows would overwrite the server's."""
     held = st.execute("SELECT msg, at FROM refused").fetchone()
     if held and not accept_deletions:
         raise Refused(f"{held[0]} (Refused since {held[1]} UTC, whatever market.db holds now: the refusal stays "
@@ -384,8 +376,8 @@ def _attach_state(db, st):
 
 def _gone_in_sql(db, tbl, key, exists):
     """check_ids' (top_sent, top_here, gone) for one table, in SQLite: the keys sent that market.db no longer has, as
-    the plain Python sets give them, for a third of the CPU (2026-12-12, linux-B :7's copy: 1.47 -> 0.49 s a round,
-    every minute; owner: "make it less cpu draining but the exact same scraper outcome"). None if nothing was sent."""
+    check_ids' Python sets give them, for a third of the CPU (0.5 s a round, not 1.5; 2026-12-12). None if nothing was
+    sent."""
     top_sent = db.execute("SELECT MAX(CAST(key AS INTEGER)) FROM sync_state.sent WHERE tbl = ?", (tbl,)).fetchone()[0]
     if top_sent is None:
         return None
@@ -439,9 +431,14 @@ def send_deletions(cfg, db, st, gone):
     return n
 
 
-def changed_rows(db, st, tbl, rows, key_of, sent=None):
-    """The rows whose fingerprint differs from what was last sent: [(key, hash, row)]. sent: the table's {key: hash}
-    when the caller already read it (a table sent a page at a time)."""
+def sent_hashes(st, tbl, keys):
+    """{key: hash} of these rows as last sent."""
+    return dict(_rows_in(st, f"SELECT key, hash FROM sent WHERE tbl = '{tbl}' AND key IN ({{qs}})", map(str, keys)))
+
+
+def changed_rows(st, tbl, rows, key_of, sent=None):
+    """The rows whose fingerprint differs from what was last sent: [(key, hash, row)]. sent: these rows' {key: hash}
+    (sent_hashes: a table sent a page at a time), else the whole table's is read."""
     if sent is None:
         sent = dict(st.execute("SELECT key, hash FROM sent WHERE tbl = ?", (tbl,)))
     out = []
@@ -463,14 +460,13 @@ def _sent_ids(st, tbl):
 
 def _arrived(row, refs, st):
     """False if a row this one points at (refs: {column: table}) is here but not sent yet. The tables are read one after
-    another while the crawler goes on writing, so a row can point at a scan or crawl saved after that table was read
-    (2026-10-11: the server refused 1 round in 10, 3 in a row on the Mac: "crawl_shops.scan_id = 3604: mac's scans
-    row 3604 hasn't arrived yet"); such a row waits for the next round. (A row pointing at one deleted here goes:
-    the server takes it as pointing at nothing.)"""
+    another while the crawler goes on writing, so a row can point at a scan or crawl saved after that table was read;
+    the server refuses such a row (1 round in 10, 2026-10-11), so it waits for the next round. (A row pointing at one
+    deleted here goes: the server takes it as pointing at nothing.)"""
     for col, tbl in refs.items():
         k = row.get(col)
         sent = st.sent_cache.get(tbl)
-        if sent is None:   # (once per table and round: setdefault(tbl, _sent_ids(...)) read the whole table every row)
+        if sent is None:   # (not setdefault(tbl, _sent_ids(...)): that reads the whole table for every row)
             sent = st.sent_cache[tbl] = _sent_ids(st, tbl)
         if k is None or int(k) in sent:
             continue
@@ -506,10 +502,9 @@ def send_rows(cfg, db, st, keys=None, waiting=None):
             continue
         some = keys.get(tbl, set()) if keys is not None and tbl in CHANGE_TABLES else None
         if tbl == "scans":
-            # A scan goes up with all its listings whenever it or any of them changed. Read and sent SCAN_PAGE scans at
-            # a time, a full round too.
+            # A scan goes up with all its listings whenever it or any of them changed.
             ids = sorted(some) if some is not None else [r[0] for r in db.execute("SELECT id FROM scans ORDER BY id")]
-            state, sent = _State(st, db), dict(st.execute("SELECT key, hash FROM sent WHERE tbl = 'scans'"))
+            state = _State(st, db)
             for i in range(0, len(ids), SCAN_PAGE):
                 scans = {r["id"]: dict(r) for r in sorted(_rows_in(db, "SELECT * FROM scans WHERE id IN ({qs})",
                                                                    ids[i:i + SCAN_PAGE]), key=lambda r: r["id"])}
@@ -526,34 +521,32 @@ def send_rows(cfg, db, st, keys=None, waiting=None):
                         bundles.append({"id": sid, "scan": s, "listings": listings.get(sid, [])})
                     elif waiting is not None:
                         waiting.add(("scans", sid))
-                total += send("scans", changed_rows(db, st, "scans", bundles, lambda b: b["id"], sent),
+                total += send("scans", changed_rows(st, "scans", bundles, lambda b: b["id"], sent_hashes(st, "scans", scans)),
                               lambda chunk: [{"scan": b["scan"], "listings": b["listings"]} for _, _, b in chunk], 50)
             continue
         elif tbl == "crawl_shops":
-            state = _State(st, db)
+            # Compared SCAN_PAGE at a time: 3 million rows at once took 2.3 GB (2026-12-27).
+            state, items = _State(st, db), []
             if some is None:
-                rows = [dict(r) for r in db.execute("SELECT rowid AS rowid, * FROM crawl_shops ORDER BY rowid")]
+                rows = db.execute("SELECT rowid AS rowid, * FROM crawl_shops ORDER BY rowid")
             else:
-                rows = sorted((dict(r) for r in _rows_in(db, "SELECT rowid AS rowid, * FROM crawl_shops WHERE rowid IN ({qs})",
-                                                         some)), key=lambda r: r["rowid"])
-            ok = []
-            for r in rows:
-                if _arrived(r, {"scan_id": "scans", "crawl_id": "crawls"}, state):
-                    ok.append(r)
-                elif waiting is not None:
-                    waiting.add(("crawl_shops", r["rowid"]))
-            rows = ok
-            items = changed_rows(db, st, tbl, rows, lambda r: r["rowid"])
-            payload = lambda chunk: [r for _, _, r in chunk]
+                rows = iter(sorted(_rows_in(db, "SELECT rowid AS rowid, * FROM crawl_shops WHERE rowid IN ({qs})", some),
+                                   key=lambda r: r["rowid"]))
+            while page := {r["rowid"]: dict(r) for r in itertools.islice(rows, SCAN_PAGE)}:
+                ok = []
+                for r in page.values():
+                    if _arrived(r, {"scan_id": "scans", "crawl_id": "crawls"}, state):
+                        ok.append(r)
+                    elif waiting is not None:
+                        waiting.add(("crawl_shops", r["rowid"]))
+                items += changed_rows(st, tbl, ok, lambda r: r["rowid"], sent_hashes(st, tbl, page))
         elif tbl == "item_kinds":
-            rows = [dict(r) for r in db.execute("SELECT * FROM item_kinds")]
-            items = changed_rows(db, st, tbl, rows, lambda r: r["item_name"])
-            payload = lambda chunk: [r for _, _, r in chunk]
+            rows = (dict(r) for r in db.execute("SELECT * FROM item_kinds"))
+            items = changed_rows(st, tbl, rows, lambda r: r["item_name"])
         else:
-            rows = [dict(r) for r in db.execute(f"SELECT * FROM {tbl} ORDER BY id")]
-            items = changed_rows(db, st, tbl, rows, lambda r: r["id"])
-            payload = lambda chunk: [r for _, _, r in chunk]
-        total += send(tbl, items, payload)
+            rows = (dict(r) for r in db.execute(f"SELECT * FROM {tbl} ORDER BY id"))
+            items = changed_rows(st, tbl, rows, lambda r: r["id"])
+        total += send(tbl, items, lambda chunk: [r for _, _, r in chunk])
     db.row_factory = None
     return total
 
@@ -575,7 +568,7 @@ def send_reference(cfg, db, st):
 
 
 FULL_SCAN_S = 3600   # all IMAGE_DAYS days looked through this often; between, only today's and yesterday's folders (the
-                     # only ones still written to): every round walked ~245,000 files, 2026-11-17
+                     # only ones still written to): ~245,000 files in all, 2026-11-17
 _LAST_FULL = [0.0]
 
 
@@ -655,15 +648,14 @@ def compress(path):
 
 
 def prune(st, now=None, free=None):
-    """Delete local files that are safe to go (the module's ROOM_KEEP_DAYS etc.; a screenshot not yet uploaded stays
-    while the server would still take it) and compress finished packet recordings. Then, if the disk is still short of
-    MIN_FREE_GB, delete early, oldest first (MIN_FREE_GB's order); short of STOP_FREE_GB even so: the scraper is
-    stopped between rooms and an alert raised. free(): the free bytes (a test's stand-in).
+    """Delete local files that are safe to go (the module's ROOM_KEEP_DAYS etc.; screenshots whether uploaded or not)
+    and compress finished packet recordings. Then, if the disk is still short of MIN_FREE_GB, delete early, oldest
+    first (MIN_FREE_GB's order); short of STOP_FREE_GB even so: the scraper is stopped between rooms and an alert
+    raised. free(): the free bytes (a test's stand-in).
     Returns (files deleted, bytes freed, stopped)."""
     now = now or time.time()
     free = free or (lambda: shutil.disk_usage(ROOT).free)
     day = lambda n: (datetime.fromtimestamp(now) - timedelta(days=n)).strftime("%Y-%m-%d")
-    sent = {p: (s, m) for p, s, m in st.execute("SELECT path, size, mtime FROM sent_files")}
     captures = os.path.join(ROOT, "captures")
     screen = screen_read(day(SMALL_KEEP_DAYS))
     gone, freed = [0], [0]
@@ -700,7 +692,7 @@ def prune(st, now=None, free=None):
                 elif not image or (image not in ROOM_SHOTS and (screen is None or rel[:-len(image)] in screen)):
                     if d < day(SMALL_KEEP_DAYS):
                         rm(path, stat.st_size)
-                elif d < day(ROOM_KEEP_DAYS):   # (room shots: no longer uploaded, so kept ROOM_KEEP_DAYS whether sent or not)
+                elif d < day(ROOM_KEEP_DAYS):
                     rm(path, stat.st_size)
                 else:
                     spare["shots"].append((stat.st_mtime, path, stat.st_size))
@@ -740,9 +732,8 @@ def prune(st, now=None, free=None):
                 os.rmdir(dirpath)   # (an emptied room or day folder)
     st.execute("DELETE FROM sent_files WHERE path < ?", ("captures/" + day(IMAGE_DAYS),))   # (no longer looked at)
     st.commit()
-    stopped = False
-    if free() < STOP_FREE_GB * 2 ** 30:
-        stopped = True
+    stopped = free() < STOP_FREE_GB * 2 ** 30
+    if stopped:
         msg = (f"only {free() / 2 ** 30:.1f} GB free on this PC's disk after deleting what could go: the scraper stops "
                "between rooms. Free some space (screenshots waiting for the server stay until uploaded), then start it again.")
         say("DISK FULL: " + msg)
@@ -758,7 +749,7 @@ def prune(st, now=None, free=None):
 
 
 # A stopped display's folder (its own uploader not running) is pruned by a running one's, with that folder's own
-# code and sync_state.db (2026-11-24: :5 and :6 stopped, 26 GB of their screenshots left, 3.7 GB free on the disk)
+# code and sync_state.db (2026-11-24: two stopped displays had left 26 GB of screenshots, 3.7 GB free on the disk)
 IDLE_PRUNE = """
 import fcntl, sync_client as sc
 f = open(sc.LOCK_PATH, "a+")
@@ -775,7 +766,7 @@ st.close()
 
 def prune_idle_checkouts(parent=None):
     """The other checkouts next to this one (MapleMarket*: shortcut: found by folder name, list them in config if
-    one is ever elsewhere) pruned by their own sync_client, unless their uploader holds its lock. Linux only."""
+    one is ever elsewhere) pruned by their own sync_client, unless their uploader holds its lock. Not on Windows."""
     if sys.platform == "win32":
         return
     parent = parent or os.path.dirname(os.path.realpath(ROOT))
@@ -795,8 +786,7 @@ def prune_idle_checkouts(parent=None):
 
 
 def room_jpeg(path):
-    """A room shot as JPEG bytes, or None if it can't be read or encoded (then the PNG goes up as it
-    is): a cv2.error here isn't one of the errors run() retries on, and would stop the uploads."""
+    """A room shot as JPEG bytes, or None if it can't be read or encoded (then the PNG goes up as it is)."""
     import cv2
     try:
         im = cv2.imread(path)
@@ -860,9 +850,8 @@ LAST_ROUND = [None]   # the last round's kind, for the log line
 def sync_once(cfg, accept_deletions=False):
     t = time.time()
     if sys.platform != "win32":
-        # On the Mac a mode=ro connection made the crawler's writes fail with "disk I/O error" (2026-10-11: 6 rooms
-        # skipped in 4.5 h; a stress test: a third of the writer's commits with a mode=ro reader, none with this):
-        # a normal connection, refusing writes. Linux too (the cause wasn't found, and this way is safe everywhere).
+        # A normal connection, refusing writes: on the Mac a mode=ro one made the crawler's writes fail with "disk I/O
+        # error" (2026-10-11). Linux too (the cause wasn't found, and this way is safe everywhere).
         db = sqlite3.connect(DB_PATH, timeout=30)
         db.execute("PRAGMA query_only = ON")
     else:
@@ -873,7 +862,7 @@ def sync_once(cfg, accept_deletions=False):
             refs, rows, deleted = sync_db(cfg, db, st, accept_deletions)
         finally:
             db.close()
-        files = 0   # (screenshots aren't sent: the server doesn't keep them since 2026-11-24, owner; send_screenshots kept for reference)
+        files = 0   # (not sent since 2026-11-24, owner: the server doesn't keep them; send_screenshots kept for reference)
     finally:
         st.close()
     say(f"sync: {rows} rows, {deleted} deleted, {files} screenshots, {refs} reference tables ({time.time() - t:.1f}s; "
@@ -881,8 +870,7 @@ def sync_once(cfg, accept_deletions=False):
 
 
 def start_background(log_path):
-    """The uploads in their own process at low priority, for as long as this one runs (owner, 2026-10-18: a thread in
-    the scraper competed with the shop reading). Its output goes to log_path."""
+    """The uploads in their own process at low priority, for as long as this one runs, its output to log_path."""
     args = [sys.executable, os.path.abspath(__file__), "--log", log_path, "--parent", str(os.getpid())]
     kw = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} \
         if sys.platform == "win32" else {"preexec_fn": lambda: os.nice(10)}
@@ -938,17 +926,17 @@ def _lock(parent=None):
 
 class _Stopped(BaseException):
     """SIGTERM to the background uploader: its scraper's scope stopped (systemctl stop signals every process in it at
-    once, the scraper too). 2026-12-02: two runners stopped that way left their last ~20 s unsent for 4.5 and 6 h, and
-    the server's refresh rebuilt everything from the start when they came."""
+    once, the scraper too). Rows left unsent then come hours late, and made the server's refresh rebuild everything from
+    the start (2026-12-02)."""
 
 
 def _last_round(cfg, accept_deletions, why):
-    # (one last round first: the readings of its last minute would otherwise wait for its next run, and every other
-    # scraper's shared skip (/api/known_shops) would open those shops again; 2026-11-15 23:04: 38 rows)
+    # (the readings of its last minute would otherwise wait for its next run, and every other scraper's shared skip
+    # (/api/known_shops) would open those shops again)
     try:
         sync_once(cfg, accept_deletions)
         say(f"sync: {why}: its last readings uploaded; so does its upload")
-    except Exception as e:   # noqa: BLE001  (server down: they wait in market.db for the next run, as before)
+    except Exception as e:   # noqa: BLE001  (server down: they wait in market.db for the next run)
         say(f"sync: {why}: its last readings not uploaded ({type(e).__name__}: {e})")
 
 
@@ -968,9 +956,11 @@ def run(once=False, accept_deletions=False, parent=None):
             raise _Stopped()
         signal.signal(signal.SIGTERM, _term)
     try:
-        if not once:   # (freed memory handed back every minute: a round's rows and readings, 25 -> 129 MB on :10 after
-            import mem_trim   # 9 h, 2026-12-11; owner, 2026-12-11: "Yes, build them". Inside the try: a stop while
-            mem_trim.start()  # its thread starts still gets the last round)
+        # (freed memory handed back every minute: 25 -> 129 MB after 9 h without, 2026-12-11. Inside the try: a stop
+        # while its thread starts still gets the last round)
+        if not once:
+            import mem_trim
+            mem_trim.start()
         return _loop(cfg, once, accept_deletions, parent)
     except _Stopped:
         _last_round(cfg, accept_deletions, "stopped")

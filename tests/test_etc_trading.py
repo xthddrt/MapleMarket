@@ -1,12 +1,8 @@
-"""The owner's Etc items (owner, 2026-11-30: "add into the entire buy order trigger and sender logic to include a set of
-etc items i approve ... The S-curve parameters to use is the one we just fitted for ETC items 2% one"; "the items are:
-Mushmom Spore, Ancient Scroll, Scroll Crafting Catalyst, Armor Crafting Catalyst, Flaming Feather, Two-Handed Weapon
-Crafting Catalyst, One-Handed Weapon Crafting Catalyst. So only those items are traded and included, everything else
-isn't"), end to end and offline: the buy list (trade_items.is_etc, buy_ids), their rule (pricing.py's kinds "Etc" and
-"Use": cap 0.80, 20,000 a unit, 5 sales; their own S-curve, buy_rule.S_CURVE_ETC, went with every curve on 2026-12-14,
-OWNER_DECISIONS 219), the scraper's buy order (buyer.on_page), the money account's check of it (buyer.order_units), our
-store listing what it bought (store.plan, never the NPC), and the Deviation tab (export_deviation's kind "E", the rule's
-numbers, the page).
+"""Etc and Use items (the first Etc ones traded since 2026-11-30, two Use ones since 2026-12-05, all but the not-traded
+list since 2026-12-06; owner), end to end and offline: the buy list (trade_items.is_etc, buy_ids), their rule (pricing.py's
+kinds "Etc" and "Use": cap 0.80, 20,000 a unit, 5 sales; no curve of their own since 2026-12-14, OWNER_DECISIONS 219), the
+scraper's buy order (buyer.on_page), the money account's check of it (buyer.order_units), our store listing what it bought
+(store.plan, never the NPC), and the Deviation tab (export_deviation's kind "E", the rule's numbers, the page).
 Reads this PC's market.db (the game's item table). No game, no network.
 
     .venv/bin/python tests/test_etc_trading.py      ends with FAILURES: n
@@ -17,6 +13,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -56,17 +53,14 @@ check("is_etc: an id or its text yes, Iron Ore too (on the not-traded list: not_
       (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.not_traded(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
       (True, True, True, True, False, False))
 
-# ---- the rule: no curve of their own since 2026-12-14 (pricing.py, OWNER_DECISIONS 219; the Etc S-curve of 2026-11-30
-#      and its refits: git, buy_rule.py). An Etc or Use item is bid as a scroll is: the lower of 0.80 x our list price and
-#      what leaves 20,000 a unit after the fee, once 5 of its sales are known
+# ---- the rule (pricing.py): an Etc or Use item is bid as a scroll is: the lower of 0.80 x our list price and what leaves
+#      20,000 a unit after the fee, once 5 of its sales are known
 check("an Etc item's and a Use item's numbers: cap 0.80, 20,000 a unit, 5 sales, as a scroll's",
       [(pricing.KINDS[k]["cap"], pricing.KINDS[k]["min_profit"], pricing.KINDS[k]["sales"]) for k in ("Etc", "Use", "Scroll")],
       [(0.80, 20_000, 5)] * 3)
 F1 = 23_929   # (One-Handed Weapon Crafting Catalyst's fair, 2026-11-30)
 ROW1 = {"item_id": ONE_H, "kind": "stackable", "group": "Etc", "fair": float(F1), "n_sales": 1739}
 ROW_SPORE = {"item_id": SPORE, "kind": "stackable", "group": "Etc", "fair": 356_789.0, "n_sales": 870}
-# (until 2026-12-14 the bid was the Etc curve's, the cap alone at these fairs: 19,143; the minimum profit a check of its
-#  own, so the catalyst was no buy at any price over 3,182 then either)
 check("the bid: what leaves 20,000 a unit where that is under the cap (the catalyst, fair 23,929: 0.97 x 23,899 - 20,000 = "
       "3,182; 0.80 x fair is 19,143); the cap where it is the lower (Mushmom Spore, 356,789: 285,431)",
       (round(pricing.bid("Etc", F1)), round(0.80 * F1), round(pricing.bid("Etc", 356_789)), round(0.80 * 356_789)),
@@ -97,20 +91,16 @@ import shop_reader as sr  # noqa: E402
 sr.DB_PATH = DB   # (the game's item table the buyer's list and the store's names read)
 
 sent = []
-_saved = (orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref, buyer.feed, buyer.settings, buyer.DRY_LOG,
+_saved = (orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref, buyer.feed, buyer.buys_live, buyer.DRY_LOG,
           buyer.sync_client.load_config)
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 sr.CURRENT_SELLER_ID = 4242   # (the shop's owner's account number, from its header packet: packet_shop)
 buyer.sync_client.load_config = lambda: {"machine": "test-etc"}
-FEED = {ONE_H: {"item_id": ONE_H, "kind": "stackable", "fair": float(F1), "buy_limit": 0.75 * F1, "sell_at": float(F1),
-                "sigma_log10": 0.058, "stock_cap": None, "net_24h": None, "roi_24h": None, "slot_units": 100, "n_sales": 1739,
-                "group": "Etc"},
-        SPORE: {"item_id": SPORE, "kind": "stackable", "fair": 356_789.0, "buy_limit": 267_592.0, "sell_at": 356_789.0,
-                "sigma_log10": 0.025, "stock_cap": None, "net_24h": None, "roi_24h": None, "slot_units": 200, "n_sales": 870,
-                "group": "Etc"},
-        ORE: {"item_id": ORE, "kind": "stackable", "fair": 30_000.0, "buy_limit": 20_000.0, "sell_at": 30_000.0,
-              "sigma_log10": 0.05, "stock_cap": None, "net_24h": None, "roi_24h": None, "slot_units": 100, "n_sales": 900,
-              "group": "Etc"}}
+FEED = {iid: {"item_id": iid, "kind": "stackable", "fair": fair, "buy_limit": limit, "sell_at": fair, "sigma_log10": sigma,
+              "stock_cap": None, "net_24h": None, "roi_24h": None, "slot_units": slot, "n_sales": n, "group": "Etc"}
+        for iid, fair, limit, sigma, slot, n in ((ONE_H, float(F1), 0.75 * F1, 0.058, 100, 1739),
+                                                 (SPORE, 356_789.0, 267_592.0, 0.025, 200, 870),
+                                                 (ORE, 30_000.0, 20_000.0, 0.05, 100, 900))}
 
 
 def offer(iid, name, price, qty, pos):
@@ -123,20 +113,17 @@ def decide(page):
     buyer.DRY_LOG = log
     buyer.feed = lambda: FEED
     buyer._feed["meta"] = {"snapshot_ms": 0}
-    buyer.settings = lambda: (False, False)
+    buyer.buys_live = lambda: False
     buyer.on_page(page, 0, None, (0, 0), "Seller", 4)
     out = [json.loads(line) for line in open(log, encoding="utf-8")]
     os.remove(log)
     return out
 
 
-try:
-    recs = decide([offer(ONE_H, "One-Handed Weapon Crafting Catalyst", P, 37, 0),
-                   offer(ONE_H, "One-Handed Weapon Crafting Catalyst", 19_500, 50, 1),
-                   offer(SPORE, "Mushmom Spore", 275_000, 3, 2),
-                   offer(ORE, "Iron Ore", 2_000, 100, 3)])
-finally:
-    pass
+recs = decide([offer(ONE_H, "One-Handed Weapon Crafting Catalyst", P, 37, 0),
+               offer(ONE_H, "One-Handed Weapon Crafting Catalyst", 19_500, 50, 1),
+               offer(SPORE, "Mushmom Spore", 275_000, 3, 2),
+               offer(ORE, "Iron Ore", 2_000, 100, 3)])
 check("on_page: the catalyst at 18,800 (under 0.80 x fair, but ~4,400 a unit, under the 20,000): nothing; at 19,500: "
       "nothing; Mushmom Spore at 275,000 (bid 285,431): all 3; Iron Ore at 2,000 (fair 30,000): not ours, no trigger",
       [(r["slot"], r["units"], r["skipped"]) for r in recs], [(3, 3, None)])
@@ -164,7 +151,7 @@ try:
           "the rule buys it" in buyer.order_units({"item_id": ORE, "item_name": "Iron Ore", "price": 2_000,
                                                    "bundle_size": 1, "units": 100})[1], False)
 finally:
-    (orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref, buyer.feed, buyer.settings, buyer.DRY_LOG,
+    (orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref, buyer.feed, buyer.buys_live, buyer.DRY_LOG,
      buyer.sync_client.load_config) = _saved
 
 # ---- our store: lists what it bought (Etc tab), at our list price, never to the NPC
@@ -184,18 +171,17 @@ try:
     check("... npc_sell: no", store.npc_sell("etc", SPORE), False)
     check("... the store's names know it (a listed row read back by name)", store.traded_name_ids().get("Mushmom Spore"),
           [SPORE])
-    # the slots (owner, 2026-11-30: "... third group is items originally bought to sell to npc but if fair is higher than
-    # npc price and you have a space then list it"; the kinds' order: 2026-12-09, below. The tiers of 2026-11-30, NX and
-    # scrolls first, store.KIND_TIERS, were off from 2026-12-02 and their code went 2026-12-14)
-    ORE2, STARS = 4003004, 2070006   # (an NPC buy of an item traded later (Piece of Ice, named Black Crystal Ore here: that
-    #  one is on the not-traded list since 2026-12-06, always to the NPC); Ilbi Throwing Stars, a set)
+    # the slots: an item bought to sell to an NPC is listed only when it brings more in our store and a slot is left
+    # (owner, 2026-11-30)
+    ORE2, STARS = 4003004, 2070006   # (an NPC buy of an item traded later: Piece of Ice, named Black Crystal Ore here;
+    #  Ilbi Throwing Stars, a set)
     npc_buy = {"outcome": "bought", "item_id": ORE2, "units": 45, "cost": 9_000, "price_each": 200.0, "purpose": "npc",
                "at": "2026-11-30T19:00:00-06:00", "order_id": 9002, "fair": 500.0}
     store_policy._buys = lambda: buys + [npc_buy]
     _np = buyer.npc_price
     NPCP = {ORE2: 2_000}
     buyer.npc_price = lambda iid: NPCP.get(iid, 0)
-    B = [i for i in range(2040000, 2050000) if not TI.not_traded(i)][:18]   # (scrolls we buy: a cut one goes to an NPC)
+    B = [i for i in range(2040000, 2050000) if not TI.not_traded(i)][:18]   # (scrolls we buy: a cut one is never listed)
     scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": B[i]} for i in range(18)]
     feed2 = {SPORE: {"fair": 356_789.0, "group": "Etc"}, STARS: {"fair": 45_000.0, "group": "Throwing Stars"},
              ORE2: {"fair": 3_119.0, "group": "Etc"}, **{B[i]: {"fair": 50_000.0 + i, "group": "Scroll"} for i in range(18)}}
@@ -204,8 +190,7 @@ try:
                              {"slot": 1, "name": "Black Crystal Ore", "count": 45, "item_id": ORE2}]}
     try:
         store._BOUGHT_FOR["mtime"] = -1
-        # (now: by kind, each the dearest by fair first; owner, 2026-12-26: "equipments and stars first, then it's nx, then it's
-        #  use and etc" (OWNER_DECISIONS 338); 2026-12-24: "list most expensive first rather than cheapest" (326))
+        # (equipment and stars, NX, Use, Etc; in each the dearest by fair first: owner, OWNER_DECISIONS 338, 326)
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         ids_ = [e["item_id"] for e in got]
         out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, NX, Use, Etc; the dearest first)" in n)
@@ -235,9 +220,8 @@ finally:
     store_policy._buys = _sp
 
 # ---- the Deviation tab: kind "E", priced as the game's table says (Etc or Use), the rule's numbers in its meta, the
-# page working out pricing.bid from them (no bid curve since 2026-12-14: pricing.py)
+# page working out pricing.bid from them
 import export_deviation as XD  # noqa: E402
-import pricing  # noqa: E402
 rm = XD.rule_meta()
 check("export_deviation.rule_meta: the fee and each kind's cap, minimum profit and sales needed, pricing.py's; equipment's not here",
       (rm["fee"], rm["kinds"], rm["text"]),
@@ -281,10 +265,4 @@ check("... an Etc and a Use kind to filter by, the meta's numbers taken, the bid
        "Math.max(0, Math.min(K.cap * lp * chance, (1 - RULE.fee) * storePrice(lp) - K.min_profit))" in page, "curve" in page.lower()),
       (True, True, True, True, False))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

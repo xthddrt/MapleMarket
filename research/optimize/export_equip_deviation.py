@@ -1,20 +1,18 @@
-"""The website's Equipment deviation tab (owner, 2026-11-17: "create another deviations page just for equipments. and have
-just the std and price vs fair multiple as buy trigger toggles. i want to see if we see any good deal equipment
-trades"), the live buyer's equipment price table, and the Fair price tab's equipment factors and labels: one pass over
-the snapshot, identical-copy prices only (owner, 2026-11-24: "build it where it is minimal needed for equipment tab actual
-needed work. remove all the excess formulation and calculation that is not used"; the ladder and the formula,
-research/equip_scrolled/model.py, and equip_value.py's labels no longer run in the refresh). Run by refresh_scalp.py
---fair before the Fair export; deploy/push_backtest.py equip_deviation copies the tab's data to the server.
+"""The website's Equipment deviation tab (owner, 2026-11-17: a deviations page for equipment, with the std and the price vs
+fair multiple as the buy triggers), the buyer's equipment price table, and the Fair price tab's equipment factors and
+labels: one pass over the snapshot, identical-copy prices only (owner, 2026-11-24: only what the tab needs). Not live any
+more: research/lean/sales_fair.py makes the tab's and the buyer's files since 2026-12-06. Run by refresh_scalp.py --fair
+before the Fair export; deploy/push_backtest.py equip_deviation copies the tab's data to the server.
 
     <repo>/.venv-research/bin/python research/optimize/export_equip_deviation.py [--out central/equip_deviation_web]
 
 A copy's group: same item, same stats and slots left (the game server's, data.py's TIP). Its fair price at a time, from
-what was read before it: the group's last LAST_N sales (owner, 2026-11-24: "switch it to last 20 sales log"), less its
-own seller's and its own copy's; 3 or more left (IDENT_MIN): half their weighted median (each sale weighing half as much
-as the one 5 newer) and half the 10th percentile of the group's live asks by other sellers when 3 or more of them (fewer:
-the sales alone), in logs. Fewer than 3: no price (not traded, not shown). The buyer runs the same rule on the same
-numbers (equip_feed.price on equip_feed.json). Against every earlier sale (the model before): miss 14.9% either way on
-the 51,706 such sales of the 3 days to 2026-11-23 23:00. A live ask: a listed copy's latest reading in the LIVE_H hours
+what was read before it: the group's last LAST_N sales (owner, 2026-11-24), less its own seller's and its own
+copy's; 3 or more left (IDENT_MIN): half their weighted median (each sale weighing half as much as the one 5 newer) and
+half the 10th percentile of the group's live asks by other sellers when 3 or more of them (fewer: the sales alone), in logs.
+Fewer than 3: no price (not traded, not shown). The buyer ran the same rule on the same numbers then (equip_feed.price
+has other rules now). Against every earlier sale (the model before): miss 14.9% either way
+on the 51,706 such sales of the 3 days to 2026-11-23 23:00. A live ask: a listed copy's latest reading in the LIVE_H hours
 before, its shop not read again without it since, never the copy itself. Only items with 3 or more clean sales (their
 normal copy is known: the copy's kind and the factor below).
 
@@ -68,8 +66,8 @@ OURS = trade_items.OUR_SELLERS      # (as export_deviation.py)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
         "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold"]
-# (sold: 1 for a copy seen sold, priced as when it sold (owner, 2026-11-21: "include sold copies in the equipments tab": most
-#  bargains are bought before a visit sees them listed, so they are seen only sold), 0 for one seen listed)
+# (sold: 1 for a copy seen sold, priced as when it sold (owner, 2026-11-21: most bargains are bought before a visit sees
+#  them listed), 0 for one seen listed)
 # (c1: the cheapest identical copy other sellers listed when the offer was seen, any number of them; none: null. The page's
 #  conservative fair is the lower of fair and c1: reselling, that copy is the one to undercut; owner, 2026-11-17)
 # (iid, t ms, cell, sn / kn: the item, when, which group, the seller's and the copy's numbers: the page finds the sales
@@ -234,7 +232,7 @@ def run(db_path):
             idx = idx[len(idx) - 1 - k]
         return P[idx], W[idx], C[idx]
     # each row's group's earlier sales: the last LAST_N, less its seller's and its copy's
-    fair, S, A = np.full(n, np.nan), np.full(n, np.nan), np.full(n, np.nan)
+    S, A = np.full(n, np.nan), np.full(n, np.nan)
     ns, na = np.zeros(n, int), np.zeros(n, int)
     o = np.lexsort((np.arange(n), R["t"], R["cell"], R["item"]))
     b = np.r_[0, np.flatnonzero((np.diff(R["item"][o]) != 0) | (np.diff(R["cell"][o]) != 0)) + 1, n]
@@ -347,7 +345,7 @@ def build(m, db_path, hours=WINDOW_H):
             "l.scan_id WHERE l.id IN (SELECT value FROM json_each(?))", [json.dumps(list(copy_lids))]):
         at[-(copy_lids[lid] + 1)] = (machine, ch, rm, exp, title)
     out, timed, unpriced, used = [], 0, 0, set()
-    sellers, serials = m["sellers"], m["serials"]
+    sellers = m["sellers"]
     for i in win.tolist():
         machine, ch, rm, expires, shop = at.get(int(ids[i]) if real[i] else -(i + 1), (None,) * 5)
         seller = sellers[m["seller"][i]]
@@ -374,7 +372,8 @@ def build(m, db_path, hours=WINDOW_H):
                                                "(SELECT value FROM json_each(?))", [json.dumps(sorted(used))]):
         det[sid] = (shop, ch, rm, ms(after) if after else None)
     sales = {}
-    for i in np.flatnonzero(real & np.isin(m["item"], list(used)))[np.argsort(t[real & np.isin(m["item"], list(used))], kind="stable")]:
+    shown = real & np.isin(m["item"], list(used))
+    for i in np.flatnonzero(shown)[np.argsort(t[shown], kind="stable")]:
         shop, ch, rm, after = det.get(int(ids[i]), (None,) * 4)
         w = int(m["seller"][i])
         sales.setdefault(int(m["item"][i]), []).append([int(t[i]), round(float(m["price"][i])), int(m["cell"][i]),
@@ -423,7 +422,7 @@ def equip_table(m, t_cut, items=None):
             for j in idx[len(idx) - 1 - last]:
                 if C[j] in groups:
                     groups[C[j]][1]["a"].append([round(10 ** float(P[j])), sellers[W[j]], serials[S[j]]])
-    return {str(item): dict(v for v in groups.values()) for item, groups in out.items()}
+    return {str(item): dict(groups.values()) for item, groups in out.items()}
 
 
 def main(argv=None):
@@ -443,7 +442,7 @@ def main(argv=None):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, separators=(",", ":"))
     os.replace(tmp, os.path.join(args.out, "quotes.json"))
-    # the live buyer's table (equip_feed.py; owner, 2026-11-21: "whatever those logic would have said to bought we buy")
+    # the live buyer's table (equip_feed.py)
     t_end = int(np.max(m["t"]))
     table = {"meta": {"snapshot_ms": t_end, "generated_ms": int(datetime.now().timestamp() * 1000),
                       "last_n": LAST_N}, "items": equip_table(m, t_end + 1)}

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Is this checkout's runner scraping? One look, about a second (owner, 2026-11-24: "i want a faster answer of if its
-# running or not"). SCRAPING: the runner is up and its crawl log moved in the last 2 minutes.
+# Is this checkout's runner scraping? One look, about a second (owner, 2026-11-24). SCRAPING: a runner is up and this
+# checkout's crawl log moved in the last 2 minutes. (The runner and keeper found may be another checkout's on this PC.)
 #
 #   tools/runner_status.sh
 cd "$(dirname "$0")/.." || exit 2

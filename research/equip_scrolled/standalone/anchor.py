@@ -1,5 +1,5 @@
-"""The ledger with each item's own numbers taken from its OTHER copies, never the identical ones (owner, 2026-11-17:
-"Yes, test that"; README.md):
+"""The ledger with each item's own numbers taken from its OTHER copies, never the identical ones (owner, 2026-11-17;
+README.md):
    finished:      the item's ladder level against the fair bet's, from its other finished copies in the same stat
    clean, roll up:   what share of the scroller's value of the roll the item's other rolled-up clean copies were paid
    clean, roll down: the discount per step its other rolled-down clean copies sold at
@@ -10,7 +10,6 @@ Each moved toward the item's number by n / (n + n0), n = how many other copies. 
                                                                  # from the earlier half of the sales only)
 """
 import collections
-import sys
 
 from sim import *
 import cand_ledger as c3
@@ -19,7 +18,7 @@ T, Q = std.load("sales"), std.load("quotes")
 V = vectors(T, Q)
 gp = std.groups(T)
 import os
-par = c3.fit(T, ~T.late if os.environ.get('ANCHOR_FIT') == 'early' else np.ones(T.n, bool))     # (the check: fitted on the earlier half)
+par = c3.fit(T, ~T.late if os.environ.get('ANCHOR_FIT') == 'early' else np.ones(T.n, bool))
 pred0 = c3.predict(T, par)
 nb, ns, mainstat, val = c3.usage(T)
 s = c3.ladder(T, "scrolled", np.where(T.seg != 1, T.tree_stat, np.nan), par)

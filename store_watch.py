@@ -1,7 +1,8 @@
 """The money account's store while it's open (store_policy.py): every CHECK_MIN minutes, its unsold rows and the mesos
 in its window decide between keeping it open and going back to scraping and buying; then CLOSE STORE, the stock read
-item by item and recorded (store.record_inventory; owner, 2026-10-12: "record a hover of all items right after we close
-store"), and the session's real profit against the predicted logged (the store's speed k_store learns from it).
+item by item and recorded (store.record_inventory; owner, 2026-10-12), and the session's real profit against the
+predicted logged (the store's speed k_store learns from it). Today's buyers/sellers (task_runner.py --orders-only)
+don't run this watch.
 
     .venv\\Scripts\\python.exe task_runner.py --script store_watch.py      (on its own: watch the store that's open)
 """
@@ -16,8 +17,8 @@ import store_policy
 
 def own_store_state():
     """None (no window of our own store), "set up" (our store window up, OPEN STORE not pressed: nothing is for sale) or
-    "opened" (store.store_opened); review H2, 2026-10-12. Our store's sign in the room first (packet_shop.own_store_sign;
-    owner, 2026-11-26: "everything that can be packeted be done as a primary"), the window on the screen when not known."""
+    "opened" (store.store_opened). Our store's sign in the room first (packet_shop.own_store_sign; owner, 2026-11-26:
+    packets first), the window on the screen when not known."""
     import packet_shop
     st = packet_shop.own_store_sign()
     if st is not None:
@@ -52,9 +53,9 @@ def opened_since(now_if_unknown=True):
 
 
 def still_own_store(hwnd, a, looks=4):
-    """Our store's window still up: one look that says so, of up to `looks` ~0.5 s apart (2026-10-12 16:02: a single look
-    after reading the list missed the CLOSE button, the cursor or a tooltip over it, and the watch stopped with the store
-    open). Our store's sign in the room first (packet_shop.own_store_sign), the window when not known."""
+    """Our store's window still up: one look that says so, of up to `looks` ~0.5 s apart (a cursor or a tooltip over the
+    CLOSE button fooled a single look, 2026-10-12: the watch stopped with the store open). Our store's sign in the room
+    first (packet_shop.own_store_sign), the window when not known."""
     import packet_shop
     st = packet_shop.own_store_sign()
     if st is not None:
@@ -69,12 +70,12 @@ def still_own_store(hwnd, a, looks=4):
     return False
 
 
-OWN_BOX_RIGHT = 80   # our store window's mesos box runs a few pixels further right than a visitor's (191,865 read 19186)
+OWN_BOX_RIGHT = 80   # our store window's mesos box is read this far right, as a visitor's (77 cut 191,865 to 19186)
 
 
 def read_cash(hwnd, a, last_ok, log=print):
     """The mesos in our store window: two looks that agree, and not below the last good reading (a store only adds
-    mesos; 07:42 read 19,186 for 187,403); else the last good reading (None if there's none yet)."""
+    mesos; a misread gave 19,186 for 187,403); else the last good reading (None if there's none yet)."""
     for _ in range(3):
         one = buyer.read_mesos(sr.grab(hwnd), a, right=OWN_BOX_RIGHT)
         time.sleep(0.3)
@@ -94,9 +95,9 @@ def watch_until_buying(log=print):
         log("store watch: our store's window isn't open")
         return False
     import json
-    try:   # (just opened, its list checked by the opening: nothing until CHECK_MIN after it, owner 2026-10-12: "when
-        saved = json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))   # you are done opening the shop ... just do
-        wait = saved["opened_at"] + store_policy.CHECK_MIN * 60 - time.time()   # nothing. again re-assess in 1 hour")
+    try:   # (just opened, its list checked by the opening: nothing until CHECK_MIN after it; owner, 2026-10-12)
+        saved = json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))
+        wait = saved["opened_at"] + store_policy.CHECK_MIN * 60 - time.time()
     except (OSError, ValueError, KeyError):
         wait = 0
     if wait > 0:
@@ -108,7 +109,7 @@ def watch_until_buying(log=print):
             return False
     try:
         first, _ = store.store_all_rows(hwnd)
-    except RuntimeError as e:   # (e.g. a box over the list: 09:23, "Are you sure you want to close your store?")
+    except RuntimeError as e:   # (e.g. a box over the list: "Are you sure you want to close your store?")
         log(f"store watch: can't read the store's list ({e})")
         return False
     known = store_policy.open_rows(first)
@@ -129,7 +130,7 @@ def watch_until_buying(log=print):
             f"sale matching)")
         known = store_policy.open_rows(first)
     opened, opened_ts = known
-    cash_ok = None   # (the last good reading: while the store is open its mesos only go up)
+    cash = None   # (the last good reading: while the store is open its mesos only go up)
     while True:
         try:
             rows, a = store.store_all_rows(hwnd)
@@ -139,9 +140,7 @@ def watch_until_buying(log=print):
         if not still_own_store(hwnd, a):
             log("store watch: our store's window is gone")
             return False
-        cash = read_cash(hwnd, a, cash_ok, log)
-        if cash is not None:
-            cash_ok = cash
+        cash = read_cash(hwnd, a, cash, log)
         feed = buyer.feed()
         meta = buyer._feed["meta"] if feed is not None else None
         d, rec = store_policy.check_store(cash, rows, meta, feed, opened_ts, opened)

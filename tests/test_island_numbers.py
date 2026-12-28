@@ -1,8 +1,7 @@
-"""new-to-fm's island messages by name, per game build (new-to-fm/island_numbers.py; owner, 2026-12-10: "make it robust so
-future patches it can still functional or be easily made functional"). On 12-10 the first new-to-fm after the 12-09
-update stopped at once ("map None"): maple_island.py held 11-24's numbers as literals. The bodies here are 12-10's,
-recorded on mini-8 :7 with RECORD_ALL (a new character on Snail Hunting Ground I): a snail seen, hit for 18, killed, its
-drop picked up by us, our level-2 AP to HP.
+"""new-to-fm's island messages by name, per game build (new-to-fm/island_numbers.py; owner, 2026-12-10): with the numbers
+as literals in maple_island.py, the first new-to-fm after the 12-09 update stopped at once ("map None"). The bodies here
+are 12-10's, recorded on mini-8 :7 with RECORD_ALL (a new character on Snail Hunting Ground I): a snail seen, hit for 18,
+killed, its drop picked up by us, our level-2 AP to HP.
 
     python tests/test_island_numbers.py      ends with FAILURES: n
 """
@@ -12,6 +11,7 @@ import os
 import re
 import struct
 import sys
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KIT = os.path.join(ROOT, "new-to-fm")
@@ -41,7 +41,7 @@ checks = [
      (sum(len(v) for v in isn.REQUIRED.values()), {}, {})),
     ("12-09 moved them: the island's server run -8, Shanks's dialog -10 (the shop's run), our mob moves and pick-ups -9, "
      "AP -4, the swing +0",
-     {n: isn.for_build(NEW)[k] - isn.for_build(OLD)[k] for k in isn.for_build(NEW) for n in [k[1]]
+     {k[1]: isn.for_build(NEW)[k] - isn.for_build(OLD)[k] for k in isn.for_build(NEW)
       if k[1] in ("mob_enter", "mob_leave", "mob_hp", "drop_enter", "drop_leave", "mob_control_move", "pick_up",
                   "ap_up", "attack", "npc_talk")},
      {"mob_enter": -8, "mob_leave": -8, "mob_hp": -8, "drop_enter": -8, "drop_leave": -8, "mob_control_move": -9,
@@ -57,7 +57,8 @@ checks = [
      {k: True for k in ("mob_enter", "mob_leave", "mob_hp", "drop_enter", "drop_leave")}),
 ]
 
-# maple_island.State reads by the recording's build line: the same bodies under 12-09's numbers, and none under 11-24's
+# maple_island.State reads by the recording's build line: the same bodies under 12-09's numbers, only the swing's
+# under 11-24's
 def state_after(build, lines):
     st = mi.State.__new__(mi.State)
     st.map = st.me = st.name = st.pos = None
@@ -105,10 +106,4 @@ checks += [
      (("placed", 0x3EE - 6), ("placed", 0x329 - 6), 0x3C4 - 6, "not seen")),
 ]
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

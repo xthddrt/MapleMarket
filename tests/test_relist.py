@@ -1,15 +1,13 @@
-"""The relists (owner, 2026-12-11: "lets do a reslist fully which is like consider everything in inventory and storage.
-choose what it needs the relist"): tools/relist.py writes the file a runner takes (store_relist_full.txt, or
-store_reprice.txt for the quick one); task_runner closes the store and its set-up branch sets up a new one (storage, a
-new plan). Every new store goes up in another room than the one before (store.last_room, kept out of the search; owner,
-2026-12-18: "every time a shop closes you go to another room to set up new shop. That should be clean simple logic",
-OWNER_DECISIONS 299): no same spot, no crowd rule. Temp files, no game, no network. Prints each check and ends with
-"FAILURES: n". Run: python tests/test_relist.py"""
+"""The relists (owner, 2026-12-11): tools/relist.py writes the file a runner takes (store_relist_full.txt, or
+store_reprice.txt for the quick one); task_runner closes the store and its set-up branch sets up a new one (storage,
+a new plan; the full one tries storage again at once after a failed try). Every new store goes up in another room than the
+one before (store.last_room, kept out of the search; owner, 2026-12-18, OWNER_DECISIONS 299): no same spot, no crowd rule.
+Temp files, no game, no network. Prints each check and ends with "FAILURES: n". Run: python tests/test_relist.py"""
 import json
 import os
 import sys
 import tempfile
-import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -34,8 +32,8 @@ try:
     # ---- open_somewhere: the last store's room kept out of the search, with the owner's store_skip_rooms
     searched = []
     store.skip_places = lambda: {(38, 4)}
-    store._open_somewhere = lambda hwnd, log, skip, later: searched.append(set(skip)) or False
-    store.release_room = lambda log=print: None
+    store._open_somewhere = lambda hwnd, log, skip: searched.append(set(skip)) or False
+    store.release_room = lambda: None
     json.dump({"channel": 30, "room": 2, "how": "found a spot"}, open(store.STORE_LOCATION, "w"))
     store.open_somewhere(None, said.append, skip=[(16, 5)])
     checks.append(("the search keeps out our last store's room, the owner's rooms and the caller's",
@@ -46,13 +44,13 @@ try:
     for k in ("skip_places", "_open_somewhere", "release_room"):
         setattr(store, k, saved[k])
 
-    # ---- _open_somewhere in a trader's runner (ROOMY_ONLY): the last store's room never gone into, not "where we
-    # stand" and no "last spot" first (they're gone: OWNER_DECISIONS 299)
+    # ---- _open_somewhere in a trader's runner (ROOMY_ONLY): the last store's room never gone into, even when
+    # we stand in it (OWNER_DECISIONS 299)
     import channel
     import room_mover
     tried = []
-    more = {"crawl_db": lambda central=False: None, "learn_rule": lambda log: 0, "spot_tries": lambda: [],
-            "cached_space_chances": lambda: (None, None), "roomy_places": lambda rooms=None: [(30, 2)], "ROOMY_ONLY": True,
+    more = {"learn_rule": lambda log: 0, "spot_tries": lambda: [], "cached_space_chances": lambda: (None, None),
+            "roomy_places": lambda rooms=None: [(30, 2)], "ROOMY_ONLY": True,
             "set_store_location": lambda ch, room, how, log: tried.append((ch, room, how)),
             "try_here": lambda hwnd, ch, log: tried.append("where we stand") or ("skip", None),
             "claim_room": lambda ch, room, log=print: tried.append(("claimed", ch, room)) or False}
@@ -113,10 +111,4 @@ checks.append(("a relist the runner does by itself: by way of storage when short
                all(x in own for x in ("short = storage_policy.short(hwnd)", 'RELIST_FULL if short else "store_reprice.txt"')), True))
 checks.append(("relist.py and task_runner name the same file", relist.FILES[True] in src, True))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n       got  {got}\n       want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

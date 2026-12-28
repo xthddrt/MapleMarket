@@ -8,9 +8,8 @@ print('P2 (k .242):', d.groupby('kind').p2mac.sum().to_dict())
 n = d[d.kind == 'nx']
 n['labelled'] = n.key.isin(lab.keys())
 print('NX deals whose item has a tradable label (read):', int(n.labelled.sum()), 'of', len(n), '; P2 NX deals labelled:', int(n[n.p2].labelled.sum()), 'of', int(n.p2.sum()))
-lab_items = {k for k in lab}
 dm = pd.read_pickle(W + '/ops_measure/deals_mapped.pkl'); dm = dm[(dm.ts >= pd.Timestamp('2026-10-10T06:00Z')) & (dm.n_sales >= 10) & (dm.grp == 'NX')]
-lab_dealt = dm[dm.key.isin(lab_items)]
+lab_dealt = dm[dm.key.isin(lab.keys())]
 print('NX deals (buy list, incl. untradable) of labelled items:', len(lab_dealt), '; of those untradable:', int(lab_dealt.key.isin(unt).sum()),
       f"({lab_dealt.key.isin(unt).mean():.1%}); labelled items with deals: {lab_dealt.key.nunique()}, untradable among them: {lab_dealt[lab_dealt.key.isin(unt)].key.nunique()}")
 s = d[d.kind == 'scroll']

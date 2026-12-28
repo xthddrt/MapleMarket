@@ -12,6 +12,7 @@ import sys
 import time
 
 import numpy as np
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -58,7 +59,7 @@ def run(late_room, delay):
 
 def arrived_by_portal(portal, room):
     """_through_portal says through on a bright frame once the client sent `portal`; then _new_map_after_rush."""
-    packet_shop.FEED = Feed(room if portal == f"in{room:02d}" else int(portal[2:]), 0.1, portal)
+    packet_shop.FEED = Feed(int(portal[2:]), 0.1, portal)
     t0 = time.time() - 0.01
     arrived = rm._through_portal(t0)(BRIGHT)
     return arrived, rm._new_map_after_rush(None, room, t0, lambda *a: None, settle=0.0)
@@ -79,10 +80,4 @@ checks = [
     ("'in05' sent for room 5: through before any fade, and in the room", arrived_by_portal("in05", 5), (True, True)),
     ("'in04' sent for room 5: through, but not taken for room 5", arrived_by_portal("in04", 5), (True, False)),
 ]
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

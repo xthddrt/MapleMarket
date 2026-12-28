@@ -3,7 +3,7 @@ central snapshot (central/research.db, read-only). Analysis only; changes nothin
 
     .venv-research/Scripts/python.exe research/scrolls/wf_appreciation.py
 
-Price, per item (log10), three ways, then a trend per item (OLS slope of log price on time, in days) and per group
+Price, per item (log10), four ways, then a trend per item (OLS slope of log price on time, in days) and per group
 (item-equal mean and median of the item slopes, 95% bootstrap over items; also turnover-weighted):
     seen   the sales watched happen (kind sold / partial, fat fingers out), at seen_at
     ask20  the 20th percentile of the live book on an hourly grid (each listing's latest reading, read < 6 h before and
@@ -17,7 +17,6 @@ days old) per room-hour watched, and per day in the same clock window (00:00-10:
 Times are local (-06:00). The main window is 10-10 00:00 -> 10-12 10:27 (18 channels scraped throughout).
 """
 import os
-import re
 import sqlite3
 import sys
 
@@ -90,8 +89,8 @@ def classify(db, keys):
 
 
 def book_stats(q, grid_jd):
-    """Per grid time: 20th / 50th percentile ask (log10), live listings, live units; book as fair_simple's A."""
-    qt, qlp, qlin, qty = q['t'], q['lp'], q['lin'], q['qty']
+    """Per grid time: 20th / 50th percentile ask (log10); book as fair_simple's A."""
+    qt, qlp, qlin = q['t'], q['lp'], q['lin']
     qvu = np.where(np.isnan(q['vu']), np.inf, q['vu'])
     a20 = np.full(len(grid_jd), np.nan)
     a50 = np.full(len(grid_jd), np.nan)
@@ -168,7 +167,7 @@ def main():
     qg = {k: g for k, g in Q.groupby('key')}
 
     # ------------------------------------------------------------------ per-item series and slopes
-    rows, hourly, cells = [], [], []
+    rows, hourly = [], []
     for key, (fam, grp, name) in cls.items():
         rows_key = {'key': key, 'family': fam, 'group': grp, 'name': name}
         hourly_key = None
@@ -176,7 +175,7 @@ def main():
         if q is not None and len(q) >= 3:
             q = q.sort_values('t')
             a20, a50 = book_stats({'t': q.t.values.astype(float), 'lp': q.lp.values.astype(float),
-                                   'lin': pd.factorize(q.lineage_id)[0], 'qty': q.qty.values,
+                                   'lin': pd.factorize(q.lineage_id)[0],
                                    'vu': q.valid_until.values.astype(float)}, grid_jd)
             hourly_key = pd.DataFrame({'key': key, 'x': GRID, 'ask20': a20, 'ask50': a50})
         if fam != 'control':

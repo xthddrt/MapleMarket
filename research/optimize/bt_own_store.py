@@ -57,7 +57,8 @@ def jd(at):
 
 
 def sessions(lines):
-    """[(plan_h, opened_h, {name: (kind, units, price, fair)}, unlisted names)] in order, with a break flag before each."""
+    """A machine's plans in order: [{h, opened (hours; None: never opened), rows {name: (kind, units, price, fair)}, held
+    (names not listed), brk (a BREAK line before it)}]."""
     plans, cur, brk = [], None, False
     for at, line in lines:
         if PLAN.search(line):

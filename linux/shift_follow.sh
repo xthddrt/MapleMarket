@@ -1,11 +1,9 @@
 #!/bin/bash
-# This PC's displays follow the server's shifts (owner, 2026-12-07: "every 12 hours at say 8PM to 8AM regina Time you have
-# one set act as runner scraper. then at the 12h mark you swap it fully for the other set"; the three buyer/seller
-# accounts: "each takes 12h shift ... they stagger by 6 hours"; the automation: "Server schedule"). A timer asks the server
-# every 2 minutes (/api/shift, central_server.shift_plan) which of this PC's displays run now. One whose shift is over is
-# stopped fully (its keeper, runner, upload, sandbox, X server and tunnel); then one whose shift began is started (its runner and
-# keeper), its tunnel first given the Mysterium sign-in of a stopped display of its group when it holds none (one sign-in
-# in two tunnels at once breaks both: linux/vpn_netns.sh take).
+# This PC's displays follow the server's shifts (owner, 2026-12-07). A timer asks the server every 2 minutes (/api/shift,
+# central_server.shift_plan) which of this PC's displays run now. One whose shift is over is stopped fully (its keeper, runner,
+# upload, sandbox, X server and tunnel); then one whose shift began is started (its runner and keeper), its tunnel first given
+# the Mysterium sign-in of a stopped display of its group when it holds none (one sign-in in two tunnels at once breaks both:
+# linux/vpn_netns.sh take).
 #
 #   linux/shift_follow.sh GROUP [GROUP ...]             one look now
 #   linux/shift_follow.sh GROUP [GROUP ...] --status    what the server says for each display, what runs, the sign-ins
@@ -15,32 +13,27 @@
 #
 # GROUP: displays that pass one Mysterium sign-in between them, joined by "+" (5+7); a display with a sign-in of its own
 # alone (9). HOME-1: 5+7 6+9 10+11. A Mini on its 16 h shifts (central_server.MINI_ROTATIONS): its three displays one
-# group, 5+6+7, two sign-ins among them (owner, 2026-12-12: "3 waylands ... two running at any one point in time"): at each
-# 8 h turn the one stopped passes its sign-in to the one starting. A sign-in never moves between groups.
+# group, 5+6+7, two sign-ins among them (owner, 2026-12-12: two of the three run at any time): at each 8 h turn the one
+# stopped passes its sign-in to the one starting. A sign-in never moves between groups.
 #
 # Left alone: a display with shift_hold.txt in its checkout (the owner signing in on it, a test); every display while
 # shift_follow_off.txt is in the PC's checkout (~/MapleMarket; a look by hand still goes); a display the server names no
 # shift for; all of them when the server doesn't answer or its shifts aren't switched on (what runs keeps running).
-# One off, one on, in the same look: every display whose shift is over is stopped first, a buyer/seller as a scraper (its
-# keeper, its runner ended at once by tools/stop_runner.py, the game, the sandbox and its X server), then the ones whose
-# shift began are started (owner, 2026-12-14: "it should be swapped. one off one on" and "you don't need to do the whole
-# log out click button. you can just exit out and quit the entire wayland and application"; until then a buyer/seller
-# was given 10 minutes to close its store, log out and click the game shut, and nothing started meanwhile, so with this
-# PC's look every 15 minutes each handover waited a quarter hour: 04:00, 12:00 and 20:00 on 12-14). Nothing is started
-# while a display that should be down didn't stop (memory for one more game, and its sign-in may be needed). A display is
-# started once a shift: one that is down again (stopped by hand, crashed past its keeper) stays down; but a reboot or a new
-# login ended every display, so one started before it is started again (owner, 2026-12-17: "lets set it up auto restart
-# everything after a reboot"; until then its shift_follow.startedN had to be removed by hand after each of HOME-2's three
-# crashes, 12-11 to 12-14). The timer looks 90 s and 5 min after the login too. A PC comes back by itself only with
-# automatic login on (/etc/gdm3/custom.conf): the displays are windows of the desktop.
+# One off, one on, in the same look (owner, 2026-12-14): every display whose shift is over is stopped first, a buyer/seller as
+# a scraper (its runner ended at once by tools/stop_runner.py: no store close, logout or game close waited for), then the ones
+# whose shift began are started. Nothing is started while a display that should be down didn't stop (memory for one more game,
+# and its sign-in may be needed). A display is started once a shift: one that is down again (stopped by hand, crashed past its
+# keeper) stays down; but a reboot or a new login ended every display, so one started before it is started again (owner,
+# 2026-12-17). The timer looks 90 s and 5 min after the login too. A PC comes back by itself only with automatic login on
+# (/etc/gdm3/custom.conf; linux/AFTER_REBOOT.md): the displays are windows of the desktop.
 # Runner arguments: a scraper's MM_RUNNER_ARGS (default as linux/keep_runner.sh's), a buyer/seller's MM_BUYER_ARGS
 # (default --orders-only); --install keeps the ones set then.
 # Setting a PC up (its Claude, on the owner's word): git pull in ~/MapleMarket; the old 12 h turn timer off, if on
 # (linux/display_turns.sh A B --uninstall); the groups from which tunnels hold a sign-in (--status shows each); --dry-run
-# read through; --install. A buyer/seller's runner must be on the code with the shifts first (traders.py, online.py).
+# read through; --install.
 # Log: logs/shift_follow.log in the PC's checkout. Exit: 0 done (or nothing to do); 1 something didn't stop or start; 2 usage.
 set -u
-usage() { sed -n '10,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 NS=(); declare -A GROUP; MODE=look DRY= TIMER=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -59,7 +52,7 @@ MAIN=$(realpath -m "${MM_MAIN:-$HOME/MapleMarket}")   # (the PC's own checkout: 
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 LOG=$MAIN/logs/shift_follow.log
 UNIT=mm-shift-follow
-KEEP_H=17      # (each keeper outlasts its shift, 12 h or a Mini's 16 h; the shift's end stops it)
+KEEP_H=17      # (each keeper outlasts its shift, 16 h at most; the shift's end stops it)
 SCRAPER_ARGS=${MM_RUNNER_ARGS:---mover --channel 1-40 --next oldest --repeat}
 BUYER_ARGS=${MM_BUYER_ARGS:---orders-only}
 mkdir -p "$MAIN/logs"
@@ -86,10 +79,8 @@ runner_in() {   # a runner (Python itself) whose working folder is this checkout
         [ "$(readlink "/proc/$p/cwd")" = "$1" ] && return 0
     done; return 1
 }
-# (a keeper started by its full path too, /home/main/MapleMarket-7/linux/keep_runner.sh, as the user services of
-#  memory's keeper-start note: HOME-2 2026-12-10, :7's such keeper was missed, outlived each stop and started :7's runner
-#  again a minute later, so :7 opened and closed every 2 minutes all night; owner: "why is wayland 7 constantly starting
-#  and closing")
+# (a keeper started by its full path too, /home/main/MapleMarket-7/linux/keep_runner.sh, as a user service does: missed, it
+#  outlives each stop and starts the runner again a minute later, all night: HOME-2's :7, 2026-12-10)
 keeper_in() { local p; for p in $(pgrep -f '^[^ ]*bash ([^ ]*/)?linux/keep_runner\.sh( |$)'); do [ "$(readlink "/proc/$p/cwd")" = "$1" ] && echo "$p"; done; }
 uploader_in() { pgrep -f "^[^ ]*python[^ ]* $1/sync_client\.py" >/dev/null; }
 sandbox_up() { local p; p=$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
@@ -103,9 +94,8 @@ desktop_up() {   # the desktop the displays are windows of (linux/own_display.sh
     local s=${WAYLAND_DISPLAY:-wayland-0}; [[ "$s" = /* ]] || s=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$s
     for _ in $(seq 60); do [ -S "$s" ] && return 0; sleep 2; done; return 1
 }
-home_line() { [ "$(python3 "$1/home_line.py" "$1/config.local.json" 2>/dev/null)" = home ]; }   # checkout $1 a buyer/seller on
-    # this PC's own line (home_line.py, as linux/sandbox.sh decides): no tunnel, so no sign-in to check or tunnel to take down
-    # (HOME-2's three trader displays have none: mm9 and mm11 never signed in; owner, 2026-12-13, 16 h trader shifts)
+home_line() { [ "$(python3 "$1/home_line.py" "$1/config.local.json" 2>/dev/null)" = home ]; }   # checkout $1 on this PC's own
+    # line (home_line.py, as linux/sandbox.sh decides): no tunnel, so no sign-in to check or tunnel to take down
 
 if [ "$MODE" = uninstall ]; then
     D=$HOME/.config/systemd/user
@@ -167,8 +157,8 @@ rows, blocked, clean = [], [], []
 for a in sys.argv[1:]:
     n, co = a.split("=", 1)
     rows.append((n, json.load(open(co + "/config.local.json", encoding="utf-8")).get("machine") or ""))
-    # (the account Nexon blocked for good: the server takes the display off the PCs tab and out of the turns by itself; owner,
-    #  2026-12-22. A mark that can't be read, or a block for a time: said neither way)
+    # (the account Nexon blocked for good: the server takes the display out of the turns and to the PCs tab's Blocked list by
+    #  itself; owner, 2026-12-22. A mark that can't be read, or a block for a time: said neither way)
     mark = account_block.current(co)
     if rows[-1][1] and (mark is None or mark.get("kind") == "permanently"):
         (blocked if mark else clean).append(rows[-1][1])
@@ -230,8 +220,8 @@ stop_display() {   # $1 N, $2 its checkout: its keeper first (it would start the
         sandbox_up "$n" && { say ":$n's sandbox didn't stop"; return 1; }
         say "  :$n stopped (keeper, runner, sandbox, X server)"
     fi
-    # (its tunnel down, its sign-in kept: the sandbox connects it again at the next start. Owner: at most 2 tunnels
-    #  connected on a PC, an idle one taken down, OWNER_DECISIONS 93; HOME-2 2026-12-10: a stop left mm7 up beside two)
+    # (its tunnel down, its sign-in kept: the sandbox connects it again at the next start. Owner: an idle tunnel is
+    #  taken down, OWNER_DECISIONS 93)
     if home_line "$co"; then :
     elif [ -n "$DRY" ]; then echo "  would: sudo linux/vpn_netns.sh down $n keep (its sign-in and exit IP stay)"
     elif vpn down "$n" keep >/dev/null 2>&1; then say "  mm$n's tunnel down (its sign-in and exit IP stay)"
@@ -257,9 +247,8 @@ start_display() {   # $1 N, $2 its checkout, $3 its kind: its runner, then its k
     say "  :$n's runner or keeper didn't start ($co/logs/own_display_run.log)"; return 1
 }
 
-report_plans() {   # this PC's tunnels to the PCs tab after a stop or start (vpn_plans.py, as linux/sandbox.sh at each start; owner,
-    # 2026-12-12: "the mysterium vpn thing we need to have better coordination ... upgrade the pc tab so it accurately
-    # reflects this logic": a stopped display's tunnel goes down, which no start reported)
+report_plans() {   # this PC's tunnels to the PCs tab after a stop or start (vpn_plans.py; linux/sandbox.sh reports only at
+    # a start, not a stopped display's tunnel going down; owner, 2026-12-12)
     [ -n "$changed" ] && [ -z "$DRY" ] || return 0
     ( cd "${CO[${NS[0]}]}" && timeout 90 python3 vpn_plans.py report >> "$MAIN/logs/vpn_plans.log" 2>&1 & )
 }
@@ -269,7 +258,7 @@ rc=0 failed= changed=
 while read -r n machine kind run since _ <&3; do
     co=${CO[$n]}
     [ "$run" = 0 ] && [ ! -e "$co/shift_hold.txt" ] && up_in "$n" "$co" || continue
-    changed=1   # (a buyer/seller too, at once: its runner's own store close, logout and game close not waited for)
+    changed=1
     stop_display "$n" "$co" || { rc=1; failed=1; }
 done 3<<< "$PLAN"   # (fd 3: what a stop or start runs mustn't read the plan from stdin)
 [ -z "$failed" ] || { echo "a display that should be down didn't stop: nothing started this look"; report_plans; exit $rc; }
@@ -279,7 +268,7 @@ while read -r n machine kind run since _ <&3; do
     co=${CO[$n]}
     [ "$run" = 1 ] && [ ! -e "$co/shift_hold.txt" ] || continue
     # (a runner or keeper up: running. A sandbox alone, no runner or keeper, is an owner's sign-in left up: started, the
-    #  runner takes that sandbox over. Owner, 2026-12-20, :7 left down after a sign-in: "when i say run it just happen immediatley")
+    #  runner takes that sandbox over; owner, 2026-12-20)
     { runner_in "$co" || [ -n "$(keeper_in "$co")" ]; } && continue
     # (started once a shift: one down again since, stopped by hand, crashed past its keeper or blocked, stays down)
     f="$MAIN/logs/shift_follow.started$n"   # (written before this login: a reboot ended it, so it's started again)
@@ -291,10 +280,9 @@ while read -r n machine kind run since _ <&3; do
     if [ "$s" != yes ]; then   # (its group's sign-in: in the tunnel of one that is down and should be)
         from=
         for m in ${GROUP[$n]}; do
-            # (not a held one's: shift_hold.txt leaves it and its sign-in alone; owner, 2026-12-18: "just keep it with 1
-            #  runner for now", Mini-2's :10 held with no account while :7 would have taken its sign-in at 04:00)
-            # (or one the server names no shift for yet, down: a new display that took a stopped one's sign-in for its build,
-            #  linux/new_display.sh borrow_sign_in; owner, 2026-12-27: "you shift the 2 mysterium VPN across displays")
+            # (not a held one's: shift_hold.txt leaves it and its sign-in alone; owner, 2026-12-18. One the server names no shift
+            #  for yet ("-") gives its own up too when down: a new display that took a stopped one's sign-in for its build,
+            #  linux/new_display.sh borrow_sign_in)
             [ "$m" != "$n" ] && [ ! -e "${CO[$m]}/shift_hold.txt" ] && grep -q "^$m [^ ]* [^ ]* [0-] " <<< "$PLAN" && ! up_in "$m" "${CO[$m]}" &&
                 [ "$(vpn signed_in "$m" 2>/dev/null)" = yes ] && { from=$m; break; }
         done

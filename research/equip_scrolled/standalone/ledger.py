@@ -42,7 +42,7 @@ def steps(T, stat, unit, g):
 
 
 def level(B, u0, N, c, p, a, g):
-    """(m, G of the kind that sets it, every kind's G)."""
+    """(m, every kind's G)."""
     G = (1 - p) + p * np.broadcast_to(np.asarray(g, float), (len(B),))[:, None] ** a
     mk = (B - u0)[:, None] + N[:, None] * c
     mk = mk / (G ** N[:, None] - 1)

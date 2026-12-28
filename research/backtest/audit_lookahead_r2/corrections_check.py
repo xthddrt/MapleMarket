@@ -38,7 +38,6 @@ print("\nlisting corrections on readings in the engine book:")
 print(L[L.in_book].groupby(["kind", "col", "was", "value"]).agg(n=("col", "size"), win=("in_window", "sum"),
       lifted=("lifted", "sum"), other_later=("other_later", "sum")).to_string())
 # lifts whose liftability or key rests on a correction using a LATER visit / made after the read
-bl = buys.set_index("listing_id") if "listing_id" in buys else None
 x = L[L.lifted]
 print("\nlifted readings with any correction:", x.central_id.nunique())
 print(x[["central_id", "col", "was", "value", "kind", "other_later"]].to_string())

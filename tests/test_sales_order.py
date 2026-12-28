@@ -1,13 +1,15 @@
-"""Sales in visit order on the central server: scans from two PCs arriving interleaved, late (a backlog after
-an outage), sent again (a correction) or around a restart give the same sessions and sales as if every scan
-had arrived in the order the shops were visited. Calls central_server's upload handling (ingest) and its
-worker's sales round (record_sales) directly, on throwaway in-memory databases (no network, no files).
+"""Sales on the central server: scans from two PCs arriving interleaved, late (a backlog after an outage), sent again
+(a correction) or around a restart are all worked out. A restart before the worker ran, or everything in one round, gives
+the same sessions and sales as uploading the scans one by one in visit order. Calls central_server's upload handling
+(ingest) and its worker's sales round (record_sales) directly, on throwaway databases (no network).
 Prints each case and ends with "FAILURES: n"."""
-import collections, datetime, itertools, os, random, sys, time
+import collections, datetime, itertools, os, random, sys, tempfile
+from conclude import conclude
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ["MARKET_ROOT"] = os.path.join(ROOT, "tests", "no_such_dir")   # nothing is written there
 os.environ["MARKET_DB"] = ":memory:"
+os.environ["MARKET_OPS_DB"] = os.path.join(tempfile.mkdtemp(), "ops.db")
 import central_server as cs
 import sales
 
@@ -18,7 +20,7 @@ ITEMS = {"Arrows": (1, "Use"), "Red Hwarang Shirt": (2, "Equip"), "Iron Ore": (3
 def server():
     """A fresh central database with the game items, as just after a start."""
     cs.DB = cs.open_db()
-    cs.state.update(rebuild=True, last_rebuild=0.0)
+    cs.state["rebuild"] = True
     cs.replace_reference({"table": "game_items", "columns": ["item_id", "name", "category", "item_type", "is_cash",
                                                              "req_level", "nx_price", "nx_period_days"],
                           "rows": [[i, n, cat, cat, 0, 0, None, None] for n, (i, cat) in ITEMS.items()]})
@@ -63,11 +65,9 @@ def own_ids(db):
     """(table, central id) -> (machine, its own id), from each row's own key (central_server.own_keys): a quote as
     (machine, (its scan's own id, its slot))."""
     o = {}
-    for t in ("scans", "crawls", "channel_log"):
+    for t in ("scans", "crawls"):
         for c, m, l in db.execute(f"SELECT id, machine, local_id FROM {t}"):
             o[(t, c)] = (m, l)
-    for c, m, l in db.execute("SELECT cs.rowid, c.machine, cs.local_id FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id"):
-        o[("crawl_shops", c)] = (m, l)
     for c, s, p in db.execute("SELECT id, scan_id, position FROM listings"):
         if ("scans", s) in o:
             o[("listings", c)] = (o[("scans", s)][0], (o[("scans", s)][1], p))
@@ -93,34 +93,26 @@ def brief(db):
     return sorted((k, n, q, o[s]) for k, n, q, s in db.execute("SELECT kind, item_name, quantity, scan_id FROM sales"))
 
 
-def excluded(db):
-    o = {c: (m, l) for c, m, l in db.execute("SELECT id, machine, local_id FROM scans")}
-    return sorted(o[i] for (i,) in db.execute("SELECT id FROM scans WHERE excluded IS NOT NULL"))
-
-
 checks = []
-d1, d2 = PC("desk1"), PC("desk2")
+p1, p2 = PC("desk1"), PC("desk2")
 A, S = "Arrows", "Red Hwarang Shirt"
 
-# (sales per read since 2026-12-06, owner: "can we not just scrap all secondary sales calculation links": the
-#  scenarios of a shop read twice, relisted or misread, are gone with them; tests/test_sales_per_read.py)
-# Arrival-order invariance: scans of several shops from both PCs, uploaded in many orders (in runs, the worker
-# running between some of them, restarts, scans sent again, big redos held back), always end as in visit order.
-p1, p2 = d1, d2
-b17 = d1.scan("2026-10-09T17:00:00-06:00", [(A, 10, 100, 0), (S, 1, 5000, 0)])   # (Baggie: read four times by two PCs)
-b18 = d2.scan("2026-10-10T00:00:00+00:00", [(A, 7, 100, 0), (S, 1, 5000, 0)])   # 18:00 local, a PC on UTC
-b19 = d1.scan("2026-10-09T19:00:00-06:00", [(A, 4, 100, 0), (S, 0, 5000, 1)])
-b21 = d1.scan("2026-10-09T21:00:00-06:00", [(A, 4, 100, 0), (S, 0, 5000, 1)])
+# Scans of several shops from both PCs, uploaded in many orders (in runs, the worker running between some of them,
+# restarts, scans sent again): each is worked out. (What a read's sales are: tests/test_sales_per_read.py.)
+b17 = p1.scan("2026-10-09T17:00:00-06:00", [(A, 10, 100, 0), (S, 1, 5000, 0)])   # (Baggie: read four times by two PCs)
+b18 = p2.scan("2026-10-10T00:00:00+00:00", [(A, 7, 100, 0), (S, 1, 5000, 0)])   # 18:00 local, a PC on UTC
+b19 = p1.scan("2026-10-09T19:00:00-06:00", [(A, 4, 100, 0), (S, 0, 5000, 1)])
+b21 = p1.scan("2026-10-09T21:00:00-06:00", [(A, 4, 100, 0), (S, 0, 5000, 1)])
 O, P, G = "Iron Ore", "Blue Potion", "Work Gloves"
 world = [b17, b18, b19, b21,                                     # Baggie
          p1.scan("2026-10-09T17:05:00-06:00", [(O, 50, 300, 0), (P, 20, 50, 0)], seller="Kokoko"),
          p2.scan("2026-10-09T18:05:00-06:00", [(O, 40, 300, 0), (P, 20, 50, 0)], seller="Kokoka"),   # name misread
-         # Pat adds gloves, sells 2 ore, then takes the gloves off again: with 18:40 missing, 18:10 looks misread
+         # Pat adds gloves, sells 2 ore, then takes the gloves off again
          p1.scan("2026-10-09T17:10:00-06:00", [(O, 10, 300, 0), (P, 5, 50, 0)], seller="Pat", room=2),
          p2.scan("2026-10-09T18:10:00-06:00", [(O, 10, 300, 0), (P, 5, 50, 0), (G, 1, 900, 0)], seller="Pat", room=2),
          p2.scan("2026-10-09T18:40:00-06:00", [(O, 8, 300, 0), (P, 5, 50, 0), (G, 1, 900, 0)], seller="Pat", room=2),
          p1.scan("2026-10-09T19:10:00-06:00", [(O, 8, 300, 0), (P, 5, 50, 0)], seller="Pat", room=2),
-         # Rita: a row lost in the middle scan (a misread, excluded), an incomplete scan
+         # Rita: a row lost in the middle scan (a misread), an incomplete scan
          p1.scan("2026-10-09T17:20:00-06:00", [(O, 10, 300, 0), (P, 5, 50, 0), (O, 3, 50, 1)], seller="Rita", room=2),
          p2.scan("2026-10-09T18:20:00-06:00", [(O, 10, 300, 0), (P, 5, 50, 0)], seller="Rita", room=2),
          p2.scan("2026-10-09T18:50:00-06:00", [(O, 9, 300, 0)], seller="Rita", room=2, complete=0),
@@ -141,7 +133,7 @@ rng = random.Random(20261009)
 orders = [list(reversed(in_visit_order)), [u for u in world if u[0] == "desk1"] + [u for u in world if u[0] == "desk2"],
           [u for u in world if u[0] == "desk2"] + [u for u in world if u[0] == "desk1"]]
 orders += [rng.sample(world, len(world)) for _ in range(300)]
-waiting = []   # (no redo since 2026-12-06: an order other than the visits' gives other sales; every scan is worked out)
+waiting = []   # (the orders that left a scan not worked out)
 for n, order in enumerate(orders):
     db = server()
     i = 0
@@ -152,7 +144,7 @@ for n, order in enumerate(orders):
         if rng.random() < 0.6:
             cs.record_sales()
         if rng.random() < 0.1:
-            cs.state["rebuild"] = True   # a restart
+            cs.state["rebuild"] = True   # a restart that works every sale out again
         if rng.random() < 0.1:
             send(order[rng.randrange(i)])   # sent again (a correction that changed nothing)
     cs.record_sales()
@@ -160,11 +152,11 @@ for n, order in enumerate(orders):
         waiting.append(n)
 checks.append((f"{len(orders)} arrival orders (reversed, each PC's backlog first, random): every scan worked out", waiting, []))
 
-# Durable: what waits is in the database. Uploads with no worker round in between, then a restart (it
-# works everything out again), or a round with nothing in memory: nothing lost either way.
+# Durable: what waits is in the database. Uploads with no worker round in between, then a restart that works everything
+# out again, or a round with nothing in memory: nothing lost either way.
 db = server()
 send(*world[:6])
-cs.state.update(rebuild=True, last_rebuild=0.0)   # restart: memory gone, the database kept
+cs.state["rebuild"] = True   # restart: memory gone, the database kept
 send(*world[6:])
 cs.record_sales()
 checks.append(("restart before the worker ran: every scan worked out, as in visit order", result(db) == want, True))
@@ -189,7 +181,7 @@ checks.append(("correction waits to be worked out", db.execute("SELECT COUNT(*) 
 cs.record_sales()
 checks.append(("correction worked out again, on its own read (no amount first put up: no sale of it)", brief(db), []))
 
-# One scan that can't be worked out (unreadable stats) is noted; the others are still recorded.
+# Unreadable stats on one read hold up neither it nor the others.
 db = server()
 e = PC("desk1")
 send(e.scan("2026-10-09T17:00:00-06:00", [(G, 1, 900, 0, 1, 1, '{"Weapon Def.": 6}')], seller="Ed"),
@@ -290,10 +282,9 @@ checks.append(("every scan failing: rebuild rolled back, sales kept, not retried
                ("2 of 2 scans not worked ", kept, 0, False, True)))
 
 # The batch waits SALES_LAG_S: a scan read seconds ago is worked out by a later batch, so the reads uploaded a little
-# late by other PCs are in by then (owner, 2026-12-06: "every 10 minutes on all the data 10min older than the moment")
-from datetime import datetime, timezone  # noqa: E402
+# late by other PCs are in by then (owner, 2026-12-06)
 db = server()
-fresh = PC("desk1").scan(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00"), [(A, 10, 100, 0)], seller="Now")
+fresh = PC("desk1").scan(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00"), [(A, 10, 100, 0)], seller="Now")
 send(fresh)
 cs.record_sales()
 waits = db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0]
@@ -303,9 +294,4 @@ cs.SALES_LAG_S = lag
 checks.append(("a scan read just now waits for a later batch; once SALES_LAG_S old, worked out",
                (waits, db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0]), (1, 0)))
 
-bad = 0
-for name, got, want_ in checks:
-    ok = got == want_
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want_}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,15 +1,14 @@
 """Our store's past equipment sales given the serial of the copy that sold, from the server's reads of our own store
-(owner, 2026-12-09: Counterfeits' Blue Sauna Robe paid 560,000 "sold" at 112,999 on the Buyers tab; "yes build it": a
-sale is matched to its own copy by serial, buyers.lots_of). Sales logged from now on carry it themselves
-(store_policy.record_packet_sales); this gives the ones before.
+(owner, 2026-12-09, OWNER_DECISIONS 147): buyers.lots_of matches a sale to its own copy by serial. Sales logged since
+2026-12-10 carry it themselves (store_policy.record_packet_sales); this gives the ones before.
 
     .venv/bin/python tools/backfill_sale_serials.py <runner folder> <account> [--days 14] [--db <file>] [--dry]
 
 For each store opening with equipment sales (logs/store_listed.jsonl, logs/store_sales.jsonl): the server's reads
 (GET /api/rows, tools/fetch_rows.fetch) of those items from 15 min before the opening to its last sale, into --db (a
 scratch database; default logs/sale_serials_rows.db, never pushed). A sale's copy: our own store's listing of the item
-(seller = the account) at the sale's price, read in that opening; one copy: it; several (copies listed at one price):
-the oldest bought of them not given to another sale. Written to logs/store_sale_serials.json {"<at>|<row>|<item_id>":
+(seller = the account) at the sale's price, read in that opening; several copies listed at that price: the oldest bought
+of them not given to another sale. Written to logs/store_sale_serials.json {"<at>|<row>|<item_id>":
 serial}, which buyer_report sends with the sales that have none.
 """
 import argparse
@@ -25,7 +24,7 @@ import buyers  # noqa: E402
 import sync_client  # noqa: E402
 from tools import fetch_rows  # noqa: E402
 
-PAD_S = 900   # (our store read minutes after it opened: the window from a little before the opening)
+PAD_S = 900   # a store opening's reads are looked for from this many seconds before it
 
 
 def ts(iso):

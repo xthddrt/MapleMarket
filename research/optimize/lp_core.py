@@ -43,7 +43,6 @@ import sqlite3
 import sys
 
 import numpy as np
-import pandas as pd
 from scipy.optimize import linprog
 from scipy.sparse import coo_matrix
 

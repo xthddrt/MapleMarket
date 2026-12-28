@@ -1,12 +1,15 @@
-"""On Linux the scraper runs only on the game's own display with its sandbox (owner, 2026-11-17: "each time we launch a
-maplemarket scraper we are always doing it with the sandbox wayland"): game_io.linux.sandbox_problem; task_runner.py
-exits at once without it; the client restart never opens the launcher without it. Offline: no game, display or sandbox.
+"""On Linux the scraper runs only on the game's own display with its sandbox (owner, 2026-11-17):
+game_io.linux.sandbox_problem; task_runner.py exits at once without it; the client restart never opens the launcher
+without it. Offline: no game, display or sandbox.
 
     python tests/test_sandbox_required.py      ends with FAILURES: n
 """
+import glob
 import os
 import subprocess
 import sys
+from unittest import mock
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -28,7 +31,6 @@ checks = [
 # task_runner.py from a plain shell: exits 2 before opening its logs
 env = {k: v for k, v in os.environ.items() if k not in ("MM_NESTED", "MM_SANDBOX")}
 env["DISPLAY"] = ":0"
-import glob  # noqa: E402
 runs = lambda: set(glob.glob(os.path.join(ROOT, "logs", "crawl_*.log")))   # noqa: E731  (a run opens one at its start)
 before = runs()
 r = subprocess.run([sys.executable, os.path.join(ROOT, "task_runner.py"), "--mover", "--channel", "1"], env=env,
@@ -37,13 +39,10 @@ checks.append(("task_runner.py outside the sandbox: exit 2, said so, no run log 
                (r.returncode, "own_display.sh" in r.stderr, runs() - before), (2, True, set())))
 
 # the client restart: no launcher outside the sandbox
-saved = (arm.LINUX, arm._open_linux_launcher, dict(os.environ))
 opened = []
-try:
-    arm.LINUX = True
-    arm._open_linux_launcher = lambda log: opened.append(1)
+with mock.patch.multiple(arm, LINUX=True, _open_linux_launcher=lambda log: opened.append(1)), \
+        mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
     os.environ.pop("MM_SANDBOX", None)
-    os.environ["DISPLAY"] = ":0"
     try:
         arm.open_launcher(lambda m: None)
         raised = None
@@ -51,31 +50,15 @@ try:
         raised = str(e)
     checks.append(("open_launcher outside the sandbox: not opened, the owner's turn",
                    (opened, raised is not None and "sandbox" in raised), ([], True)))
-finally:
-    arm.LINUX, arm._open_linux_launcher = saved[0], saved[1]
-    os.environ.clear()
-    os.environ.update(saved[2])
 
 # on the sandboxed display the launcher is the sandbox's own, whatever config.local.json's launcher_command says
-saved = (arm._cfg, arm.subprocess.Popen, dict(os.environ))
 started = []
-try:
-    arm.subprocess.Popen = lambda cmd, **kw: started.append(cmd)
-    os.environ["MM_SANDBOX"] = SANDBOX
+with mock.patch.object(arm.subprocess, "Popen", lambda cmd, **kw: started.append(cmd)), \
+        mock.patch.dict(os.environ, {"MM_SANDBOX": SANDBOX}):
     for cfg in ({"launcher_command": "/somewhere/relax/kf-launcher"}, {}):
-        arm._cfg = lambda cfg=cfg: cfg
-        arm._open_linux_launcher(lambda m: None)
+        with mock.patch.object(arm, "_cfg", lambda: cfg):
+            arm._open_linux_launcher(lambda m: None)
     checks.append(("launcher_command left on another launcher, or not set: still the sandbox's own launcher, through the sandbox",
                    started, [[SANDBOX, os.path.join(ROOT, "linux", "nexon-launcher")]] * 2))
-finally:
-    arm._cfg, arm.subprocess.Popen = saved[0], saved[1]
-    os.environ.clear()
-    os.environ.update(saved[2])
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -351,7 +351,7 @@ class RobustEWMA(Forecaster):
         qa = ev.quotes_arrays(key)
         ok = ~sa['fat_finger']
         s_t, s_lp = sa['t_known'][ok], sa['lp'][ok]
-        q_t, q_lp, q_lin = qa['t'], qa['lp'], qa['lineage_id']
+        q_t = qa['t']
         q_vu = qa['valid_until'].astype(float)
         qmode = p['quote_mode']
         # event times: sales, quote readings, removals (known at valid_until)

@@ -1,8 +1,8 @@
-"""An account Nexon blocked gets no more tries (owner, 2026-12-05, mini-5 :8: the box "This ID has been permanently
-blocked" over the login screen from 03:32, Login clicked under it every 10-15 s and 7 keeper restarts in 2.5 h; "Stop on
-block box"): account_block's words and mark, login._login_try raising AccountBlocked once it reads the box (nothing
-clicked, one alert, the mark written), ensure_in_game not retrying it, and linux/keep_runner.sh and linux/own_display.sh
-starting nothing for a blocked account. The game, OCR, clicks, the clock and the scripts' programs faked; temp folders.
+"""An account Nexon blocked gets no more tries (owner, 2026-12-05; mini-5 :8: Login clicked under the "permanently
+blocked" box for 2.5 h, 7 keeper restarts): account_block's words and mark, login._login_try raising AccountBlocked once
+it reads the box (nothing clicked, one alert, the mark written), ensure_in_game not retrying it, and
+linux/keep_runner.sh and linux/own_display.sh starting nothing for a blocked account. The game, OCR, clicks, the clock
+and the scripts' programs faked; temp folders.
 
     python tests/test_account_block.py      ends with FAILURES: n
 """
@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -196,10 +197,4 @@ r = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "own_display.sh")]
 checks.append(("own_display.sh parses (bash -n: the run above stops at its start)", (r.returncode, r.stderr), (0, "")))
 shutil.rmtree(TMP, ignore_errors=True)
 
-bad = 0
-for name, got_, want in checks:
-    good = got_ == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got_!r}, want {want!r}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

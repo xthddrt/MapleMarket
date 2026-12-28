@@ -1,59 +1,58 @@
-"""fair_simple: the fair price and sigma of the traded items, stat scrolls and NX (owner, 2026-10-11 evening: "the
-most first principle and simple" formulation); every other item is priced by fair_v3 as before.
+"""fair_simple: the fair price and sigma (owner, 2026-10-11: "the most first principle and simple" formulation) of the
+items it is given groups for: the traded ones (stat scrolls, NX, stars), and on the Fair price tab every item (owner,
+2026-10-17). Any other item is priced by fair_v3.
 
     import sys; sys.path.insert(0, '<repo>/research/fairprice')
     from fair_simple import FairModel
-    m = FairModel.from_db(t_fit=t0)             # group sigmas from the sales of the GROUP_DAYS before t_fit
+    m = FairModel.from_db(t_fit=t0)             # (fair_v3's constants fitted before t_fit)
     fair, sigma = m.predict('2040001', times)    # log10 mesos per item, causal (only what was known before each time)
 
-For a stat scroll or NX item at time t (log10 prices; only sales known and asks read strictly before t):
+For an item at time t (log10 prices; only sales known and asks read strictly before t):
 
-  S     = the weighted median of the item's sales (owner, 2026-11-19: "10-sale half-life, each sale once direction" and
-          "see if the ideal half life should be adjusted for items with different daily volumes"): each sale counted
-          once, whatever its quantity, weighing half as much as the sale H sales newer, H = max(5, a tenth of the
-          item's sales in the 24 h before t); its last max(6 H, 20) sales (fat fingers included)
+  S     = the weighted median of the item's sales (owner, 2026-11-19): each sale counted once, whatever its quantity,
+          weighing half as much as the sale H sales newer, H = max(5, a tenth of the item's sales in the 24 h before
+          t); its last max(6 H, 20) sales (fat fingers included)
   A     = 10th percentile of the live asks, interpolated between the two offers around it (2026-11-22): each
           listing's latest reading, read under 6 h before t and not seen gone by t; each listing once; kept within
           S / 1.5 .. S x 1.5 (ASK_BAND, owner 2026-11-30: mispriced listings alone in the book)
   raw   = 0.8 S + 0.2 A  when >= 3 asks are live,  else  S + log10(1.05), or S itself for a stat scroll or equipment
           (THIN_GROUP); an equipment item's H is twice the above (HL_SCALE_GROUP); both from the fit by kind of item of
-          2026-11-22, below at the constants;  A's weight 0.2 for every item (owner,
-          2026-11-19; was 0.5 stat scrolls, 0.8 NX, 0.6 other items: owner, 2026-11-15: "for scrolls and nx you split the formulation up. see what
-          percent of S or A is best for each ... lets keep 20 sales", then "NX 80% A, scrolls 50%". On the last 3
-          days' sales, weights 0-1 by 0.1, research/fairprice/fair_simple.py as is: NX typical miss mesos-weighted
-          7.61% -> 6.76%, each sale equal 6.47% -> 6.37%, the middle sale over fair +3.70% -> +1.44%; scrolls flat,
-          2.54% -> 2.50% mesos-weighted (best 2.45% at 0.9), 4.89% -> 4.85% each sale equal (best 4.59% at 0): 0.5
-          between the two, and less exposed to one cheap ask in a thin book)
-          (was 0.6 for every group, 2026-10-16 to 2026-11-15:)
-          (owner, 2026-10-16: A from the 20th to the 10th percentile and 60% on it, was 40%: fair ran high; fit on all
-          8.5 days of stat scroll and NX sales over ask weights 0.15-0.80 x percentiles 5/10/15/20,
-          research/scrolls/wf_fairvariants.py: median bias against the next sale scrolls -3.3% -> -0.2%, NX -0.9% ->
-          0.0%, mean bias scrolls -6.6% -> -2.6%, NX -2.1% -> -0.8%, mean error scrolls 27.97% -> 27.24%, NX 14.59% ->
-          14.42%, both halves alike; the 5th percentile put fair 2-4% under the sales)
-          (owner, 2026-10-12: 60% on sales, was 40%: fit on stat scrolls and NX only, research/scrolls/wf_askweight.py:
-          median bias against every sale scrolls -7.4% -> -4.0%, NX -3.0% -> -0.8%, the error at its lowest (scrolls
-          22.6% -> 22.3%, NX 11.7% -> 11.6%); fair had sat above the typical sale, the asks 15% above it)
-          (owner, 2026-10-11 night: A from the 25th to the 20th percentile and 60% on it, was 50/50: chosen on the
-          latest data over 10-30th percentiles x 40-60%: test error scrolls 20.5% -> 20.4%, NX 16.3% -> 16.0%, NX
-          bias -2.3% -> -1.6%; item-equal, scroll fair still ~7% above sales: the cheap scrolls)
-          no sales yet: no fair (NaN)
-  fair  smoothed with a trend (owner, 2026-10-11 night: "a function of last price as well as trend"), on 15-minute
-          ticks (fixed clock), from the first tick after the item's first sale; at tick i (raw from data before it):
+          2026-11-22, below at the constants. No sales yet: no fair (NaN)
+          A's weight and percentile so far (owner's choices, newest first; bias: against the sales):
+          2026-11-19  0.2 for every item
+          2026-11-15  0.5 stat scrolls, 0.8 NX, 0.6 other items; the last 3 days' sales, weights 0-1 by 0.1: NX typical
+                      miss mesos-weighted 7.61% -> 6.76%, each sale equal 6.47% -> 6.37%, the middle sale over fair
+                      +3.70% -> +1.44%; scrolls flat, 2.54% -> 2.50% mesos-weighted (best 2.45% at 0.9), 4.89% ->
+                      4.85% each sale equal (best 4.59% at 0): 0.5 between the two, and less exposed to one cheap ask
+                      in a thin book
+          2026-10-16  0.6 of the 10th percentile, was 0.4 of the 20th: fair ran high; 8.5 days of stat scroll and NX
+                      sales, weights 0.15-0.80 x percentiles 5/10/15/20, research/scrolls/wf_fairvariants.py: median
+                      bias against the next sale scrolls -3.3% -> -0.2%, NX -0.9% -> 0.0%, mean bias scrolls -6.6% ->
+                      -2.6%, NX -2.1% -> -0.8%, mean error scrolls 27.97% -> 27.24%, NX 14.59% -> 14.42%, both halves
+                      alike; the 5th percentile put fair 2-4% under the sales
+          2026-10-12  0.4, was 0.6: stat scrolls and NX, research/scrolls/wf_askweight.py: median bias against every
+                      sale scrolls -7.4% -> -4.0%, NX -3.0% -> -0.8%, the error at its lowest (scrolls 22.6% -> 22.3%,
+                      NX 11.7% -> 11.6%); fair had sat above the typical sale, the asks 15% above it
+          2026-10-11  0.6 of the 20th percentile, was 0.5 of the 25th: the latest data, percentiles 10-30 x weights 40-60%:
+                      test error scrolls 20.5% -> 20.4%, NX 16.3% -> 16.0%, NX bias -2.3% -> -1.6%; item-equal, scroll
+                      fair still ~7% above sales: the cheap scrolls
+  fair  smoothed with a trend (owner, 2026-10-11), on 15-minute ticks (fixed clock), from the first tick after the
+          item's first sale; at tick i (raw from data before it):
               e = raw_i - (L + T);   L <- L + T + ALPHA x e;   T <- T + BETA x ALPHA x e      (first tick: L = raw, T = 0)
           but when |e| > log10(1.5) (raw 50%+ from where the smoother expected it): L = raw, T = 0 (SNAP, 2026-11-24)
           fair at t = L + T x (t - tick) / 15 min, from the last tick strictly before t. ALPHA 0.25 / BETA 0.05
-          (owner, 2026-11-19; ALPHA 0.10 until then), no damping (BETA chosen on the latest data, train first 60% / test last 40%, mesos-weighted: test error scrolls
-          20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h instead of ~5.6%/h; without the trend smoothing lags
-          and biases fair low, scrolls -3.8% / NX -6.1%; a damped trend also biased it low)
+          (owner, 2026-11-19; ALPHA 0.10 until then), no damping (BETA chosen on the latest data, train first 60% /
+          test last 40%, mesos-weighted: test error scrolls 20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h
+          instead of ~5.6%/h; without the trend smoothing lags and biases fair low, scrolls -3.8% / NX -6.1%; a damped
+          trend also biased it low)
   sigma = smoothed on the same 15-minute ticks: s_i = s_{i-1} + 0.10 x (raw_i - s_{i-1}) (owner, 2026-10-11 night;
           sigma moves ~60% less, the line's score within 0.2%), raw from the sales before the tick:
           raw = sigma_item when the item has MIN_ITEM_SALES (10) or more sales, else sigma_group
           sigma_item  = half the gap between the 84th and 16th percentiles of the item's misses (fair just before a
-                        sale - the sale) over its last 50 sales: both sides, the item's own (owner, 2026-11-15: "std
-                        should be by item only. and it should look at both sides")
-          sigma_group = the same over every sale of the group (stat scrolls / NX) in the GROUP_DAYS before the hour,
-                        weighted by mesos (price x units): only for an item too new to measure (and such an item is
-                        under buy_rule.MIN_SALES, so never a sigma-trigger buy)
+                        sale - the sale) over its last 50 sales: both sides, the item's own (owner, 2026-11-15)
+          sigma_group = the same over every sale of the group in the GROUP_DAYS before the hour, weighted by mesos
+                        (price x units): only for an item too new to measure (and such an item is under
+                        buy_rule.MIN_SALES, so never a sigma-trigger buy)
           Was (2026-10-11 to 2026-11-15): raw = (n x sigma_item + 100 x sigma_group) / (n + 100), each the 84th
           percentile of the misses alone. One-sided, it measured how far sales fall below fair, not their spread:
           when fair lagged a rising price most sales printed above it and sigma fell to ~0 or below (Pet Equip
@@ -96,23 +95,20 @@ N_SALES = 20          # S's fewest sales
 HALF_LIFE_MIN = 5.0   # H = max(HALF_LIFE_MIN, HALF_LIFE_SHARE x the item's sales in the S_DAY before t), in sales
 HALF_LIFE_SHARE = 0.1
 S_DAY = 1.0
-ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
-ASK_W = 0.2           # A's weight in raw (S's: 1 - ASK_W), every item (owner, 2026-11-19; 0.5 stat scrolls / 0.8 NX / 0.6
-                      # the rest from 2026-11-15, 0.6 from 2026-10-16, 0.4 until then)
+ASK_Q = 0.10          # the ask quantile in A
+ASK_W = 0.2           # A's weight in raw (S's: 1 - ASK_W), every item (owner, 2026-11-19)
 ASK_BAND = np.log10(1.5)   # A kept within S / 1.5 .. S x 1.5, so the asks move fair by at most 8% (owner, 2026-11-30: Gloves
                            # Accuracy Scroll: Intermediate's only live listings were mispriced at 1.3-1.7M, 12x its ~120k sales, and A
                            # took fair to ~190k for days. Every sale since 11-10 against the fair just before it (991k sales, 744
                            # items; scratch askcap.py on the live lean code): miss 10.90% -> 10.88%, never worse by group or half;
                            # an upside-only cap, leaving such asks out of the book, or sales 3x off left out of S scored the same or worse)
-ASK_W_GROUP = {}      # A's weight by group, none now (was {'stat scroll': 0.5, 'NX': 0.8}, owner 2026-11-15)
+ASK_W_GROUP = {}      # A's weight for a group with its own, none now ({'stat scroll': 0.5, 'NX': 0.8} from 2026-11-15 to 11-19)
 MIN_ASKS = 3          # fewer live asks: fair = S x 1.05 (THIN_GROUP: x 1 for stat scrolls and equipment)
 THIN_BOOK = np.log10(1.05)
-# By kind of item, fitted again on 2026-11-22 after the data fixes of that day (owner: "re-assess with our improved data
-# what fair formulation is most optimal ... split it by scrolls, nx, stars and clean equipments and all others ... if
-# you settle on say 10% ask then just interpolate between the offers ... test what is the best fit for the items
-# first"). research/fairprice/refit_groups.py: every sale since 11-17 against the fair just before it, the asks' weight
-# 0-0.5, their percentile, the half-life x0.5-2, the thin rule, the smoothing; chosen on the first 70% of the sales,
-# checked on the last 30% (miss: mean |fair / sale - 1|):
+# By kind of item, fitted again on 2026-11-22 after the data fixes of that day (owner: which formulation fits
+# scrolls, NX, stars, clean equipment and all others best). research/fairprice/refit_groups.py: every sale since 11-17
+# against the fair just before it, the asks' weight 0-0.5, their percentile, the half-life x0.5-2, the thin rule, the
+# smoothing; chosen on the first 70% of the sales, checked on the last 30% (miss: mean |fair / sale - 1|):
 #   today's weights, percentile and smoothing are within 0.06 points of the best in every group (scrolls 13.56%, NX
 #   7.15%, stars 11.74%, others 11.01%, clean equipment 25.60%); no asks at all (w 0) fits as well within 0.05.
 #   What did differ, in both periods:
@@ -128,7 +124,7 @@ AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
 N_MISS = 50           # sales in sigma_item
 MIN_ITEM_SALES = 10   # fewer: sigma_group (= buy_rule.MIN_SALES: an item under it is never a sigma-trigger buy)
 MISS_LO, MISS_HI = 16.0, 84.0   # sigma = half the gap between these percentiles of the misses (+-1 sd of a normal)
-GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before t_fit
+GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before each hour (SG_STEP)
 SIGMA_DEFAULT = 0.1   # sigma_group of a group with no sales in that window
 SIGMA_MIN = 0.005     # sigma's floor (owner, 2026-11-15: the Deviation tab marked Pet Equip Speed Scroll: Greater at 999,999
                       # against a fair of 8,184 as a buy): an item whose sales all land above its fair has a negative 84th
@@ -136,7 +132,7 @@ SIGMA_MIN = 0.005     # sigma's floor (owner, 2026-11-15: the Deviation tab mark
                       # real sigma then was 0.006
 SCROLLS, NX = 'stat scroll', 'NX'
 TICK = 15.0 / 1440    # the smoother's clock (days)
-ALPHA = 0.25          # level: share of a tick's surprise taken (0.10 until 2026-11-19)
+ALPHA = 0.25          # level: share of a tick's surprise taken
 BETA = 0.05           # trend: share of the level's move
 SNAP = np.log10(1.5)  # raw this far from the fair the smoother expected: fair = raw, trend 0 (owner, 2026-11-24, Tania Cloak
                       # after maintenance: 50k -> 850k in an hour, the trend carried the fair to 1.19M with no sale or raw over
@@ -145,12 +141,11 @@ SNAP = np.log10(1.5)  # raw this far from the fair the smoother expected: fair =
                       # on the trend, or no push past raw, did less. research/fairprice/smooth_fixes.py)
 SIG_ALPHA = 0.10      # sigma: share of a tick's raw sigma taken
 SG_STEP = 1.0 / 24    # sigma_group's clock (days): at each hour, from the GROUP_DAYS of sales before it (causal; owner,
-                      # 2026-10-17: was one value from the GROUP_DAYS before t_fit, refitted every refresh, which moved
-                      # every item's whole band each time)
+                      # 2026-10-17: one value refitted at every refresh moved every item's whole band each time)
 
 
 def traded_groups(db_path=None):
-    """{item_id key: 'stat scroll' | 'NX'}: the traded items (trade_items.py) of the research database."""
+    """{item_id key: 'stat scroll' | 'NX' | 'stars'}: the traded items (trade_items.py) of the research database."""
     import mm_paths
     if mm_paths.REPO not in sys.path:
         sys.path.insert(0, mm_paths.REPO)
@@ -183,8 +178,8 @@ def _wq(x, w, q):
 
 
 class FairModel:
-    """Every key in `groups` by the formulation above (stat scrolls and NX; on the Fair tab every item, owner
-    2026-10-17); any other key by fair_v3 (self.base; None when the groups cover every item)."""
+    """Every key in `groups` by the formulation above; any other key by fair_v3 (self.base; None when the
+    groups cover every item)."""
     name = 'fair_simple'
 
     def __init__(self, groups, base):
@@ -230,8 +225,8 @@ class FairModel:
 
     def _group_table(self):
         """{group: (hours, sigma)}: at each hour h, half the gap between the mesos-weighted MISS_HI and MISS_LO
-        percentiles of the misses (fair just before a sale - the sale) of the group's sales known in [h - GROUP_DAYS, h); SIGMA_DEFAULT with none. Only sales
-        before h: causal, so what's past never changes."""
+        percentiles of the misses (fair just before a sale - the sale) of the group's sales known in [h - GROUP_DAYS, h);
+        SIGMA_DEFAULT with none."""
         if self._sg is not None:
             return self._sg
         per = {}
@@ -334,7 +329,7 @@ class FairModel:
         MIN_ASKS live asks S + thin (THIN_BOOK if None); hl: the sales' half-life as a multiple of H."""
         w = ASK_W if w is None else w
         thin = THIN_BOOK if thin is None else thin
-        ts, lp, u = st['ts'], st['lp'], st['u']
+        ts, lp = st['ts'], st['lp']
         qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
         out = np.full(len(times), np.nan)
         for i, t in enumerate(times):
@@ -343,7 +338,7 @@ class FairModel:
                 continue
             H = hl * max(HALF_LIFE_MIN, HALF_LIFE_SHARE * (k - np.searchsorted(ts, t - S_DAY, side='left')))
             n = int(min(k, max(6 * H, N_SALES)))
-            S = _wmed(lp[k - n:k], 0.5 ** (np.arange(n)[::-1] / H))   # (each sale once: u unused here, owner 2026-11-19)
+            S = _wmed(lp[k - n:k], 0.5 ** (np.arange(n)[::-1] / H))   # (each sale once, whatever its units: owner 2026-11-19)
             lo, hi = np.searchsorted(qt, t - AGE_CAP, side='right'), np.searchsorted(qt, t, side='left')
             A = None
             if hi - lo >= MIN_ASKS:
@@ -381,7 +376,7 @@ class FairModel:
     def slope(self, key, times):
         if self.groups.get(str(key).split('|')[0]) is None:
             return self.base.slope(key, times)
-        return np.full(len(np.atleast_1d(times)), np.nan)        # (no trend in this formulation)
+        return np.full(len(np.atleast_1d(times)), np.nan)        # (the smoother's trend isn't given out)
 
     def band(self, key, times, p):
         if self.groups.get(str(key).split('|')[0]) is None:

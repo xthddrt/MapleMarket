@@ -3,7 +3,7 @@ once; stacks: at most F x the item's average units sold per 12 h, known before t
 otherwise (buy -b sigma, sell +b/4 sigma, b 1.0 / 0.75 / 1.0). Recent 12 h (in sample) and a 6 h -> 6 h walk-forward
 for the 18-slot store (list ranked on [T-12h, T-6h), store run on [T-6h, T])."""
 import os, sys
-import numpy as np, pandas as pd
+import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import strategy as ST
 import engine

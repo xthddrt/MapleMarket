@@ -4,10 +4,9 @@ For each timed fungible sale (sold/partial, test window), the choice set in a sc
 the sold listing + other sellers' quote lines of the same item that covered the sale window (seen unsold at or before
 sold_after + 15 min and at or after seen_at - 15 min). Utility u_j = -beta * log(p_j / p_min). P(choice) = softmax(u).
 beta = 0 means buyers ignore price within the scope; large beta means they buy the cheapest.
-Also reports the implied share a quote gets when it is the cheapest by x% against the median competitor set.
+Also reports the implied share a quote gets at 0, 10 and 30% under 1, 5 and 30 equal-priced competitors.
 """
 import numpy as np
-import pandas as pd
 from scipy.optimize import minimize_scalar
 
 import book
@@ -63,7 +62,7 @@ if __name__ == "__main__":
         med_n = np.median([len(a) for _, a in sets])
         print(f"{scope}: n_sales={n} median competitors={med_n:.0f} beta={beta:.2f} "
               f"logL={-ll:.1f} vs beta=0 {-ll0:.1f} (McFadden R2={1 - ll / ll0:.3f})")
-        # implied share for a quote 10% cheaper than N equal-priced competitors
+        # implied share for a quote 0, 10 and 30% cheaper than N equal-priced competitors
         for N in (1, 5, 30):
             for d in (0.0, 0.1, 0.3):
                 w = (1 - d) ** (-beta)

@@ -51,8 +51,7 @@ empty = that horizon does not fit in the window):
   reflect when the buys happen. Of units bought in the first 6 h, 86-96% sold by T_END. buy_cutoff_3h_before_end
   realizes 352,816 with 124,020 left over.
 - **vol_frac is not monotone.** Realized peaks near 0.10 (261k at 0.05, 368k at 0.10, 328k at 0.20, 233k at
-  0.30); net keeps rising because more stock is marked. Realized is the firm number; net rests on the mark of
-  the leftovers.
+  0.30); net keeps rising because more stock is marked.
 - **The grid** (a x b, volume_depth): a = 0.5 makes 738 buys and realizes 821,286 at b = 1. b barely matters at
   a >= 1, because the ask is mostly capped by Q* - 1.
 - **Checks.** vol_frac = 0 reproduces next_best (b = 1) exactly, since Q* is then the next best offer.
@@ -193,9 +192,8 @@ commit it. The v2 item key is applied after loading (`engine._rekey`), so the ca
    Otherwise nothing of that key is bought at that instant. The spec's planned-ask test (0.97 x planned ask >
    price) is then applied to each swept row. If it rejects one, the whole sweep is dropped too, because buying
    the rest would leave that row, which is below fair, on the market (this happened once in the default run).
-   Each buy row in trades_default.csv records `fair`, `next_best` and `sweep_rows`. run_log.txt counts quotes
-   passing rule 1 (`thr_pass`), those rejected by rule 2 (`nb_rejected`) and those rejected by the planned-ask
-   test (`planned_fail`).
+   run_log.txt counts quotes passing rule 1 (`thr_pass`), those rejected by rule 2 (`nb_rejected`) and those
+   rejected by the planned-ask test (`planned_fail`).
 5. **Sell-through reporting** (owner): `sellthrough_default.csv` and `time_to_sell_default.csv`, described below.
 6. **Volume-depth rule** (owner, the default `buy_rule="volume_depth"`). The owner: "assume a certain number is
    guaranteed to sell no matter what based on historical volume, say minimum 10% of average volume... set the
@@ -221,9 +219,9 @@ commit it. The v2 item key is applied after loading (`engine._rekey`), so the ca
      unchanged (C2_any), so the queue ahead is the other sellers' units at or below our ask, at least the V depth.
    - Defaults a = 1, **b = 1** (owner: "1 std + fair"; next_best and v1 used 0.5), vol_frac = 0.10. Sensitivity:
      vol_frac 0.05, 0.20, 0.30, plus 0 (a check: it equals next_best at b = 1), and the a x b grid.
-   - Buy rows and epochs record `V` (and `vol12h_avg` on buys) and `qstar`. run_log.txt counts the quotes passing
-     the price threshold (`thr_pass`), those rejected because Q\* <= fair (`depth_rejected`, plus
-     `depth_rejected_instants`), and those rejected by the planned-ask test (`planned_fail`), per group.
+   - run_log.txt counts the quotes passing the price threshold (`thr_pass`), those rejected because Q\* <= fair
+     (`depth_rejected`, plus `depth_rejected_instants`), and those rejected by the planned-ask test
+     (`planned_fail`), per group.
 
 ## v2 outputs (changes; the v1 descriptions further down still hold otherwise)
 
@@ -330,19 +328,10 @@ marking 4.9M (fungible) and 3.6M (equip) of unsold stock; see **Reading the net*
 
 ## Run (v1)
 
-```
-/Users/sallyliu/MapleMarket/.venv/bin/python /Users/sallyliu/MapleMarket/research/backtest/run.py
-    [--no-cache]   rebuild cache/prepared.pkl from the database (about 15 s more)
-    [--serial]     run the grid and variants in one process (default: a fork pool of 6)
-```
-
-A full run takes about 2.5 minutes on this Mac: about 11 s to load from the cache (about 40 s with `--no-cache`,
-which also rebuilds the hard valid_until from the crawls and scans tables), 7-11 s per backtest run, then 16 grid
-runs and 18 variant runs in parallel. The run is deterministic: the default run is repeated inside the variants pool,
-and `run.py` asserts that both give the same totals.
-
-`cache/prepared.pkl` holds the raw joined frames, seller names included. It is a local cache: don't share it
-or commit it. Nothing in `outputs/` contains a seller name.
+The command, the determinism check and the cache are as in **Run** above (without `--fair` and `--out`). A full run
+took about 2.5 minutes on this Mac: about 11 s to load from the cache (about 40 s with `--no-cache`, which also
+rebuilds the hard valid_until from the crawls and scans tables), 7-11 s per backtest run, then 16 grid runs and 18
+variant runs in parallel.
 
 Files:
 - `engine.py`: data loading, the item key and universe, the fair price `f(key, t)` (the blend and the owner's
@@ -394,12 +383,12 @@ Common columns: universe, key, name, lot_id (`key#n`), t (buy time, or the fill'
 seen_at), hours_into_window, units.
 - `cost` is the mesos paid for the row's units on both row types (buy: the whole lot; fill: units x cost_each),
   and `cost_each` is the price paid per item, so sums of `cost` don't mix totals with unit prices.
-- Buy rows: ch, room (where we bought; we resell in that channel), price_each, cost, cost_each, fair, sigma (log10),
+- Buy rows: ch, room (where we bought; we resell in that channel), price_each, fair, sigma (log10),
   threshold (fair x 10^(-a sigma)), scope_min (lowest other ask in the channel, or market-wide for the literal
   variant), planned_ask, floor, snipe, n_sales and n_book (inputs to f), bundle_size, bundles, price_bundle,
   qty_items_listed, quote_id, lineage_id, scan_id, lot_pnl, unit_ambiguous_bundle (1 when the quotes lens found
   this (item, bundle size) unit-ambiguous; flagged, not filtered).
-- Fill rows: ask (our ask in that epoch), cost (units x cost_each), cost_each (price paid each), proceeds (after fee), pnl, epoch, sale_id,
+- Fill rows: ask (our ask in that epoch), proceeds (after fee), pnl, epoch, sale_id,
   sale_kind, sale_ch, sale_room, sale_pe, sale_sold_after, sale_mid, t_credit.
 
 ### `epochs_default.csv`: every listing (epoch 0) and reprice of every lot
@@ -569,8 +558,8 @@ T_END, so the mark decides most of net. Four effects, measured in the default ru
 - **Fill timing decides close to half of realized.** Under the spec's midpoint rule, 301 of the 1,030 default
   fills (216,512 of the 962,934 fill P&L) come from sales whose window opened before we bought (sold_after <
   t_buy), and 569 (469,635) from sales whose window opened before we listed. The rule is roughly unbiased in
-  expectation, but the 'certain' timing variant (sold_after >= epoch start) gives 420,311 fungible and 131,181
-  equip realized. Read it as the lower bound next to the default.
+  expectation, but the 'certain' timing variant (sold_after >= epoch start), the lower bound, gives 420,311
+  fungible and 131,181 equip realized.
 - **The C2_chan queue is about zero by construction.** The ask is capped at channel_min - 1, so other sellers'
   quotes at or below our ask exist only when the floor is above channel_min - 1: 198 of 5,454 default epochs have
   a non-zero queue. fill_A_chan (channel tape, no queue) gives 698,635 / 1,126,191 fungible and 264,692 / 502,391
@@ -588,10 +577,9 @@ T_END, so the mark decides most of net. Four effects, measured in the default ru
 - **The net figure leans on the mark.** With a = 1 a buy is at most fair x 10^(-sigma), and the mark is
   0.97 x fair(T_END) x 10^(-sigma(T_END)). Unless fair falls, leftover inventory is marked at or above its
   cost, so net is above realized whenever stock is left. Sell-through is low (21% of fungible units, 16% of
-  equipment units), so most of the bought cost is still held at T_END (4.9M of 6.4M fungible). Read realized
-  as the firm number and net as an estimate that depends on the mark. Under a = 0.5 the mark sits below cost
-  and net turns negative. Of the spec net's mark gain (426k fungible, 235k equip), 162k and 156k come from our
-  own lifts (see **Reading the net**).
+  equipment units), so most of the bought cost is still held at T_END (4.9M of 6.4M fungible). Under a = 0.5
+  the mark sits below cost and net turns negative. Of the spec net's mark gain (426k fungible, 235k equip), 162k
+  and 156k come from our own lifts (see **Reading the net**).
 - **Spec limits:**
   - One shop per channel is implied, with no store slot limit (12 items per store).
   - Observed sales undercount true demand, because relists clear sold rows.
@@ -660,19 +648,15 @@ T_END, so the mark decides most of net. Four effects, measured in the default ru
 ### v2 (2026-10-10, owner decisions; SPEC_v2.md plus the next-best buy rule)
 
 Code changes (engine.py, run.py):
-- **Market-wide selling**: the default fill is `C2_any`. The ask cap is market_min - 1 (config `ask_scope`,
-  auto = channel only under `*_chan` fills). Lots are no longer tied to a channel. A new engine assertion
-  checks that the ask never sits above the scope's lowest other offer - 1 unless the floor forces it.
-- **Key = item_id** for everything (`engine._rekey`: key_v1 kept, fat fingers recomputed on the new key with
-  a stable order). One universe reported by group; equipment without stats and scrolled equipment are
-  included. New build_keys assertions: the key is the item_id, one group per key, no Pet or rechargeables.
-- **Pluggable fair price**: `fair` names a fair object (`v3`, the default; `v2`) or a built-in (`blend`,
-  `literal`). There are `register_fair_model`, `fair_model`, `warm_fair_model` (warmed before the fork
-  pool), and `fair_fallback`. predict is called at the scan instant, the epoch start and T_END.
-- **Next-best buy rule** (`buy_rule="next_best"`, default; `"threshold_only"` = v1), with the sweep,
-  next_best and sweep_rows on each buy, and counters thr_pass, nb_rejected, nb_rejected_instants,
-  planned_fail, planned_sweep_rejected. An engine assertion: after a buy, next_best > fair and every row
-  taken is below fair. Under threshold_only the engine reproduces the pre-rule totals exactly.
+- **Market-wide selling** (v2 rule 1). A new engine assertion checks that the ask never sits above the scope's
+  lowest other offer - 1 unless the floor forces it.
+- **Key = item_id** for everything (v2 rule 2; `engine._rekey`, which recomputes the fat-finger flags with a
+  stable sort). New build_keys assertions: the key is the item_id, one group per key, no Pet or rechargeables.
+- **Pluggable fair price** (v2 rule 3): `register_fair_model`, `fair_model`, `warm_fair_model` (warmed before the
+  fork pool) and `fair_fallback`.
+- **Next-best buy rule** (v2 rule 4; the default until v2.1), with counters thr_pass, nb_rejected,
+  nb_rejected_instants, planned_fail, planned_sweep_rejected. An engine assertion: after a buy, next_best > fair
+  and every row taken is below fair. Under threshold_only the engine reproduces the pre-rule totals exactly.
 - **Reporting**: totals by group with an 'all' headline; `sellthrough_default.csv`; `time_to_sell_default.csv`
   (Kaplan-Meier over units); run.py `--fair` and `--out`; the fair-module hash in run_log.txt.
 - **New run.py checks**:

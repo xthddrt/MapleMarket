@@ -1,12 +1,12 @@
 """room_mover.enter_stalest: after each channel, the channel the server hands us is entered; one that refuses entry is
-tried CHANNEL_TRIES times, then the next in the server's line is asked for (the channel queue, owner 2026-12-05; before
-it the stalest 8 times, the 2nd twice, the rest once); a server refusal isn't a stuck client. Offline: the game and the
-server are faked.
+tried CHANNEL_TRIES times, then the next in the server's line is asked for (the channel queue, owner 2026-12-05); a
+server refusal isn't a stuck client. Offline: the game and the server are faked.
 
     python tests/test_enter_stalest.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import channel  # noqa: E402
@@ -101,9 +101,4 @@ finally:
     channel.LAST_UNANSWERED = False
     rm.NONE_FREE_WAIT_S = wait
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

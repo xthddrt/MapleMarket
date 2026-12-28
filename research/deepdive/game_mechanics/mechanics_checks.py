@@ -4,7 +4,6 @@
 
 Prints numbered sections; writes a few CSVs next to this file.
 """
-import json
 import os
 import sqlite3
 

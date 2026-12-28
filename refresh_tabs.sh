@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
+# Don't run it now (README.md, "The website's tabs"): it puts the models of before 2026-12-06 over the live prices.
 # Linux/macOS version of refresh_tabs.cmd: refresh the Fair price tab on the newest data and publish it to the website
-# (about 5 minutes; 6 when the equipment step runs too, every 3 hours). Needs the research packages in .venv-research (one time, Python 3.12 or older:
+# (about 5 minutes). Needs the research packages in .venv-research (one time, Python 3.12 or older:
 #   python3.12 -m venv .venv-research
 #   .venv-research/bin/python -m pip install --only-binary=:all: -r research/requirements.txt )
 # and the server's SSH key (~/.ssh/maple-lightsail.pem, chmod 600). The full log: research/optimize/refresh_scalp.log
 cd "$(dirname "$0")" || exit 1
-# Linux: in its own memory-capped scope, so it can't take the scrapers down with it, nor they it. It runs beside a scraper
-# (owner, 2026-11-24: "make it so the scraper continues to run. and you still get the refresh done"): since the frozen stores of
-# 2026-11-24 a refresh is about 1 GB a step (quotes 1.07, Fair export 1.07, equipment 0.9), so its RAM is capped at what is free
-# now less 600 MB (7 GB at most) and it may swap ITS OWN pages past that: a cgroup's limit reclaims from that cgroup only, never
-# the game's. That is for a PC's first lean refresh, which builds the stores whole (the quotes took 3.1 GB). At low CPU and I/O
-# priority. History: a 7 GB cap with 5 GB free ran the whole PC out and the kernel killed the desktop app (2026-11-22 22:45),
-# because the cap was over what was free; this cap never is. Not started under 1 GB of RAM or 1.5 GB of free swap to spare.
+# Linux: in its own memory-capped scope at low CPU and I/O priority, so it runs beside a scraper (owner, 2026-11-24) and neither
+# takes the other down. The cap is the RAM free now less 600 MB, 7 GB at most: a cap over what was free let a refresh run the whole
+# PC out, and the kernel killed the desktop app (2026-11-22). Past the cap it swaps its own pages, never the game's: a step takes
+# about 1 GB, but a PC's first refresh builds the frozen stores whole (3.1 GB). Not started with a cap under 1 GB, or with under
+# 1.5 GB of swap free.
 if [ -z "${MM_REFRESH_SCOPE:-}" ] && command -v systemd-run >/dev/null; then
   avail=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
   swapfree=$(awk '/SwapFree/ {print int($2 / 1024)}' /proc/meminfo)

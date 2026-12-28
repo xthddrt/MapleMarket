@@ -4,7 +4,7 @@ every room visit (what stood there, what was being set up), every shop's first r
 ordered, or already sold at the first read), each joined to the room's visit before. out: Q/data.json
     python build.py                          the window: Q/data.json (visits and deals)
     python build.py 2026-12-05T00:00:00-06:00    deals only, from then: Q/deals_all.json (the catch share by gap, by hour)"""
-import sqlite3, json, sys, bisect, collections
+import sqlite3, json, sys, collections
 from datetime import datetime, timezone
 sys.path.insert(0, "/home/bob/MapleMarket/.claude/worktrees/shift-sets-home1")
 import buyers, buy_rule, trade_items

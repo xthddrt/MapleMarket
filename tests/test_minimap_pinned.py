@@ -1,16 +1,16 @@
 """room_mover.set_minimap with the minimap pinned open (PINNED): no M while the game is still fading in after a channel
 change or a portal (each M cycled it full -> collapsed -> compact -> full: 3 presses after every channel change on the
-buyer, 2026-11-29 06:21); M only once the fade is over and the panel still isn't seen, or seen in another state. And
-once the panel has been seen in the bottom right in its full state (MINIMAP_PLACED), no M ever (owner, 2026-12-27:
-"functionally all scrapers after making sure minimap is in the bottom right shouldn't toggle the minimap ever"), until a
-new game client. Offline: the frames, the panel's state and the keys are faked; the header check (full or compact) on
-three panels cut from mini-5 :11's screen (tests/fixtures/minimap: room 1, room 17, room 7 mid-fade), the brown rooms'
-sun emblem among them.
+buyer, 2026-11-29); M only once the fade is over and the panel still isn't seen, or seen in another state. And once the
+panel has been seen in the bottom right in its full state (MINIMAP_PLACED), no M ever until a new game client (owner,
+2026-12-27). Offline: the frames, the panel's state and the keys are faked; the header check (full or compact) on three
+panels cut from mini-5 :11's screen (tests/fixtures/minimap: room 1, room 17, room 7 mid-fade), the brown rooms' sun
+emblem among them.
 
     python tests/test_minimap_pinned.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm  # noqa: E402
@@ -48,7 +48,7 @@ def run(frames, placed=False):
     sr.grab, sr.press_key = grab, press
     rm.minimap_state = lambda f, ocr=True: f[0]
     rm._went_dark = lambda f: f[1]
-    rm.keep_minimap_bottom_right = lambda h, log=print, frame=None: True
+    rm.keep_minimap_bottom_right = lambda h: True
     rm._panel_in_corner = lambda f: True   # (the panel where keep_minimap_bottom_right leaves it)
     rm.time.time = lambda: now[0]
     rm.time.sleep = lambda s: now.__setitem__(0, now[0] + s)
@@ -106,9 +106,4 @@ checks.append(("the sun emblem isn't the Entrance's (room 1's header doesn't mat
                bool(cv2.matchTemplate(cv2.cvtColor(panel["room1_full"][6:76, 5:65], cv2.COLOR_BGR2GRAY), sun,
                                       cv2.TM_CCOEFF_NORMED).max() < 0.5), True))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

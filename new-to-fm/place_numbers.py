@@ -1,5 +1,5 @@
-"""The island's message numbers for a new game build, from a recording of it (owner, 2026-12-10: "make it robust so future
-patches it can still functional or be easily made functional"; new-to-fm/README.md, "After a game update").
+"""The island's message numbers for a new game build, from a recording of it (owner, 2026-12-10; new-to-fm/README.md,
+"After a game update").
 
     python new-to-fm/place_numbers.py RECORDING...          what each island name's number is in the recording's build
     python new-to-fm/place_numbers.py --learn RECORDING...  the recordings' shapes into data/island_shapes.json (only
@@ -76,13 +76,11 @@ def last_known(side, name):
     return None, None
 
 
-def place(msgs, shapes, names=None):
-    """[(side, name, verdict, number or None, shift, [(score, number)...])] for every island name (or `names`)."""
+def place(msgs, shapes):
+    """[(side, name, verdict, number or None, shift, [(score, number)...])] for every island name."""
     rows = []
     for side in isn.SIDES:
-        for name in (names or isn.names(side)):
-            if name not in isn.names(side):
-                continue
+        for name in isn.names(side):
             ref, _ = last_known(side, name)
             shape = shapes.get(f"{side} {name}")
             if ref is None or not shape:

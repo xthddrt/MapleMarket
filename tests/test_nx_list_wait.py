@@ -1,10 +1,11 @@
-"""The game's wait on selling NX after an account's first NX charge (store.nx_wait / nx_waiting; owner, 2026-12-02:
-"its still trying to list nx items ... fix it"): the refusal's time read and kept across runs, NX left out of the
-store's plan until it ends (with a note), everything else listed; after it, NX listed again. Temp files, no game.
+"""The game's wait on selling NX after an account's first NX charge (store.nx_wait / nx_waiting; owner, 2026-12-02): the
+refusal's time read and kept across runs, NX left out of the store's plan until it ends (with a note), everything else
+listed; after it, NX listed again. Temp files, no game.
 Prints each check and ends with "FAILURES: n"."""
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import store  # noqa: E402
@@ -12,7 +13,6 @@ import store  # noqa: E402
 TMP = tempfile.mkdtemp(prefix="mm_nxwait_")
 store.NX_WAIT_FILE = os.path.join(TMP, "nx_list_wait.json")
 store.STORE_LOCATION = os.path.join(TMP, "store_location.json")
-store._live_factors = lambda: None
 checks = []
 SAID = "players f  for 3 days 20 hrs 7 min after your first NX charge."   # (:8's box, 2026-12-01 23:40, as read)
 until = store.nx_wait(SAID, now=1_000)
@@ -41,10 +41,4 @@ chosen, _ = store.plan(inventory, feed, [])
 checks.append(("after it: the NX piece listed again", sorted(e["name"] for e in chosen),
                ["Earring LUK Scroll: Greater", "Slime Stick"]))
 
-fails = 0
-for what, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + what + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

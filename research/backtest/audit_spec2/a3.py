@@ -3,7 +3,6 @@ sys.path.insert(0,'/Users/sallyliu/MapleMarket/research/backtest')
 import engine
 d = engine.load_data()
 s, ev = d['sales'], d['ev']
-T_START, T_END = engine.T_START, engine.T_END
 # --- fat finger independent recompute: universe rows only, stable sort by (t_seen,id), price_each
 su = s[s.universe.notna()].sort_values(['t_seen','id'], kind='mergesort')
 flag = {}

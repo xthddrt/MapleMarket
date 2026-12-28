@@ -1,6 +1,6 @@
 """Diff clean-room r2 items/buys/fills against the engine's outputs."""
 import sys
-import pandas as pd, numpy as np
+import pandas as pd
 R = "/Users/sallyliu/MapleMarket/research/backtest"
 suf = sys.argv[1] if len(sys.argv) > 1 else ""
 mi = pd.read_csv(f"{R}/cleanroom/r2/items{suf}.csv", dtype={"key": str})

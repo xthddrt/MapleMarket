@@ -1,7 +1,5 @@
-"""The market's time to sell at our price, one estimator for every kind and N (owner, 2026-12-01: "come up with a better
-estimator from market data of time to sell ... you already have sold at first reading ... generalizable to all categories
-and n values ... the data of how many scrapers we had going and channel staleness leading up to the re-read ... gives
-you an estimate of how long the shop has been open. so with that value and first read sell rate").
+"""The market's time to sell at our price, one estimator for every kind and N, from the share found sold at a shop's first
+reading and how long that shop can have been open (owner, 2026-12-01).
 
     FW=<fair_web folder> MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python market_tts.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
@@ -21,7 +19,6 @@ from datetime import datetime
 import numpy as np, pandas as pd
 from scipy import optimize, special
 import flat_cost_all_kinds as FC
-import tabs_basic as TB
 import speed_fit as SF
 
 repo = os.path.abspath(sys.argv[1]); FW = os.environ["FW"]
@@ -150,9 +147,9 @@ def fit_ours(S, H, nmin, b=None):
 
 
 mid = lambda a, b, k, n: math.exp(a) * n ** -b * math.log(2) ** (1 / k)       # (the middle hours to sell)
-R = {ki: r[r[:, 5] >= START / 1000] for ki, r in SF.real_lots().items()}; HELD = SF.lots(False); OURS = {"stat scrolls": 0, "NX": 1, "Etc": 2, "equipment": 3}
+R = {ki: r[r[:, 5] >= START / 1000] for ki, r in SF.real_lots().items()}; HELD = SF.lots(False)
 print(f"rows of {datetime.fromtimestamp(START / 1000):%m-%d %H:%M} to {datetime.fromtimestamp(END / 1000):%m-%d %H:%M} at {BAND[0]}-{BAND[1]} of fair; gap = hours since the room's previous completed crawl, {GMIN * 60:.0f} minutes to {GMAX:g} h kept; every fit MESO-WEIGHTED (a market row by its price, a lot of ours by its mesos at fair)")
-OUT, PLOT = {}, {}; GB = (GMIN, 0.5, 1, 2, 4, 8, GMAX)
+OUT, PLOT = {}, {}
 for ki, kind in zip((0, 1, 2, 3), KINDS):
     n, y, g, total, gmed, price, _t = ROWS[kind]; a0, b0, k0, _ = fit(n, y, g); a, b, k, _ = fit(n, y, g, w=price)
     if kind == "Etc" and len(n) < 3000: a0, b0, k0, _ = fit(n, y, g, k=OUT[0]["k0"]); a, b, k, _ = fit(n, y, g, k=OUT[0]["k"], w=price)      # (few rows: the scrolls' shape)

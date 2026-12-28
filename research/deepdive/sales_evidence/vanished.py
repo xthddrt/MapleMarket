@@ -1,7 +1,6 @@
 """Sales the data can't see: when a seller relists (new session), rows sold since the last visit of the old session are
 cleared with it. Rows unsold at the old session's last visit and missing from the relisted shop (same seller, next
 usable visit) were either sold after that visit or taken back by the seller: an undercount bound for sales."""
-import pandas as pd, numpy as np
 from q import q, T_END
 sc = q("""select id, lower(seller) who, channel, room, julianday(scanned_at) t, session_id, session_note from scans
           where excluded is null and complete is not 0 and seller is not null""").sort_values(['who', 't', 'id'])
@@ -26,4 +25,3 @@ for r in rel.itertuples():
             if r.next_t >= T_END - 0.5: vanished_test += 1
 print(f'relists (seller\'s next usable visit is a new session): {len(rel)}; unsold rows before: {tot_rows}; '
       f'missing after (sold-then-cleared or withdrawn): {vanished} ({vanished / max(tot_rows, 1):.1%}); with the relist seen in the test window: {vanished_test}')
-# shops that close for good: sessions whose last visit is followed by a complete crawl of the room without the seller

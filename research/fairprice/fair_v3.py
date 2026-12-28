@@ -33,10 +33,10 @@ fit_info['t_cutoff'] records it: a backtest that buys from t0 must fit with t_cu
 (from_db(t_fit=t0)). refit_copy(events) refits a copy on other (e.g. truncated) events with the same cutoff,
 for causality checks that cover the fitted constants too.
 
-Every sale enters at its recorded price (no seen/SOFS adjustment); fat-finger sales (> 10x off the running
-median of the item) are skipped; clipping only limits a surprise's influence. Keys are item_ids: the stat
-buckets of an equipment item are one item. Causal: the state at t is the state after the last
-observation strictly before t, carried forward in closed form.
+Every sale enters at its recorded price (no seen/SOFS adjustment; regular equipment: _equip_adjust); sales
+flagged fat-finger are skipped (none is while the harness's FAT_FINGER is False); clipping only limits a surprise's
+influence. Keys are item_ids: the stat buckets of an equipment item are one item. Causal: the state at t is the
+state after the last observation strictly before t, carried forward in closed form.
 """
 import copy
 import math
@@ -256,7 +256,6 @@ class FairModel(Forecaster):
                 v = r.x[r.g == g]
                 self.p0[g] = float((v.median() * len(v) + 50 * allm) / (len(v) + 50)) if len(v) else allm
         # calibration: k such that cal_target of the last pre-test day's sales fall within +-z sigma
-        self.k = 1.0
         self.prepare(events)
         v = s[(s.t_known >= t_cutoff - self.p['cal_days']) & (s.t_known < t_cutoff)]
         z = []
@@ -551,7 +550,3 @@ def _fit_s0(s, ref='prev20'):
     am = float(np.median(allv)) if allv else 0.13 ** 2
     return {g: float((np.median(per[g]) * len(per[g]) + 10 * am) / (len(per[g]) + 10)) if per.get(g) else am
             for g in GROUPS}
-
-
-class FairV3(FairModel):
-    name = 'fair_v3'

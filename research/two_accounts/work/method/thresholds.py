@@ -13,17 +13,15 @@ MS = [500_000, 1_000_000, 2_000_000]
 def max_price(mf, stackable, fair, M):
     """Highest integer price the rule buys (1 unit offered), by bisection (the rule is monotone in price)."""
     ok = lambda p: B.units_trigger(mf, stackable, 1, fair, p, M) >= 1
-    lo, hi = 0, int(mf["cap"] * fair) + 1
+    lo, hi = 1, int(mf["cap"] * fair) + 1
     if not ok(1):
         return 0
-    lo = 1
     while hi - lo > 1:
         mid = (lo + hi) // 2
         if ok(mid):
             lo = mid
         else:
             hi = mid
-    # check monotone (no qualifying price above lo)
     return lo
 
 

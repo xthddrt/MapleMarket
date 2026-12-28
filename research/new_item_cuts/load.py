@@ -1,7 +1,7 @@
 """New items since the data began (2026-11-10): each item's sales with the fair just before each (the server's Fair tab
 history, rebuilt with today's formula), its first sale (the new-NX cut's clock), and its launch kind."""
-import json, os, math, glob, bisect, datetime as dt
-from collections import defaultdict
+import json, os, bisect, datetime as dt
+from collections import defaultdict  # noqa: F401 (all.py takes it from here)
 
 H = os.path.dirname(os.path.abspath(__file__))
 HOUR, DAY = 3_600_000, 86_400_000
@@ -37,14 +37,6 @@ def fair_at(fpts, ts, t):
 
 def is_nx(r):
     return r.get('kind') == 'NX piece' and r.get('group', 'NX') == 'NX'
-
-
-def cut_share(h):
-    return 1 - 0.5 * 0.5 ** (h / 12.0)
-
-
-def when(ms):
-    return dt.datetime.fromtimestamp(ms / 1000, CST).strftime('%m-%d %H:%M')
 
 
 def load():

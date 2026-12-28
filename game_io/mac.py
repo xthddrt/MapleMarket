@@ -2,18 +2,17 @@
 CrossOver/Wine wrapper app, started from its launcher app).
 
 The game's window: CGWindowListCopyWindowInfo, matched on
-  - the window title, kCGWindowName == the title asked for (the same title as on Windows). macOS only shows other
-    apps' window titles to a process with Screen Recording permission; without it, only an app named in
-    WINDOW_OWNERS is taken (owner only);
+  - the window title (the same as on Windows). macOS only shows other apps' window titles to a process with Screen
+    Recording permission; without it, only an app named in WINDOW_OWNERS is taken;
   - the owner (application) name: any app (a launcher's windows, an app whose name has "Launcher" in it, never
     count), or only those in WINDOW_OWNERS when config.local.json lists them.
 Both can be changed in config.local.json ("mac_window_owners": [...], "mac_window_title": "...") or with the
 environment variables MM_MAC_WINDOW_OWNERS (comma-separated) and MM_MAC_WINDOW_TITLE.
 
 Coordinates: everything (window bounds, client rect, mouse) is in global points, origin at the top-left of the
-main display. The game window is 1366x796 points: a 28-point macOS title bar over the 1366x768 client area
-(measured live 2026-10-10). The title bar's height is measured as the window's height minus 768 when the
-window is 1366 points wide; "mac_title_bar_pt" in config.local.json overrides it.
+main display. The game window is 1366x796 points: a 28-point macOS title bar over the 1366x768 client area.
+The title bar's height is measured as the window's height minus 768 when the window is 1366 points wide;
+"mac_title_bar_pt" in config.local.json overrides it.
 
 Screenshots: CGWindowListCreateImage of the game's window only (other windows over it don't show), at the
 display's best resolution. The game draws at 1x and macOS scales it up nearest-neighbour on a Retina display
@@ -148,7 +147,7 @@ def window_info(hwnd):
     got = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, hwnd) or []
     if got:
         return _simplify(got[0])
-    # (2026-10-11: the game's window minimised after a restart wasn't returned by its ID, only in the full list)
+    # (the game's window minimised after a restart is only in the full list, 2026-10-11)
     return next((w for w in list_windows(False) if w["id"] == hwnd), None)
 
 
@@ -191,10 +190,8 @@ _SYSTEM_OWNERS = {"Window Server", "Dock", "Control Center", "SystemUIServer", "
 
 
 def _front_window():
-    """The frontmost real app window, at ANY window level: the game raises its window to a floating level (26)
-    while it is active (live, 2026-10-11), above every ordinary layer-0 window, so a layer-0-only check never
-    saw it in front. Menu-bar items, the menu bar, the Dock and other system UI are skipped (by owner, and by
-    size: anything under 50 points high, e.g. the 36-point menu bar strips)."""
+    """The frontmost real app window, at any ordinary or floating level (see _is_game). The menu bar, its items, the
+    Dock and other system UI are skipped, by owner and by size (under 50 points wide or high)."""
     for w in list_windows(True):
         if (w["alpha"] > 0 and w["w"] >= 50 and w["h"] >= 50 and w["owner"] not in _SYSTEM_OWNERS
                 and 0 <= w["layer"] < 1000):
@@ -250,9 +247,8 @@ def foreground_title():
 
 
 def _ax_raise(pid):
-    """Raise the app's windows with Accessibility (AXFrontmost + AXRaise). The game runs under a Windows
-    compatibility layer whose windows are NOT raised when the app is activated (live, 2026-10-11: the app
-    became active but its window stayed behind Claude's); Accessibility raises them. Needs AX trust."""
+    """Raise the app's windows with Accessibility (which needs its permission): under Wine, activating the app
+    alone leaves its window behind the others (2026-10-11)."""
     try:
         import HIServices as H
     except Exception:
@@ -269,8 +265,7 @@ def _ax_raise(pid):
 
 
 def activate(hwnd):
-    """Bring the game's app and window to the front: NSRunningApplication activation, then an Accessibility
-    raise of its windows (see _ax_raise). True once its window is the frontmost ordinary window."""
+    """Bring the game's app and window to the front. True once it is there."""
     pid = _info(hwnd)["pid"]
     app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     for _ in range(5):
@@ -347,11 +342,9 @@ def _cs_name(cs):
 
 def _to_srgb(img):
     """The screenshot in sRGB, the colour space the game draws in. macOS hands the window's pixels over in the
-    display's profile (e.g. "Color LCD", a P3-like profile on MacBooks): greys are unchanged, saturated colours
-    shift (live, 2026-10-11: our minimap marker's yellow 255,238,34 came back 252,239,86), which breaks the
-    exact colour checks. Drawing the image into an sRGB bitmap converts it back, to within +-1. For exact
-    pixels set the display's colour profile to sRGB (System Settings > Displays > Color profile >
-    sRGB IEC61966-2.1): then this is a no-op."""
+    display's profile (e.g. "Color LCD" on MacBooks), which shifts saturated colours (our minimap marker's yellow
+    255,238,34 came back 252,239,86) and breaks the exact colour checks. Drawing the image into an sRGB bitmap
+    converts it back, to within +-1; on a display set to sRGB nothing needs converting."""
     if _cs_name(Q.CGImageGetColorSpace(img)) == str(Q.kCGColorSpaceSRGB):
         return img
     _warn_once("colour_profile", "the display's colour profile isn't sRGB: screenshots are converted to sRGB "
@@ -391,19 +384,22 @@ def _to_bgr(px, order):
     return np.ascontiguousarray(px[..., order])
 
 
-def capture_client_fast(hwnd, rect):
-    """The client area, one pixel per point, quickly (2026-10-11: sr.grab took 66 ms, most of it copying and
-    converting the whole Retina-size window before keeping a quarter of it; now ~15 ms, ~10 ms with the sRGB
-    display profile): ask macOS for the client rect only, take every n-th pixel as whole 32-bit words, and
-    convert the colours (when the display isn't sRGB, see _to_srgb) on the 1x pixels. Gives exactly the pixels
-    capture_window gives (checked on the same screenshots). None when the scale isn't a whole number."""
-    left, top, cw, ch = rect
-    opts = Q.kCGWindowImageBoundsIgnoreFraming | Q.kCGWindowImageBestResolution
-    img = Q.CGWindowListCreateImage(Q.CGRectMake(left, top, cw, ch), Q.kCGWindowListOptionIncludingWindow, hwnd, opts)
+def _window_image(hwnd, bounds, resolution):
+    img = Q.CGWindowListCreateImage(bounds, Q.kCGWindowListOptionIncludingWindow, hwnd,
+                                    Q.kCGWindowImageBoundsIgnoreFraming | resolution)
     if img is None:
         if not Q.CGPreflightScreenCaptureAccess():
             raise RuntimeError(SCREEN_PERMISSION_MSG)
         raise RuntimeError("Couldn't take a screenshot of the game window")
+    return img
+
+
+def capture_client_fast(hwnd, rect):
+    """The client area, one pixel per point: exactly capture_window's pixels in ~15 ms instead of 66 (~10 with the
+    sRGB display profile). It asks macOS for the client rect only, takes every n-th pixel as whole 32-bit words, and
+    converts the colours (see _to_srgb) on the 1x pixels. None when the scale isn't a whole number."""
+    left, top, cw, ch = rect
+    img = _window_image(hwnd, Q.CGRectMake(left, top, cw, ch), Q.kCGWindowImageBestResolution)
     px = _raw_view(img)
     s = px.shape[1] / cw
     if abs(s - round(s)) > 1e-6 or px.shape[0] != round(ch * s):
@@ -422,16 +418,11 @@ def capture_client_fast(hwnd, rect):
 
 
 def capture_window(hwnd, rect, nominal=False):
-    """The client area from the game window alone (CGWindowListCreateImage), one pixel per point.
+    """The client area from the game window alone, one pixel per point.
     nominal=True asks macOS for 1x directly (kCGWindowImageNominalResolution; for comparison only)."""
     w = _info(hwnd)
-    opts = Q.kCGWindowImageBoundsIgnoreFraming | (Q.kCGWindowImageNominalResolution if nominal
-                                                   else Q.kCGWindowImageBestResolution)
-    img = Q.CGWindowListCreateImage(Q.CGRectNull, Q.kCGWindowListOptionIncludingWindow, hwnd, opts)
-    if img is None:
-        if not Q.CGPreflightScreenCaptureAccess():
-            raise RuntimeError(SCREEN_PERMISSION_MSG)
-        raise RuntimeError("Couldn't take a screenshot of the game window")
+    img = _window_image(hwnd, Q.CGRectNull,
+                        Q.kCGWindowImageNominalResolution if nominal else Q.kCGWindowImageBestResolution)
     win = _to_points(_cgimage_to_bgr(_to_srgb(img)), int(round(w["w"])), int(round(w["h"])), "window")
     left, top, cw, ch = rect
     x0, y0 = left - int(round(w["x"])), top - int(round(w["y"]))
@@ -518,33 +509,31 @@ def mouse_up():
     _button(Q.kCGEventLeftMouseUp, max(1, _mouse["clicks"]))
 
 
-WHEEL_MIN_GAP_S = 1.2   # between two notches: see wheel_down
+# Seconds between two notches: the game (under Wine) ignored a notch 0.2-0.9 s after the previous one and took every one
+# 1.8 s or more after (2026-10-11).
+WHEEL_MIN_GAP_S = 1.2
 _last_wheel = [0.0]
 
 
-def wheel_down(notches=1):
-    """One line (notch) of the wheel towards the user: the list scrolls down. Not sooner than WHEEL_MIN_GAP_S after
-    the last notch: the game (under Wine) ignored a notch 0.2-0.9 s after the previous one and took every one 1.8 s
-    or more after (live, 2026-10-11; the crawl's 12% page-turn retries, each one a wasted 1.25 s wait). notches: that
-    many, each after the gap (Linux sends them in a burst: not tried here)."""
+def _wheel(notches, lines):
     _require_input_permission()
     for _ in range(notches):
         wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
         if wait > 0:
             time.sleep(wait)
-        _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, -1))
+        _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, lines))
         _last_wheel[0] = time.monotonic()
+
+
+def wheel_down(notches=1):
+    """Notches (one line each) of the wheel towards the user: the list scrolls down. Each waits out WHEEL_MIN_GAP_S
+    (Linux sends them in a burst: not tried here)."""
+    _wheel(notches, -1)
 
 
 def wheel_up(notches=1):
     """Notches away from the user: the list scrolls up (the same gap as wheel_down)."""
-    _require_input_permission()
-    for _ in range(notches):
-        wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, 1))
-        _last_wheel[0] = time.monotonic()
+    _wheel(notches, 1)
 
 
 # ---------- keyboard ----------

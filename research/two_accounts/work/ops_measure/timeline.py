@@ -1,4 +1,4 @@
-import pandas as pd, numpy as np, re, sys
+import pandas as pd, re, sys
 D=sys.argv[1]
 def load(m):
     rows=[]
@@ -14,9 +14,6 @@ def load(m):
 out={}
 for m in ('desk1','desk2'):
     df=load(m)
-    mode='unknown'; seg=[]; last_t=None; cur_start=df.t.iloc[0]
-    def setmode(t,new):
-        global mode,cur_start
     events=[]
     for t,s in zip(df.t,df.s):
         new=None
@@ -43,12 +40,11 @@ for m in ('desk1','desk2'):
             segs.append((start,prev,mode)); segs.append((prev,t,'down(no log)')); start=t
             if mode=='after_swap': mode='down'
         if new and new!=mode:
-            if new=='after_swap': new='after_swap'
             segs.append((start,t,mode)); start=t; mode=new
         prev=t
     segs.append((start,ev.t.iloc[-1],mode))
     sg=pd.DataFrame(segs,columns=['a','b','mode']); sg['h']=(sg.b-sg.a).dt.total_seconds()/3600
-    sg['mode']=sg['mode'].replace({'starting':'scrape','after_swap':'store_open' if False else 'after_swap'})
+    sg['mode']=sg['mode'].replace({'starting':'scrape'})
     out[m]=sg
     sg.to_pickle(f'{D}/timeline_{m}.pkl')
     print('==',m, sg.a.min(), sg.b.max(), 'total h %.2f' % sg.h.sum())

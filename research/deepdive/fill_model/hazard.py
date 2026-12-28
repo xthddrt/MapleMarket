@@ -13,7 +13,6 @@ with at least 3 such sales.
 Writes cache/intervals.pkl.
 """
 import numpy as np
-import pandas as pd
 
 import book
 import load
@@ -22,7 +21,7 @@ LOOKBACK = 3.0 / 24
 
 
 def asof_index():
-    """Unsold observation rows with their validity interval [t, t_valid_end)."""
+    """Unsold observation rows with their validity interval [t, t_end)."""
     o = load.obs()
     sc = load.scans()
     sc = sc[sc.usable == 1].sort_values(["t", "scan_id"]).copy()

@@ -1,8 +1,9 @@
-"""The next channel's background claim (room_mover._pick_next), and no room memory: since 2026-12-13 (OWNER_DECISIONS
-202, owner: "lets remove the 30 second rule") a room crawled moments ago, by this PC or another, isn't left out when a
-channel starts (room_mover.recently_crawled, 2026-10-14 .. 2026-12-13, is gone). Offline: the server's claim stubbed."""
+"""The next channel's background claim (room_mover._pick_next), and no room memory: a room crawled moments ago, by this
+PC or another, isn't left out when a channel starts (owner, 2026-12-13, OWNER_DECISIONS 202). Offline: the server's claim
+stubbed."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm  # noqa: E402
@@ -26,9 +27,4 @@ rm.claim_channel = saved_claim
 check("no room memory: nothing in room_mover leaves out a room crawled moments ago",
       [n for n in ("recently_crawled", "ROOM_FRESH_MIN") if hasattr(rm, n)], [])
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

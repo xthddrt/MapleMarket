@@ -2,11 +2,10 @@
 
 usage: sandbox_wbemprox.py <wine's wbemprox.dll> <output dll> <the account's machine-id>
 
-Wine's WMI answers with fixed strings: sound "Wine Audio Device", disk "Wine Disk Drive" serial "WINEHDISK", BIOS version
-"WINE   - 1", manufacturer "The Wine Project", a "Wine CD_ROM" drive. The analytics SDK sends the sound name in plain text and
-hashes the disk model into `mid2` (client-server docs/reference/fields/tls12.md, section 10; owner, 2026-11-22: "Yes, do it").
-Each is replaced in place by a same-length or shorter UTF-16 string (NUL-padded), so the DLL's code and layout stay as they
-are. The disk model and serial are the account's own (chosen from its machine-id), like its made-up board.
+Wine's WMI answers with fixed strings that say Wine (replacements() below). The analytics SDK sends the sound name in plain text
+and hashes the disk model into `mid2` (client-server docs/reference/fields/tls12.md, section 10; owner, 2026-11-22). Each is
+replaced in place by a same-length or shorter UTF-16 string (NUL-padded), so the DLL's code and layout stay as they are. The
+disk model and serial are the account's own (chosen from its machine-id).
 linux/sandbox.sh binds the result over Wine's copy inside the sandbox only.
 """
 import hashlib

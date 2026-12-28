@@ -1,11 +1,12 @@
-"""Shops read by any PC aren't opened again by another (owner, 2026-11-15: "they all share the same database and save time
-not rescraping previously scrapped data"): central_server.known_shops answers from every PC's readings, and
-room_crawler.known_shops takes this PC's own and then the server's; without the server, this PC's own only.
+"""Shops read by any PC aren't opened again by another (owner, 2026-11-15): central_server.known_shops answers from
+every PC's readings, and room_crawler.known_shops takes this PC's own and then the server's; without the server, this
+PC's own only.
 Temp folder, no game, no network. Prints each case and ends with "FAILURES: n"."""
 import os
 import sqlite3
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -37,7 +38,7 @@ checks.append(("server: only a complete server reading in the channel, within th
                sorted(got), ["100"]))
 checks.append(("... with its spot, time and machine", (got["100"][0], got["100"][1], got["100"][3]), (300, 50, "linux")))
 
-# the PC side: its own database first (here empty), then the server
+# the PC side: its own database first (here one reading, seller 200's), then the server
 local = sqlite3.connect(":memory:")
 local.execute("CREATE TABLE scans (id INTEGER PRIMARY KEY, channel, seller_id, shop_id, source, excluded, complete, "
               "sign_x, sign_y, scanned_at)")
@@ -61,9 +62,4 @@ try:
 finally:
     sync_client.configured, sync_client.load_config, sync_client.get = saved
 
-bad = 0
-for name, got_, want in checks:
-    ok = got_ == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got_} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,9 +1,10 @@
-"""Two or more buyer/seller accounts (traders.py, central_server.py /api/traders*; owner, 2026-12-05, "lets do this"): one
-buyer chosen by the server, the rest sellers; a room goes whole to the buyer if it can take it, else the seller with the
-most room; a room with a 500k+ order to every account that can take it; an account that can't take an order after all
-isn't offered it again; the buyer swapped when it's full (25 in a tab) or can't afford what a seller can. The server's
-routing, pending counts and claims, and the runner side (its beat, role, store rule, whole-order split, release)
-against a server on 127.0.0.1. Temp folder, no game. Prints each check and ends with "FAILURES: n"."""
+"""Two or more buyer/seller accounts (traders.py, central_server.py /api/traders*; owner, 2026-12-05): one buyer chosen by
+the server, the rest sellers; a room goes whole to the buyer if it can take it, else to the seller with the most room; a
+room worth 500k+ to every account that can take it; an account that can't take an order after all isn't offered it again;
+the buyer swapped when it's full (29 in a tab) or can't afford what a seller can. Dual sellers and turns, a PC's own
+role, shop sell only mode, and the shifts of the accounts, the scraper sets and the Minis. The server's routing, pending
+counts and claims, and the runner side (its beat, role, store rule, whole-order split, release) against a server on
+127.0.0.1. Temp folder, no game. Prints each check and ends with "FAILURES: n"."""
 import json
 import os
 import sys
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -59,7 +61,7 @@ def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None,
                            "role_set": role_set})
 
 
-SCROLL, EQUIP, NX = 2040804, 1302000, 1002999   # (made-up ids: a Use item, an Equip one, an NX one (Deco))
+SCROLL, EQUIP, NX = 2040804, 1302000, 1002999   # (here: a Use item, an Equip one, an NX one (Deco))
 cs._group_of = lambda i: {SCROLL: "stat scroll", EQUIP: "equipment", NX: "NX"}.get(i)
 
 
@@ -86,11 +88,6 @@ def clear():
 
 def buyer():
     return cs.trader_state(db)["buyer"]
-
-
-def _json_tabs(row):
-    import json
-    return json.loads(row["tabs"])
 
 
 # --- nobody beating, then one account: as the lone buyer always was
@@ -128,12 +125,11 @@ checks.append(("... why: the buyer couldn't afford it", cs.trader_state(db)["swa
 orders_off()
 checks.append(("the roles told on the next beats", (beat(B, 57_000_000, fullest=12)["you"], beat(I, 2_000_000, fullest=3)["you"]),
                ("buyer", "seller")))
-c1 = order(100_000)
+order(100_000)
 checks.append(("no swapping back: an order both can afford is the new buyer's", (pending(B), pending(I)), (1, 0)))
 orders_off()
 
-# the full swap: only at 29 since storage (owner, 2026-12-09 23:25: "lets do server swap only at 29. because we can do
-# storage now if we need to"; was 25, the seller at 20 or under)
+# the full swap: only at 29 (owner, 2026-12-09: storage takes a tab down before that)
 beat(I, 2_000_000, fullest=21)
 beat(B, 57_000_000, fullest=28)
 checks.append(("the buyer at 28 in its fullest tab (25-28 swapped before storage): still the buyer", buyer(), B))
@@ -145,16 +141,16 @@ beat(B, 57_000_000, fullest=29)
 checks.append(("the buyer at 29, the seller at 21 (over the old 20, under 29): the seller is the buyer now", buyer(), I))
 checks.append(("... why: the buyer was full", cs.trader_state(db)["swap"]["why"],
                "Brahma was full (29 slots in a tab); Illusionists had room (21)"))
-d1 = order(100_000)
+order(100_000)
 checks.append(("... and an order both can afford is its", (pending(I), pending(B)), (1, 0)))
 orders_off()
 d2 = order(5_000_000)
 checks.append(("an order over the new buyer's mesos: the full seller takes it, but stays the seller",
                (pending(B), claim(B), buyer()), (1, [d2], I)))
 orders_off()
-# a full tab: no order for that tab, the others still (owner, 2026-12-05: "only if its the orders for that tab")
+# a full tab: no order for that tab, the others still (owner, 2026-12-05)
 beat(B, 57_000_000, tabs={"equip": 4, "use": 30, "etc": 2})
-d3 = order(5_000_000, item_id=SCROLL)
+order(5_000_000, item_id=SCROLL)
 checks.append(("its Use tab full (30): no scroll order for it", (pending(B), claim(B)), (0, [])))
 orders_off()
 d4, d5, d6 = order(5_000_000, item_id=EQUIP), order(4_000_000, room=6, item_id=NX), order(3_000_000, room=7)
@@ -166,22 +162,21 @@ checks.append(("a room with a scroll and an equipment order: not whole (no Use s
                (pending(B), claim(B)), (1, [d7])))
 orders_off()
 
-# rule 2: a room with a 500k+ order goes to every account that can take it
+# rule 2: a room whose orders make HOT_PROFIT (500k) goes to every account that can take it
 beat(B, 57_000_000, fullest=10)
 beat(I, 2_000_000, fullest=20)
 e1, e2 = order(300_000, room=8, profit=500_000), order(100_000, room=8)
 checks.append(("a room with a 500k-profit order: both accounts', at once", (pending(I), pending(B)), (2, 2)))
 checks.append(("... both claim it (a race); no swap for it", (claim(I), claim(B), buyer()), ([e1, e2], [e1, e2], I)))
 orders_off()
-e3 = order(300_000, room=9, profit=199_000)
+order(300_000, room=9, profit=199_000)
 checks.append(("a 199k-profit order: the buyer's alone", (pending(I), pending(B)), (1, 0)))
 orders_off()
-e4 = order(3_000_000, room=9, profit=600_000)
+order(3_000_000, room=9, profit=600_000)
 checks.append(("a hot order only one can afford: its alone", (pending(I), pending(B)), (0, 1)))
 orders_off()
 
-# a hot room raced (owner, 2026-12-05: "if there is a 100k+ order just go directly for it no delays"): the claim stays the
-# first's, the racer noted and not offered it again; the racer's buy credited, the claimer's later miss doesn't replace it
+# a hot room already claimed is raced, no delays (owner, 2026-12-05): the claim stays the first's, the racer noted
 row_of = lambda i: (lambda r: (r[0], r[1], json.loads(r[2] or "[]"), r[3]))(  # noqa: E731
     db.execute("SELECT status, claimed_by, raced_by, result FROM buy_orders WHERE id = ?", (i,)).fetchone())
 r1, r2 = order(70_000, room=11), order(480_000, room=11, profit=529_000)
@@ -229,7 +224,7 @@ checks.append(("an order with its shop owner's account number: handed to the buy
                [(o["id"], o.get("seller_id")) for o in got], [(g1, 987654)]))
 orders_off()
 # an order its claimer's own trip didn't get to (a restart, an error: retry): open again for every account, its claimer
-# too (owner, 2026-12-06: "after the restart the buyer should be going for it"); after MAX_RETRIES, as a release
+# too (owner, 2026-12-06); after MAX_RETRIES, as a release
 f3 = order(300_000)
 checks.append(("an order the buyer claims, then its trip is cut short", claim(I), [f3]))
 retry = lambda: cs.order_results({"results": [{"id": f3, "result": "open again: the runner stopped before its trip",
@@ -263,7 +258,7 @@ checks.append(("a room nobody's mesos cover whole: each order alone, to an accou
 orders_off()
 
 # an account that takes no orders (seller only, or out at its login limit) isn't live: the other is buyer and seller
-st = beat(I, 2_000_000, fullest=20, available=False)
+beat(I, 2_000_000, fullest=20, available=False)
 st = beat(B, 57_000_000, fullest=10)
 checks.append(("the other account takes no orders: this one is 'both'", (st["you"], st["live"], st["buyer"]), ("both", [B], None)))
 clear()
@@ -311,7 +306,7 @@ checks.append(("its beat reaches the server with its fullest tab: it has the mos
                (ok, traders.role(), traders.multi(), traders.no_store(), traders.may_list(),
                 db.execute("SELECT fullest FROM traders WHERE account = ?", (I,)).fetchone()[0]),
                (True, "buyer", True, True, False, 3)))
-# dual sellers (owner, 2026-12-10: "so a dual seller logic"): the buyer keeps a store too
+# dual sellers (owner, 2026-12-10): the buyer keeps a store too
 cs.DUAL_SELLERS = True
 traders.beat(log=lambda *a: None)
 checks.append(("dual sellers: still the buyer, but a store of its own (may list)",
@@ -330,7 +325,7 @@ checks.append(("Brahma gone: buyer and seller, a store of ours", (traders.role()
 traders._state.update(state=None, at=0.0)
 checks.append(("nothing known from the server: buyer and seller", (traders.role(), traders.may_list()), ("both", True)))
 
-# buyer only (owner, 2026-12-10: "keep brahma as just a buyer only"): the buyer alone too, never a store
+# buyer only (owner, 2026-12-10; OWNER_DECISIONS 138): the buyer alone too, never a store
 cfg["role"] = "buyer_only"
 cs.DUAL_SELLERS = True   # (buyer_only keeps no store with dual sellers too)
 traders.beat(log=lambda *a: None)
@@ -343,8 +338,8 @@ traders._state.update(state=None, at=0.0)
 checks.append(("... and with nothing known from the server", (traders.role(), traders.may_list()), ("buyer", False)))
 cfg.pop("role")
 checks.append(("role removed: buyer and seller again", traders.role(), "both"))
-# the beat tells the server its PC's role (owner, 2026-12-11: "why don't you automatically coordinate what the pc sets
-# and what the server knows"), read as it's sent: a config change counts at the next beat
+# the beat tells the server its PC's role (owner, 2026-12-11; OWNER_DECISIONS 185), read as it's sent: a config change
+# counts at the next beat
 role_row = lambda: db.execute("SELECT role_set FROM traders WHERE account = ?", (I,)).fetchone()[0]   # noqa: E731
 cfg["role"] = "buyer_only"
 traders.beat(log=lambda *a: None)
@@ -373,7 +368,7 @@ checks.append(("the old shop_sell_only key still means it", traders.sell_only(),
 cfg.pop("shop_sell_only")
 checks.append(("neither: not sell only", traders.sell_only(), False))
 # ... its end: config "shop_sell_only_until" an ISO time (local with no zone, or UTC "Z") or epoch seconds; over from that
-# second; the note names it; anything else no end (owner, 2026-12-02: "leave it in shop for 30 minutes to sell")
+# second; the note names it; anything else no end (owner, 2026-12-02)
 cfg["shop_sell_only"] = True
 checks.append(("shop_sell_only, no end: never over; its note", (traders.sell_only_until(), traders.sell_only_over(),
                                                                 traders.sell_only_note()), (None, False, "shop sell only mode")))
@@ -422,15 +417,14 @@ checks.append(("split_whole: orders our mesos cover whole, in turn; the rest who
                ([o["id"] for o in go], [o["id"] for o in cant]), ([1, 3], [2])))
 traders.STATUS.update(tabs={"equip": 0, "use": 3, "etc": 0})
 traders.beat(log=lambda *a: None)
-beat(B, 60_000_000, fullest=25)   # (Brahma full: this account, with room, is the buyer)
+beat(B, 60_000_000, fullest=25)   # (this account is the buyer: made it before, Brahma's row is new)
 traders.beat(log=lambda *a: None)
 h1 = order(1_000_000)
 checks.append(("this account is the buyer and claims an order", (traders.role(), claim(I)), ("buyer", [h1])))
 traders.release([{"id": h1, "item_name": "Item 1000000", "price": 1_000_000}], log=lambda *a: None)
 checks.append(("release: the order open again, for the other account only", (pending(I), pending(B)), (0, 1)))
 
-# the short-stock swap (owner, 2026-12-06: "add a swap logic where illusionist didn't even have enough items to fill out
-# their entire shop. that should also be a swap trigger")
+# the short-stock swap: a seller whose stock can't fill its store becomes the buyer (owner, 2026-12-06)
 orders_off()
 cs._make_buyer(db, B, "test"); db.commit()
 beat(B, 57_000_000, fullest=10, stock=30)
@@ -463,8 +457,8 @@ beat(B, 57_000_000, fullest=10, stock=30)
 beat(I, 2_000_000, fullest=5, store_open=True, stock=6)
 checks.append(("dual sellers: the seller short (6), the buyer's fills 18: no swap; the state says dual",
                (buyer(), cs.trader_state(db)["dual"]), (B, True)))
-# taking turns (owner, 2026-12-10: "lets have it they alternate who goes for buy order if they can alternate. instead of
-# just one priority buyer"): the room goes to the one whose last trip is older, whoever the buyer is
+# taking turns (owner, 2026-12-10; OWNER_DECISIONS 157): the room goes to the one whose last trip is older, whoever the
+# buyer is
 orders_off()
 db.execute("UPDATE traders SET trip_at = NULL"); db.commit()
 beat(B, 57_000_000, fullest=10)
@@ -486,8 +480,7 @@ checks.append(("... and Illusionists keeps its turn for the next room", (cs.trad
 order(900_000, room=15, profit=cs.HOT_PROFIT)
 checks.append(("... a HOT_PROFIT room: both go for it, turns or not", (pending(I), pending(B)), (1, 1)))
 orders_off()
-# (owner, 2026-12-10: "Room total too"): a room whose orders together make HOT_PROFIT is raced, none of them alone does;
-# under it together: by turns
+# HOT_PROFIT is the room's total (owner, 2026-12-10): none of these orders makes it alone
 for s in (1, 2, 3):
     order(100_000, room=19, profit=170_000, slot=s, seller=f"h{s}")
 checks.append(("... a room of 3 x 170,000 (510,000 together): both go for it",
@@ -503,8 +496,7 @@ order(100_000, room=16)
 checks.append(("turns off: the buyer first again", (cs.trader_state(db)["next_turn"], pending(I), pending(B)), (None, 0, 1)))
 cs.TAKE_TURNS = True
 orders_off()
-# (owner, 2026-12-10, OWNER_DECISIONS 165: a shop is worth the trip by its offers together): the next trip is the room
-# whose open orders bring the most together, not the room of the best single order
+# the next trip goes by a room's orders together, not by the best single order (owner, 2026-12-10; OWNER_DECISIONS 166)
 trips = db.execute("SELECT account, trip_at FROM traders").fetchall()   # (put back after: the turns below go by them)
 r17 = order(100_000, room=17, profit=120_000)
 r18 = [order(100_000, room=18, profit=50_000, slot=s, seller=f"m{s}") for s in (1, 2, 3)]
@@ -513,8 +505,7 @@ checks.append(("the next trip: the room whose orders bring the most together (3 
                (first, claim(cs.trader_state(db)["next_turn"])), (sorted(r18), [r17])))
 orders_off()
 db.executemany("UPDATE traders SET trip_at = ? WHERE account = ?", [(t, a) for a, t in trips]); db.commit()
-# three live (owner, 2026-12-10: "i actually don't mind having 3 seller logic. where all 3 are sellers and there is one
-# that is priority buyer that alternates. lets keep it that way"): all three dual sellers, the rooms by turns
+# three live: all three dual sellers, the rooms by turns (owner, 2026-12-10)
 MACHINE["Counterfeits"] = "linux-home-2-D"
 beat("Counterfeits", 5_000_000, fullest=3)
 beat(B, 57_000_000, fullest=10)
@@ -537,10 +528,8 @@ db.execute("DELETE FROM traders WHERE account = 'Counterfeits'"); db.commit()
 del MACHINE["Counterfeits"]
 checks.append(("... two live again: dual sellers taking turns", (cs.trader_state(db)["dual"], cs.trader_state(db)["turns"]),
                (True, True)))
-orders_off()
-# the PC's own role (owner, 2026-12-11: "i thought when there is a buyer only and buyer seller that all order directly
-# just go to the buyer and only the orders thats 250k profit or higher do all accounts go for regardless"): a buyer_only
-# account gets every room it can take, turns or not; a HOT_PROFIT room: both; no swap moves the buyer off it
+# the PC's own role (owner, 2026-12-11; OWNER_DECISIONS 185): a buyer_only account gets every room it can take, turns or
+# not; a HOT_PROFIT room: both; no swap moves the buyer off it
 db.execute("UPDATE traders SET trip_at = NULL"); db.commit()
 beat(B, 57_000_000, fullest=10)
 beat(I, 2_000_000, fullest=5, role_set="buyer_only")
@@ -571,35 +560,33 @@ checks.append(("... the role removed on its PC: by turns again (Brahma went last
 orders_off()
 cs._make_buyer(db, B, "test"); db.commit()   # (as before this part: Brahma the buyer)
 cs.DUAL_SELLERS = False
-time.sleep(0.01)   # (the swap below in the same millisecond would tie with this one, and a tie is Brahma's: failed 1 run in ~15)
-# (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
+time.sleep(0.01)   # (the swap below in the same millisecond would tie with this one, and a tie is Brahma's)
+# the buyer at MUST_AT (29) swaps with any seller under it, ROOM_AT or not (owner, 2026-12-09)
 beat(I, 2_000_000, fullest=28)
 beat(B, 57_000_000, fullest=29)
 checks.append(("the buyer at 29, the seller at 28 (over ROOM_AT): the seller is the buyer now",
                (buyer(), cs.trader_state(db)["swap"]["why"]), (I, "Brahma was full (29 slots in a tab); Illusionists had room (28)")))
 checks.append(("each trader's tabs go to the runners (store.top_tab)",
-               _json_tabs(next(r for r in cs.trader_state(db)["traders"] if r["account"] == I)), {"equip": 0, "use": 28, "etc": 0}))
+               json.loads(next(r for r in cs.trader_state(db)["traders"] if r["account"] == I)["tabs"]), {"equip": 0, "use": 28, "etc": 0}))
 cs.SHORT_GAP_S = gap
 # the runner's side: the store rows its stock would fill (traders._stock)
-import buyer as _buyer_mod, json as _json, store as _store, store_policy as _sp, traders as _tr  # noqa: E401,E402
-_saved = (_buyer_mod.feed, _store.plan, _sp._buys, _sp.OPEN_ROWS, dict(_tr.STATUS))
-_buyer_mod.feed, _sp._buys = (lambda: {1: {}}), (lambda: [])
-_store.plan = lambda inventory, feed, buys, **kw: ([{"item_id": 1}] * 3, [])
-_tr.STATUS["store_open"] = False
-checks.append(("runner: no store open, the plan lists 3: stock 3", _tr._stock({}), 3))
-_sp.OPEN_ROWS = os.path.join(tempfile.mkdtemp(), "open_rows.json")
-_json.dump({"rows": [{"item_id": 1, "sold": False}] * 4 + [{"item_id": 2, "sold": True}]}, open(_sp.OPEN_ROWS, "w"))
-_tr.STATUS["store_open"] = True
-checks.append(("... its store open with 4 unsold rows (1 sold): stock 7", _tr._stock({}), 7))
-_buyer_mod.feed = lambda: None
-checks.append(("... no fresh pricing feed: not known (None)", _tr._stock({}), None))
-_buyer_mod.feed, _store.plan, _sp._buys, _sp.OPEN_ROWS = _saved[:4]
-_tr.STATUS.clear(); _tr.STATUS.update(_saved[4])
+_saved = (buyer_mod.feed, store.plan, store_policy._buys, store_policy.OPEN_ROWS, dict(traders.STATUS))
+buyer_mod.feed, store_policy._buys = (lambda: {1: {}}), (lambda: [])
+store.plan = lambda inventory, feed, buys, **kw: ([{"item_id": 1}] * 3, [])
+traders.STATUS["store_open"] = False
+checks.append(("runner: no store open, the plan lists 3: stock 3", traders._stock({}), 3))
+store_policy.OPEN_ROWS = os.path.join(tempfile.mkdtemp(), "open_rows.json")
+json.dump({"rows": [{"item_id": 1, "sold": False}] * 4 + [{"item_id": 2, "sold": True}]}, open(store_policy.OPEN_ROWS, "w"))
+traders.STATUS["store_open"] = True
+checks.append(("... its store open with 4 unsold rows (1 sold): stock 7", traders._stock({}), 7))
+buyer_mod.feed = lambda: None
+checks.append(("... no fresh pricing feed: not known (None)", traders._stock({}), None))
+buyer_mod.feed, store.plan, store_policy._buys, store_policy.OPEN_ROWS = _saved[:4]
+traders.STATUS.clear(); traders.STATUS.update(_saved[4])
 
 # --- the shifts (owner, 2026-12-07): two scraper sets, 12 h each from 8 PM Regina; three buyer/seller accounts, 7 h each
-#     since 2026-12-20 (OWNER_DECISIONS 304: "1hour alone per account per shift"), one in every 4 h, alone and buying only
-#     the hour before each login; at each login the new one the buyer, the one staying a seller that takes orders too at
-#     once ("remove that when a new trader signs in, the existing one turns seller only")
+#     (OWNER_DECISIONS 304), one in every 4 h, alone and buying only the hour before each login; at each login the new one
+#     the buyer, the one staying a seller that takes orders too
 checks.append(("the shifts not switched on (no shifts_on file): no shift, no wind-down, every display left as it is",
                (cs.trade_shift(I), cs.trade_hours(I), cs.trade_turn(), cs.shift_plan(["linux"])["displays"]["linux"]["run"]),
                (None, [], None, None)))
@@ -648,8 +635,7 @@ checks.append(("the same hours every day: each one's two shifts, from the one it
 checks.append(("the next login and the next logout (an hour before it; in a lone hour, the one alone after the login)",
                [tuple(cs.trade_turn(at(h)).values()) for h in (1, 3.5, 4, 9)],
                [(at(4), B, C, at(3)), (at(4), B, I, at(7)), (at(8), C, I, at(7)), (at(12), I, B, at(11))]))
-# the other schedule, two in at any time (owner, 2026-12-24: "two sets of times one is what we have now with 1 hour one trader
-# option and second is old set of full over lap 2 trader at any one point in time. So we can easily switch"; OWNER_DECISIONS 327)
+# the other schedule, two in at any time (owner, 2026-12-24; OWNER_DECISIONS 327)
 _solo = [[cs.trade_shift(a, at(h / 2)) for a in cs.TRADE_SHIFTS] for h in range(144)]
 _sw = cs.set_trade_schedule({"schedule": "overlap"})
 checks.append(("switched to overlap: at any half hour of 3 days two in, nobody alone, 16 of 24 hours each, the same logins as solo",
@@ -677,8 +663,8 @@ checks.append(("the plan for a PC's displays: its scraper set on, the other off,
                ([plan["set"], plan["set_until"]] + [(d["kind"], d["run"], d.get("until")) for d in plan["displays"].values()]),
                [1, "2026-12-07T14:00:00Z", ("scraper", True, "2026-12-07T14:00:00Z"), ("scraper", False, "2026-12-07T14:00:00Z"),
                 ("buyer", True, "2026-12-07T09:00:00Z"), ("buyer", False, "2026-12-07T10:00:00Z"), (None, None, None)]))
-# the Minis' 16 h shifts (owner, 2026-12-12: "3 waylands ... two running at any one point in time ... 16 hours each with
-# 8h overlap between any 2"): slot j 16 h from 8 PM Regina + 8 h * j; a Mini only once named in mini_rotation_on
+# the Minis' 16 h shifts, two displays of three in at any time (owner, 2026-12-12): slot j 16 h from 8 PM Regina + 8 h * j;
+# a Mini only once named in mini_rotation_on
 M = cs.MINI_ROTATIONS["mini-8"]
 checks.append(("mini-8 not switched on (no mini_rotation_on): its displays keep their 12 h sets, the new one none",
                [(d["kind"], d.get("rotation"), d.get("set")) for d in cs.shift_plan(list(M), at(7))["displays"].values()],
@@ -719,7 +705,7 @@ checks.append(("mini-10's deleted :8 (machine mini-10-8, blocked by Nexon 2026-1
 checks.append(("mini-10's deleted :5 (machine mini-10-5, an account that didn't work) off the PCs tab; mini-10.3 and slot 0 "
                "(set 1) now :10's (mini-10-10, a new account, 2026-12-20)",
                ("mini-10-5" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-10"), "mini-10-5" in cs.PC_NAMES,
-                cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-10"), any("mini-10-10" in s for s in cs.SCRAPER_SETS[:1]),
+                cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-10"), "mini-10-10" in cs.SCRAPER_SETS[0],
                 any("mini-10-5" in s for s in cs.SCRAPER_SETS)), (True, "mini-10.3", False, "mini-10-10", 0, True, False)))
 os.remove(cs.SHIFTS_ON)
 checks.append(("... the scrapers' shifts switched off (no shifts_on or scraper_shifts_on): no 16 h shifts either",
@@ -755,7 +741,7 @@ req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux-D", headers
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),
                (["linux", "linux-D"], ["linux", "linux-D"])))
-# the swap drill, on the live rules: Brahma came in 30 min ago, Illusionists stays (its second 4 h)
+# the swap drill, on the live rules: Brahma came in 30 min ago, Illusionists stays (its 5th hour of 7)
 clear()
 cs.DUAL_SELLERS = True   # (as live: the shifts turn it off)
 cs.SHIFT_ZERO = ago(4.5)
@@ -766,11 +752,10 @@ checks.append(("the one that came in is the buyer, though it has less room; the 
                (B, True, None)))
 checks.append(("... with the shifts on, one buyer with no store (no dual sellers), the other a seller",
                (cs.trader_state(db, B)["dual"], cs.trader_state(db, B)["you"], cs.trader_state(db, I)["you"]), (False, "buyer", "seller")))
-# no hour of only selling any more (owner, 2026-12-20: "remove that when a new trader signs in, the existing one turns
-# seller only"; OWNER_DECISIONS 304; from 2026-12-15 to then the one staying only sold for an hour)
-o = order(400_000)
-hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
-dear = order(70_000_000, room=9)
+# the one staying takes orders from the login on, no hour of only selling (owner, 2026-12-20; OWNER_DECISIONS 304)
+order(400_000)
+order(900_000, room=7, profit=cs.HOT_PROFIT)
+order(70_000_000, room=9)   # (over both's mesos)
 checks.append(("half an hour after the turn the one staying is a seller that takes orders: the hot room raced to both, the "
                "other to the buyer, none only selling",
                (pending(I), pending(B), cs.trader_state(db, B)["sells_until"]), (1, 2, {})))
@@ -789,7 +774,6 @@ beat(B, 60_000_000, fullest=10)
 beat(I, 60_000_000, fullest=3, role_set="buyer_only")
 checks.append(("... its PC's own role goes before it: buyer only by its config, it takes orders", pending(I) > 0, True))
 beat(I, 60_000_000, fullest=3)
-# the one staying already in shop sell only mode by its PC: not among the live, the new one the buyer all the same
 beat(I, 60_000_000, fullest=3, available=False, role_set="seller_only")
 st = beat(B, 60_000_000, fullest=10)
 checks.append(("the one staying in shop sell only mode by its PC: the new one, alone among the live, is the buyer (no store), "
@@ -806,8 +790,8 @@ checks.append(("... its first 4 hours: the next turn's account is the new one th
                (cs.trade_shift(B)["new"], cs.trade_shift(B)["alone"], cs.trade_shift(C)["on"], cs._stage(I)), (True, True, False, "off")))
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (I,))
 db.commit()
-o = order(400_000)
-hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
+order(400_000)
+order(900_000, room=7, profit=cs.HOT_PROFIT)
 st = beat(B, 60_000_000, fullest=10)
 checks.append(("its lone hour (owner, 2026-12-20: \"1hour alone per account per shift\"): buy only, no store, every order its own",
                (st["live"], st["you"], pending(B)), ([B], "buyer", 2)))
@@ -824,20 +808,19 @@ orders_off()
 cs.SHIFT_ZERO = ago(8.05)   # (Counterfeits' login 3 minutes ago, its runner not up yet)
 checks.append(("... past the hour, the next one's login not come off: nobody else up, buyer and seller as before",
                (cs.trade_shift(B)["alone"], beat(B, 60_000_000, fullest=10)["you"]), (False, "both")))
-orders_off()
 cs.SHIFT_ZERO = ago(5.5)   # (Brahma in for an hour and a half)
 db.execute("UPDATE traders SET chosen_at = NULL")
 db.commit()
 beat(I, 60_000_000, fullest=3)
 beat(B, 60_000_000, fullest=10)
 beat(I, 60_000_000, fullest=3)
-o = order(400_000)
-hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
+order(400_000)
+order(900_000, room=7, profit=cs.HOT_PROFIT)
 checks.append(("after the hour the one staying is a seller that takes orders too: a hot order raced to both, the other to "
                "the buyer", (buyer(), pending(I), pending(B), cs.trader_state(db, I)["sells_until"]), (B, 1, 2, {})))
 orders_off()
 # the other one gone for a few minutes (a restart, an NPC trip by hand): the buyer stays the buyer for BUYER_HOLD_S (owner,
-# 2026-12-15: "i see brahma listing a shop??? thats not what we agreed to", "Yes, fix it")
+# 2026-12-15: alone for 4 minutes, Brahma set up a store)
 
 
 def gone(account, s):
@@ -848,7 +831,7 @@ def gone(account, s):
 
 
 gone(I, 210)
-o = order(400_000)
+order(400_000)
 st = beat(B, 60_000_000, fullest=10)
 checks.append(("the seller gone 3.5 minutes: the buyer, alone among the live, is still the buyer (no store), the order its own",
                (st["live"], st["you"], st["dual"], pending(B)), ([B], "buyer", False, 1)))
@@ -899,20 +882,11 @@ checks.append(("its logout: told to turn off now (its logout time, 7 h after its
                (abs(st["sell_only"]["until"] - (cs.SHIFT_ZERO + timedelta(hours=7)).timestamp()) < 1, pending(I)), (True, 0)))
 traders._state.update(state=None, at=0.0)
 traders.beat(log=lambda *a: None)   # (the runner, this account: Illusionists)
-until = traders.sell_only_until()
 checks.append(("the runner: off by the server's word, at once", (traders.sell_only(), traders.sell_only_over()), (True, True)))
 os.remove(cs.SHIFTS_ON)   # (switched off again)
 traders.beat(log=lambda *a: None)
 checks.append(("switched off (the file removed): the runner is told nothing, takes orders again; dual sellers again",
                (traders.sell_only(), cs.trader_state(db)["dual"]), (False, True)))
-cs.DUAL_SELLERS = False
-orders_off()
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
 srv.shutdown()
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -1,8 +1,7 @@
 # Two game displays on one small PC: what helped
 
 work-1 (Core i3-1115G4, 2 cores / 4 threads, 7.6 GB RAM), 2026-12-03, two displays (:5 and :6), each a game, its
-runner and its uploader. Owner: "see with the two wayland clients up if we can do anything on this computer memory or
-cpu wise to make it not lag".
+runner and its uploader. The owner's question: what makes them not lag.
 
 ## Before and after (both games up)
 
@@ -32,32 +31,30 @@ which is the lag the owner saw. The Claude desktop app stalled on swap the same 
 ## What worked
 
 1. **No Nexon launcher left open once the game runs** (~1 GB each). The runner quits it after PLAY; a launcher opened
-   by hand, by a script or by `own_display.sh linux/nexon-launcher` for a sign-in stays. Find one per display:
+   by hand, by a script or by `own_display.sh linux/nexon-launcher` for a sign-in stays until a runner next logs in or
+   starts a pass. Find one per display:
    `for p in $(pgrep -f 'nexon_client\.exe'); do tr '\0' '\n' < /proc/$p/environ | grep '^DISPLAY='; done | sort | uniq -c`
    and quit it the runner's way: `cd <its checkout> && DISPLAY=:N MM_DISPLAY=:N MM_NESTED=1 .venv/bin/python -c
    "import account_recover_mac as a; a.close_launcher(print)"` (the game keeps running).
 2. **No sign-in Chrome left open** (~1 GB): the runner closes it after Google hands back to the launcher
    (`account_recover_mac.close_signin_browser`); after a sign-in by hand, close it the same way.
-3. **Compressed swap (zram) from 25% to 50% of RAM** (zram-tools, needs the owner's sudo):
-   `sudo sed -i 's/^PERCENT=25/PERCENT=50/' /etc/default/zramswap` then `sudo systemctl restart zramswap` (a short
+3. **Compressed swap (zram) from 25% to 50% of RAM** (the owner's sudo): `sudo linux/zram.sh --apply` (a short
    stall while it empties). It held 2.5 GB in 1.0 GB of RAM (zstd); disk swap went from 6.3 to 2.2 GB. More than 50%
    takes RAM from the games and CPU for compressing: not done.
 4. **The Claude desktop app restarted after days up, idle sessions archived**: the app's window held ~1.6 GB after
    15 days (it grows with a long conversation); an idle Claude Code session holds 0.1 - 0.4 GB until archived. A
-   fresh session for a long job is lighter than one very long conversation.
+   fresh session for a long job is lighter than one very long conversation. A PC without the app: "mini-1" below, step 3.
 5. **OCR threads 4 -> 2** on each display (`"ocr_threads": 2` in its `config.local.json`, read at the runner's
    start): the runner's OCR no longer takes all 4 threads from the two games; a room is read a little slower (not
    measured).
-6. **One new-to-fm run a display** (9115420): a run stopped by its PID used to leave its stage playing, and the next
-   run's stage joined it: two fights pressing keys over each other and twice the CPU.
-
+6. **One new-to-fm run a display** (9115420): a run stopped by its PID left its stage playing, and the next run's stage
+   joined it: two fights pressing keys over each other and twice the CPU.
 7. **Nexon's overlay closed once the game is in** (~0.55 GB a game; owner, 2026-12-10): `overlay.py`, called by the
-   login each time it finds the game in. (Before 12-10 it was left: see "What did not".)
+   login each time it finds the game in.
 
 ## mini-1 (Linux-A), 2026-12-12: toward two scrapers on 8 GB
 
-Owner: "if i were to cut everything that currently uses memory that doesn't need to run and minimize the memory use of
-each wayland, i know i can have two scrapers running in parallel"; each step tested on its own, scraping checked after it.
+Each step tested on its own, scraping checked after it. How to do them: `linux/MINI_PC_MEMORY.md`.
 Core i5-6500T (4 cores), 7.8 GB RAM, Intel HD 530 (no memory of its own: the game's textures are in the 7.8 GB), a 4 GB
 swap file, no zram. One display (:5) scraping throughout.
 
@@ -78,12 +75,10 @@ Inside a display nothing else runs once the game is in: no launcher, no sign-in 
 |------|------|-------------------------|-----------|
 | 0 | baseline | 2,237 MB | 3,039 MB |
 | 1+2 | desktop extras off and the desktop's Chrome closed (`linux/memtrim.sh --apply --close-chrome`) | 2,811 MB (+574) | 2,321 MB (-718) |
-
 | 3 | the Claude desktop app replaced by Claude Code under Remote Control (`linux/claude-remote-control.service`) | the app: ~1.3 GB RAM + 0.6 GB swap (its chat window alone 0.68 GB after 15 days up); the service: 0.2 GB (cgroup), its two processes 0.11 + 0.21 GB | |
 
-Step 3: the app's window grows with a long conversation; what does the work is the same Claude Code either way. Tested
-2026-12-12: the service's session got a message from another session and replied, and shows in the phone app. Lost
-without the app: its windows, the browser pane, the Terminal panel, inline charts, side-session tools.
+Step 3: what does the work is the same Claude Code either way. Tested 2026-12-12: the service's session got a message from
+another session and replied, and shows in the phone app.
 
 Step 1+2: the desktop Chrome (open since 12-05) held 0.89 GB in RAM and 0.47 GB in swap; the rest (calendar and
 address services, file indexer, update pop-ups, desktop icons, device watchers) 0.1-0.3 GB. Scraping went on
@@ -100,12 +95,11 @@ file, swappiness 100, page-cluster 0; it had none). With one game scraping nothi
 after, and the 1.8 GB already in the swap file stays there until used. The test came at 09:36, a game restart after a
 GPU hang (the launcher, the sign-in's Chrome and the game loading at once): zram took 1.74 GB of pages in 0.81 GB of
 RAM (2.2:1, 4:1 once settled) and the swap file went from 1.83 to 1.35 GB; the CPU was 85% busy for about two minutes,
-the restart's own load. Rooms read again at 09:39, the same pace as before (`linux/MINI_PC_MEMORY.md`, step 2).
+the restart's own load. Rooms read again at 09:39, the same pace as before.
 
 ## linux-B (i5-6500T, 4 cores), 2026-12-12: the runner's own CPU
 
-Owner: "make it less cpu draining but the exact same scraper outcome", then "what can be fundementally cut in terms of
-runner scraper logic". Eight commits: four that do the same work faster (the window's place in 2 X requests, the shop
+Eight commits, the scraping the same: four that do the same work faster (the window's place in 2 X requests, the shop
 window's and CHARACTER INFO's whole-screen searches at half size first, the sync client's id check in SQLite, zram.sh's
 `vm.compaction_proactiveness=0`) and four cuts (a room's start checks only after a click or pause, the rush looking every
 0.05 s instead of nonstop, the fade every 0.04 s with no screenshots while dark, set_minimap's last look reused).
@@ -136,7 +130,7 @@ minimap cuts too small to see alone. Fewer screenshots also cost Xwayland less. 
 - **Capping Claude's memory** (a cgroup `MemoryHigh`): not applied. It would push Claude into swap, which is what
   made it stall and restart.
 - **Turning the Nexon overlay off by a setting** (~0.55 GB a game): no setting for it in the launcher's or the game's
-  files, and changing the game's files risks its anti-cheat. Closed after each game start instead (worked, 7).
+  files, and changing the game's files risks its anti-cheat. Closed after each game start instead ("What worked", 7).
 
 ## Not tried yet
 

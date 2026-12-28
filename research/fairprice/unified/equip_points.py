@@ -36,9 +36,10 @@ def far(x, S):
     l3, l5 = np.log10(3.0), np.log10(5.0)
     u3 = int(np.searchsorted(x, S + l3, side="right")); a3 = int(np.searchsorted(x, S - l3, side="left"))
     a5, u5 = int(np.searchsorted(x, S - l5, side="left")), int(np.searchsorted(x, S + l5, side="right"))
+    pos = 0.2 * (len(x) - 1); a = int(pos)
     return u3, pct10(x[:u3]), u3 - a3, pct10(x[a3:u3]), u5 - a5, pct10(x[a5:u5]), \
         (x[0] if len(x) else np.nan), (x[1] if len(x) > 1 else np.nan), \
-        (np.nan if not len(x) else x[int(0.2 * (len(x) - 1))] + (x[min(int(0.2 * (len(x) - 1)) + 1, len(x) - 1)] - x[int(0.2 * (len(x) - 1))]) * (0.2 * (len(x) - 1) - int(0.2 * (len(x) - 1))))   # (and the 20th-percentile ask)
+        (np.nan if not len(x) else x[a] + (x[min(a + 1, len(x) - 1)] - x[a]) * (pos - a))   # (and the 20th-percentile ask)
 
 
 def part_row(y, T, t, asks):

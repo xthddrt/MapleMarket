@@ -1,16 +1,14 @@
-"""Our own stores' sales in the market's sales, every one, seen by a scraper or not (owner, 2026-12-16: "i think
-fundementally our own sales should be included in the sales data points. so can you make it so its included even if a
-scraper didn't see it. and backtrack and find all our sales and push it into the sales database"; OWNER_DECISIONS 255).
+"""Our own stores' sales in the market's sales, every one, seen by a scraper or not (owner, 2026-12-16;
+OWNER_DECISIONS 255).
 
 Each sale of a trader's ledger (its logs/store_sales.jsonl: the game server's own list of what our store sold; the
 buyer report's "sales", 14 days of it, every 2 minutes) goes into the central database as a read of our store that saw
 that slot sold: one scan (seller: the account, source "own", no machine, local_id: the sale's key) and its one listing
 (the units sold put up, none left, the price each), so sales.record_for_scan works its sale out as any shop's, and a
 rebuild of every sale works it out again.
-Each sale counts ONCE, by the copy that was in first (owner, 2026-12-16: "we need to make sure our sales only gets
-included once. so logic should be when it sold it gets sent to sales data. but it is checked if it was already scraped.
-if scraped then ignore. if not then included"; OWNER_DECISIONS 263): counted(), asked for both copies as each is worked
-out (central_server.our_units). A copy is known by our account, the item, the price each and the opening it sold in.
+Each sale counts ONCE, by the copy that was in first (owner, 2026-12-16; OWNER_DECISIONS 263): counted(), asked for
+both copies as each is worked out (central_server.our_units). A copy is known by our account, the item, the price each
+and the opening it sold in.
 
     python own_sales.py --db central.db --account Brahma FILE.jsonl [...]   the ledger's sales not in yet put in
     python own_sales.py --db central.db --again                             a scraper's reads of our stores since our
@@ -55,7 +53,7 @@ STATS_DAYS = 3   # (our store's read: a copy up this long before it sold)
 def stats_of(db, item_id, serial, at, seller, each):
     """An equipment copy's stats as last read in a shop by the time it sold (buyers.sold_variant's read); without a serial
     (the ledgers' older lines) or none read: our store's own listing of the item at that price as a scraper read it in the
-    STATS_DAYS before, if one set of stats alone (2026-12-16: 243 of 823 copies' stats, 63 left without). None: neither."""
+    STATS_DAYS before, if one set of stats alone. None: neither."""
     sk = None if not serial else serial[6:] if serial.startswith("000000") else serial[:10]
     # (CROSS JOIN and the +: always by the serial's own few reads, never the item's million)
     r = db.execute("SELECT l.stats FROM listings l CROSS JOIN scans s ON s.id = l.scan_id WHERE l.serial >= ? AND l.serial < ? "
@@ -157,29 +155,6 @@ def counted(db, ev):
             db.execute("UPDATE scans SET excluded = ? WHERE id = ?", (mark, ev["scan_id"]))
             return q
     return 0   # (no scraper's copy: included)
-
-
-def uncounted(db, sellers):
-    """The slots a scraper read sold in our stores (sellers) since each ledger's first sale whose sale isn't in the sales,
-    our ledger's of it is: ({(item id, "seller id|shop id|slot"): [(ms, channel, room) of each read]}, how many more
-    have no sale of the ledger's). What a fair from before they left the sales may hold a second time."""
-    out, alone = {}, 0
-    for who in sellers:
-        since = first_sale(db, who)
-        for i, jd, slot, ch, rm, ours in db.execute(
-                "SELECT l.item_id, julianday(c.scanned_at), c.seller_id || '|' || c.shop_id || '|' || l.position, c.channel, c.room, "
-                "EXISTS (SELECT 1 FROM scans o CROSS JOIN listings k ON k.scan_id = o.id WHERE o.seller = c.seller COLLATE NOCASE "
-                "AND julianday(o.scanned_at) > julianday(c.scanned_at) - ? AND julianday(o.scanned_at) <= julianday(c.scanned_at) + ? "
-                "AND o.source = ? AND k.item_id = l.item_id AND k.price = l.price / MAX(COALESCE(l.bundle_size, 1), 1)) "
-                "FROM scans c CROSS JOIN listings l ON l.scan_id = c.id WHERE c.seller = ? COLLATE NOCASE AND julianday(c.scanned_at) >= ? "
-                f"AND c.source IS NOT ? AND l.item_id IS NOT NULL AND {SOLD} > 0 "
-                "AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.scan_id = c.id AND s.listing_id = l.id)",
-                (OPEN_DAYS, SLACK_S / 86400, SOURCE, who, since, SOURCE)) if since is not None else ():
-            if ours and slot:
-                out.setdefault((int(i), slot), []).append((int(round((jd - 2440587.5) * 86_400_000)), ch, rm))
-            else:
-                alone += 1
-    return out, alone
 
 
 def first_sale(db, seller):

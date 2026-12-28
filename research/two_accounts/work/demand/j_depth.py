@@ -68,7 +68,6 @@ for key, g in s.groupby("key"):
 P = pd.DataFrame(per)
 names = dict(db.execute("select item_id, name from game_items").fetchall())
 P["name"] = P.key.astype(int).map(names)
-# listings live per item at any time (supply): mean live listings of the item at <= fair x 1.0 per reading-hour
 P = P.sort_values("units_day_le_fair", ascending=False)
 pd.set_option("display.width", 250); pd.set_option("display.max_columns", 30); pd.set_option("display.max_colwidth", 38)
 for grp in ["scroll", "NX"]:
@@ -85,7 +84,6 @@ for grp in ["scroll", "NX"]:
     order = np.argsort(-w)
     cs = np.cumsum(w[order]) / max(w.sum(), 1e-9)
     print(f"deal units/day at <= 0.75 fair: top 5 items {cs[min(4, len(cs)-1)]:.0%}, top 10 {cs[min(9, len(cs)-1)]:.0%}, top 20 {cs[min(19, len(cs)-1)]:.0%}")
-    # mesos/day of deal flow at <= 0.75 (cost)
 P.to_csv(OUTD + "/c_depth_items.csv", index=False)
 
 dd = deals.copy()
@@ -108,8 +106,6 @@ g = x.groupby("cb", observed=True).agg(readings=("purchase", "size"), shops=("se
 g["per_copy_h"] = g.purchases / g.hours
 print(g.round(3).to_string())
 
-import sys
-sys.path.insert(0, "/Users/sallyliu/MapleMarket")
 import trade_items
 B = trade_items.buy_ids(db)
 dd = dd[dd.key.astype(int).isin(B)]

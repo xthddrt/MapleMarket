@@ -1,11 +1,10 @@
 """What we got at a fair of trade_items.SELL_OK_FAIR (5,000,000) or more each is sold only with the owner's OK (owner,
-2026-12-24: "all items that are 5mil fair or higher require my explicit approval to sell. So just group them in held list and
-under others"; "once they enter others they stay there. The only check is if at time of got item it was 5m+";
-OWNER_DECISIONS 324). waits(): never listed, stored and never taken out (store.on_hold), under Others in the Buyers tab's Held.
+2026-12-24; OWNER_DECISIONS 324). waits(): never listed, stored and never taken out (store.on_hold), under Others in the
+Buyers tab's Held.
 
 The check is on the buy's own record alone (logs/buys.jsonl): the fair of then, the higher of the page's ("blend", the
-smoothed fair, from the server's word on the order since that day) and the careful one the buy was judged on ("fair"). What it's worth
-later changes nothing, either way. Equipment by the copy (its serial); anything else by the item, its units can't be told
+smoothed fair, from the server's word on the order since that day) and the careful one the buy was judged on ("fair"). What it's
+worth later changes nothing, either way. Equipment by the copy (its serial); anything else by the item, its units can't be told
 apart: one got at 5M or more since SELL_OK_FROM and all the item's units wait. No buy on record: no wait.
 
 A runner checkout's sell_ok.json (written by tools/ok_to_sell.py, ONLY ON THE OWNER'S WORD, never by hand) holds the OKs:

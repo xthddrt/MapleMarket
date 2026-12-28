@@ -1,12 +1,12 @@
-"""Price drops asked by hand (price_drops.py, tools/price_drop.py; owner, 2026-12-14: "make it so i can manually request a
-price drop at any time for any items by fair price grouping"; OWNER_DECISIONS 210): the groups by kind, fair and cost,
-the drop file, and store.plan's prices with them. Made-up stock, feed and buy log.
+"""Price drops asked by hand (price_drops.py, tools/price_drop.py; owner, 2026-12-14, OWNER_DECISIONS 210): the groups by
+kind, fair and cost, the drop file, and store.plan's prices with them. Made-up stock, feed and buy log.
 
     python tests/test_price_drops.py      ends with FAILURES: n
 """
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -33,7 +33,7 @@ checks.append(("... by cost: any kind under it; a cost not known: no match when 
                (price_drops.matches(c, "etc", 9e9, 250_000), price_drops.matches(c, "etc", 1, 250_001),
                 price_drops.matches(c, "etc", 1, None)), (True, False, False)))
 drops = [{"id": 1, "kind": "any", "pct": 5}, {"id": 2, "kind": "use", "fair_max": 50_000, "pct": 20},
-         {"id": 3, "kind": "equip", "down": True}]   # (asked 2026-12-14: that price-down went with OWNER_DECISIONS 227)
+         {"id": 3, "kind": "equip", "down": True}]   # (an old one: that price-down went with OWNER_DECISIONS 227)
 checks.append(("a one-off: only what was bought at or before it was asked; no buy known: held all along",
                (price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 99.0),
                 price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 100.0),
@@ -76,8 +76,8 @@ store.equip_fair = lambda iid, copy, ours=(): 500_000
 store.listed_spans = lambda: {}
 _active = price_drops.active
 try:
-    price = lambda ds: (setattr(price_drops, "active", lambda *a, **k: ds),
-                        {e["name"]: e["price"] for e in store.plan(inventory, feed, buys)[0]})[1]
+    price = lambda ds, buys=buys: (setattr(price_drops, "active", lambda *a, **k: ds),
+                                   {e["name"]: e["price"] for e in store.plan(inventory, feed, buys)[0]})[1]
     base = price([])
     checks.append(("no drops: at fair as before", base,
                    {"Cheap Scroll": 39_999, "Dear Scroll": 399_999, "Red Hat": 499_999}))
@@ -94,24 +94,20 @@ try:
     asked = 1_797_250_000.0   # (the drops' "before": the stock held then)
     late = [dict(b, at="2026-12-14T13:00:00+00:00") if b["item_id"] == S1 else dict(b, at="2026-12-13T12:00:00+00:00")
             for b in buys]   # (12-14 13:00 UTC is after it, 12-13 before)
-    _buys = buys
-    buys = late
     checks.append(("a one-off on the stock held when asked: the scroll bought after it lists at fair, the one before "
                    "comes down; the hat (bought before) by its own group's 40%",
                    price([{"id": 5, "kind": "any", "pct": 10, "before": asked},
-                          {"id": 6, "kind": "equip", "pct": 40, "before": asked}]),
+                          {"id": 6, "kind": "equip", "pct": 40, "before": asked}], late),
                    {"Cheap Scroll": 39_999, "Dear Scroll": 359_999, "Red Hat": 299_999}))
-    buys = _buys
-    _, notes = (setattr(price_drops, "active", lambda *a, **k: [{"id": 4, "kind": "any", "pct": 10}]),
-                store.plan(inventory, feed, buys))[1]
+    prices = price([{"id": 4, "kind": "any", "pct": 10}])
+    notes = store.plan(inventory, feed, buys)[1]   # (price left that drop in force)
     checks.append(("any kind 10% lower: every listing; the plan's notes name them",
-                   price([{"id": 4, "kind": "any", "pct": 10}]) == {"Cheap Scroll": 35_999, "Dear Scroll": 359_999,
-                                                                    "Red Hat": 449_999}
+                   prices == {"Cheap Scroll": 35_999, "Dear Scroll": 359_999, "Red Hat": 449_999}
                    and any("price drops asked by hand" in n and "#4" in n for n in notes), True))
 finally:
     price_drops.active, store.equip_fair, store.listed_spans = _active, _ef, _ls
 
-# the tool: a drop written in a checkout, listed, cleared; no relist file with --no-relist
+# the tool: a drop written in a checkout, then cleared; no relist file with --no-relist
 import price_drop  # noqa: E402
 co = os.path.join(TMP, "co")
 os.makedirs(co)
@@ -125,9 +121,4 @@ checks.append(("... cleared, and a quick relist asked with it", (price_drops.rea
                                                                    os.path.exists(os.path.join(co, "store_reprice.txt"))),
                ([], True)))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {g!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,16 +1,17 @@
 """A display built from nothing: the launcher's way to PLAY (account_recover_mac._launcher_next and play). Its launcher
-opens on the games page, with no PLAY: the MapleStory tab at the bottom (owner, 2026-12-03: "if you look at the launcher
-bottom left there is a maplestory button. you have to click that to get to the launcher's play button"), Classic World,
-DOWNLOAD, the Download window's Download, the download waited for, then PLAY. Offline: the launcher's words as OCR read
-them on :6's new launcher, 2026-12-03 12:44-12:50 (in its 1024 x 720 picture), and the clock faked.
+opens on the games page, with no PLAY: the MapleStory tab at the bottom left (owner, 2026-12-03), Classic World, DOWNLOAD,
+the Download window's Download, the download waited for, then PLAY. Offline: the launcher's words as OCR read them on :6's
+new launcher, 2026-12-03 (in its 1024 x 720 picture), and the clock faked.
 
     python tests/test_launcher_first_install.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
+import maintenance  # noqa: E402
 
 W, H = 1024, 720
 BAR = [("All Games", 58, 695), ("MapleStory", 199, 696), ("MapleStory M", 306, 696), ("MapleStory Worlds", 629, 696)]
@@ -80,11 +81,8 @@ def click(x, y):
 
 NAMES = ("_launcher_windows", "_front", "_grab", "_words", "_nudge_if_blank", "_click", "_shot", "_google_words", "time")
 saved = {n: getattr(ar, n) for n in NAMES}
-saved_find, saved_activate = ar.gio.find_window, ar.gio.activate
-saved_maint = None
+saved_find, saved_activate, saved_maint = ar.gio.find_window, ar.gio.activate, maintenance.close
 try:
-    import maintenance
-    saved_maint = (maintenance.close,)
     maintenance.close = lambda log: False
     win = {"id": 1, "x": 0, "y": 0, "w": W, "h": H, "owner": "nexon_client.exe", "title": "Nexon Global Launcher"}
     ar._launcher_windows = lambda: [win]
@@ -106,16 +104,16 @@ try:
                    ["  account fix: the MapleStory tab", "  account fix: Classic World", "  account fix: DOWNLOAD",
                     "  account fix: the Download window's Download", "  account fix: PLAY"]))
 
-    # a new Nexon account's launcher on MapleStory's page with PLAY NOW: Classic World, PLAY NOW, Download, PLAY
+    # a new Nexon account's launcher, on MapleStory's page
     clicks.clear()
     state.update(page="playnow", polls=0)
     got = ar.play(logs.append)
     checks.append(("PLAY NOW: Classic World, PLAY NOW, the Download window's Download, the download, PLAY",
                    (got, list(clicks)), (99, [(201, 233), (151, 290), (716, 549), (151, 291)])))
 
-    # :5 at 14:13 (owner: "you are stalled"): the Download window slow to open (PLAY NOW clicked once, not again 5 s
-    # later), DOWNLOAD still shown after its window's Download (not clicked a third time), and What's New in a window of
-    # its own over the download (closed by its own Close, read alone: under the page in one picture)
+    # :5, 2026-12-03 14:13: the Download window slow to open (PLAY NOW not clicked again 5 s later), DOWNLOAD still shown
+    # after its window's Download, and What's New in a window of its own over the download (closed by its own Close, read
+    # alone: under the page in one picture)
     POP = {"id": 2, "x": 300, "y": 100, "w": 802, "h": 526, "owner": "nexon_client.exe", "title": "Nexon Global Launcher"}
     POPUP = [("What's New", 100, 20), ("ClassicWorld", 300, 200), ("Settings", 60, 500), ("Close", 740, 498)]
     slow = {"page": "playnow", "looks": 0, "popup": False}
@@ -146,18 +144,16 @@ try:
             slow["page"] = "started"
 
     ar._launcher_windows = lambda: [win, POP] if slow["popup"] else [win]
-    ar._grab = lambda ws: ("popup" if ws == [POP] else "page", ws[0]["x"] if ws == [POP] else 0, ws[0]["y"] if ws == [POP] else 0)
+    ar._grab = lambda ws: ("popup" if ws == [POP] else "page", ws[0]["x"], ws[0]["y"])
     ar._words, ar._click = slow_words, slow_click
     ar.gio.find_window = lambda title: 99 if slow["page"] == "started" else None
     got = ar.play(logs.append)
     checks.append(("slow Download window, DOWNLOAD still up after it, What's New in its own window: each clicked once",
                    (got, script), (99, [(201, 233), (151, 290), (716, 549), (1040, 598), (151, 291)])))
-    # :5 at 15:15: a What's New popup whose Close never takes (it was under the page's window): 46 clicks, no PLAY,
-    # everything restarted. Now: the popup in front before each click, POPUP_TRIES at most, then PLAY on the page
+    # :5 at 15:15: the popup was under the page's window, its Close never took: 46 clicks, no PLAY, everything restarted
     fronted, stuck = [], []
     ar._front = lambda w: fronted.append(w["id"])
     ar._launcher_windows = lambda: [win, POP]
-    ar._grab = lambda ws: ("popup" if ws == [POP] else "page", ws[0]["x"] if ws == [POP] else 0, ws[0]["y"] if ws == [POP] else 0)
     ar._words = lambda img: POPUP if img == "popup" else READY
     ar._click = lambda x, y: stuck.append((x, y))
     ar.gio.find_window = lambda title: 99 if (151, 291) in stuck else None
@@ -170,14 +166,12 @@ try:
         (lambda ws: (__import__("numpy").zeros((H, W, 3), "uint8"), 0, 0)), words, click
     ar.gio.find_window = lambda title: 99 if state["page"] == "started" else None
 
-    # an installed display's launcher, as every start before: straight to PLAY, nothing else clicked
     clicks.clear()
     state.update(page="play", polls=0)
     got = ar.play(logs.append)
     checks.append(("an installed display: PLAY only", (got, list(clicks)), (99, [(151, 291)])))
 
-    # PLAY still sliding in when first read (owner, 2026-12-06: "why is it not pressing play sooner"; :9 at 21:06:03
-    # clicked it dim at x 201, the click lost, PLAY again 45 s later): clicked once, where it settles
+    # PLAY still sliding in when first read (:9, 2026-12-06: clicked dim at x 201, the click lost, PLAY again 45 s later)
     looks = [0]
 
     def moving_words(img):
@@ -195,14 +189,6 @@ try:
 finally:
     for n, v in saved.items():
         setattr(ar, n, v)
-    ar.gio.find_window, ar.gio.activate = saved_find, saved_activate
-    if saved_maint:
-        maintenance.close = saved_maint[0]
+    ar.gio.find_window, ar.gio.activate, maintenance.close = saved_find, saved_activate, saved_maint
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

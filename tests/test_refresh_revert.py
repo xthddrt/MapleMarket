@@ -8,11 +8,11 @@ and takes the first seed's kept state, not a later one's. Ends with "FAILURES: n
 """
 import os
 import sqlite3
-import stat
 import subprocess
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "deploy"))
@@ -29,7 +29,7 @@ for name, body in (("sudo", 'exec "$@"'), ("chown", "exit 0"), ("journalctl", "e
                            f'PATH={BIN}:$PATH exec bash -c "$cmd"')):
     with open(os.path.join(BIN, name), "w") as fh:
         fh.write("#!/bin/bash\n" + body + "\n")
-    os.chmod(os.path.join(BIN, name), os.stat(os.path.join(BIN, name)).st_mode | stat.S_IXUSR)
+    os.chmod(os.path.join(BIN, name), 0o755)
 M.SSH = [os.path.join(BIN, "run")]
 
 
@@ -69,7 +69,7 @@ def fails(fn, *a):
     return False
 
 
-# the server as it runs now: the code before (no MODEL), its state and Fair tab files
+# the server before the switch: the old code (no MODEL), its state and Fair tab files
 state(os.path.join(SRV, "lean"), "old")
 for rel, text in (("data/fair_web/items.json", "old"), ("data/fair_web/hist/1.json", "old"), ("refresh/research/lean/sales_fair.py", "# the code before\n"),
                   ("refresh/equip_feed.py", "old"), ("refresh/.venv-research/keep", "packages"), ("app/equip_feed.py", "old"),
@@ -121,9 +121,4 @@ with open(LOG) as fh:
 checks.append(("a second revert onto this model's own state is refused, nothing moved", (fails(M.revert), mark(os.path.join(lean, M.STATE_FILE))),
                (True, "old")))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

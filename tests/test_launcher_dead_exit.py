@@ -1,8 +1,8 @@
 """A VPN exit that dies while the launcher is used (linux-B :6, 2026-12-04 17:05-17:15: the sandbox's start resumed a
 dead exit, it died again within 5 min, the launcher showed "Something went terribly wrong", and PLAY's 240 s ran out
-try after try; owner: "see why you are stalled. add logic to code to restart faster in these kinds of stalled situation"):
+try after try):
 - after PLAY the exit is looked at every VPN_LOOK_S: dead, ExitDead at once, not the rest of GAME_START_S;
-- the launcher's "Something went terribly wrong" page: ExitDead with the exit dead, else Stuck at once;
+- the launcher's "Something went terribly wrong" page: ExitDead with the exit dead, else LauncherPageError, at once;
 - _launch tries no more launchers on ExitDead; run's restart then goes onto a new exit (_exit_dead), the drop noted.
 Offline: the launcher's words faked, the clock faked, vpn_dead and vpn_quality stand-ins.
 
@@ -10,6 +10,7 @@ Offline: the launcher's words faked, the clock faked, vpn_dead and vpn_quality s
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -50,6 +51,15 @@ def play():
         return str(e), type(e).__name__, clock.t - 1000
 
 
+def launch():
+    """_launch() from a fresh clock: its exception's class name (None: none)."""
+    clock.t = 1000.0
+    try:
+        ar._launch("someone", lambda m: None)
+    except ar.Stuck as e:
+        return type(e).__name__
+
+
 NAMES = ("_launcher_windows", "_front", "_grab", "_words", "_nudge_if_blank", "_click", "_shot", "_google_words", "time",
          "vpn_dead", "open_launcher", "sign_in_with_google", "close_launcher", "end_leftover_game", "new_exit",
          "note_signed_in")
@@ -82,14 +92,13 @@ try:
     msg, kind, took = play()
     checks.append(("after PLAY, the exit alive: Stuck after GAME_START_S, as before", (kind, took >= ar.GAME_START_S),
                    ("Stuck", True)))
-    # the launcher's error page instead of PLAY: the exit dead, ExitDead; alive, Stuck at once (the launcher again)
+    # the launcher's error page instead of PLAY: the exit dead, ExitDead; alive, everything restarted too, not the launcher
+    # opened again (owner, 2026-12-16)
     state.update(page=ERROR, dead_after=0)
     msg, kind, took = play()
     checks.append(("the launcher's error page, the exit dead: ExitDead at once", (kind, took < 5), ("ExitDead", True)))
     state.update(page=ERROR, dead_after=None)
     msg, kind, took = play()
-    # (alive: everything restarted too, not the launcher again; owner, 2026-12-16: "if you see that just fully restart
-    #  the wayland")
     checks.append(("the launcher's error page, the exit alive: LauncherPageError at once (a full restart)",
                    (kind, took < 5, msg),
                    ("LauncherPageError", True, "the launcher's error page (Something went terribly wrong)")))
@@ -115,32 +124,21 @@ try:
     ar.end_leftover_game = lambda log: None
     ar.note_signed_in = lambda *a: None
     state.update(page=READY, dead_after=0)
-    clock.t = 1000.0
-    try:
-        ar._launch("someone", lambda m: None)
-        kind = None
-    except ar.Stuck as e:
-        kind = type(e).__name__
-    checks.append(("_launch: ExitDead raised on the first try, the launcher opened once", (kind, len(opened)),
+    checks.append(("_launch: ExitDead raised on the first try, the launcher opened once", (launch(), len(opened)),
                    ("ExitDead", 1)))
 
     # the game's popup after PLAY (maintenance, a banned IP or a bad connection): the launcher quit and opened again; its
-    # "under maintenance" then ends it at once (owner, 2026-12-17: "retry launcher")
+    # "under maintenance" then ends it at once (owner, 2026-12-17)
     MAINT = [("The game is currently under maintenance. Please try again later.", 300, 200)]
     opened.clear()
     popups = iter([True])
     maintenance.close = lambda log: next(popups, False)
     ar.open_launcher = lambda log: (opened.append(1), state.update(page=READY if len(opened) == 1 else READY + MAINT))
     state.update(dead_after=None)
-    clock.t, was = 1000.0, maintenance.LAST_SEEN[0]
+    was = maintenance.LAST_SEEN[0]
     maintenance.LAST_SEEN[0] = 0.0
-    try:
-        ar._launch("someone", lambda m: None)
-        kind = None
-    except ar.Stuck as e:
-        kind = type(e).__name__
     checks.append(("the popup after PLAY: the launcher opened again, its words a maintenance, noted",
-                   (kind, len(opened), maintenance.LAST_SEEN[0] > 0), ("Maintenance", 2, True)))
+                   (launch(), len(opened), maintenance.LAST_SEEN[0] > 0), ("Maintenance", 2, True)))
     maintenance.LAST_SEEN[0] = was
     maintenance.close = lambda log: False
 
@@ -163,10 +161,4 @@ finally:
         setattr(ar, n, v)
     ar.gio.find_window, vpn_quality.note_drop, maintenance.close = saved_find, saved_drop, saved_maint
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

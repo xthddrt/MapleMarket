@@ -1,13 +1,13 @@
-"""new-to-fm/setup_character.py's screen reading (owner, 2026-12-03: "account for closing the first information popup ...
-an OCR style logic to update all the settings"), on mini-4 :8's screens of that morning (tests/fixtures/setup_character:
-parts of the client, pasted back where they stood: <what>_<x>_<y>.png): the controls guide's OK from its END CHAT, the
-Key Bindings window and the actions on its keys, the options window, its tabs and its Graphic Quality setting; and the
-rules a word read is taken by. Prints each check and ends with "FAILURES: n"."""
+"""new-to-fm/setup_character.py's screen reading (owner, 2026-12-03), on mini-4 :8's screens of that morning
+(tests/fixtures/setup_character: parts of the client, pasted back where they stood: <what>_<x>_<y>.png): the controls
+guide's OK from its END CHAT, the Key Bindings window and the actions on its keys, the options window, its tabs and its
+Graphic Quality setting; and the rules a word read is taken by. Prints each check and ends with "FAILURES: n"."""
 import os
 import sys
 
 import cv2
 import numpy as np
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "new-to-fm"))
@@ -97,10 +97,4 @@ checks.append(("'Save changes before exit?': its OK at (734, 411)", ok is not No
                abs(ok[1] - 411) <= 6, True))
 checks.append(("... not on the options window without it", sc.save_box_ok(sc.words(game, sc.SAVE_AREA)), None))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print("ok  " if ok else "FAIL", name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

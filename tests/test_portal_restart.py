@@ -1,12 +1,13 @@
 """Three consecutive room-entry failures restart the whole client; a success resets the count. And a portal the game
-server answers late (2026-11-26 11:40 on :6: room 13's new map came 3.9 s after Up; the careful way's 4 s wait ran out
-first, Up was pressed twice more inside the room and the game was restarted): up_into_new_map awaits the server's new
-map (PORTAL_MAP_S) once the client's "enter portal" went out; go_through_portal never presses Up again, nor restarts,
-once the server's map is the room. Offline, no game input. Ends with "FAILURES: n"."""
+server answers late (:6, 2026-11-26: room 13's new map came 3.9 s after Up, Up was pressed twice more inside the room and
+the game was restarted): up_into_new_map awaits the server's new map (PORTAL_MAP_S) once the client's "enter portal" went
+out; go_through_portal never presses Up again, nor restarts, once the server's map is the room. Offline, no game input.
+Ends with "FAILURES: n"."""
 import os
 import sys
 
 import numpy as np
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import client_refresh  # noqa: E402
@@ -14,6 +15,14 @@ import login  # noqa: E402
 import orders  # noqa: E402
 import room_mover as rm  # noqa: E402
 import shop_reader as sr  # noqa: E402
+
+
+def restarter(restarts):
+    """A login.restart_or_stop that notes why in restarts and raises GameRestarted, no game touched."""
+    def restart(why, log=print, pause_s=0):
+        restarts.append(why)
+        raise login.GameRestarted(why)
+    return restart
 
 
 def run(outcomes):
@@ -27,17 +36,11 @@ def run(outcomes):
     sr.release_keys = lambda: None
     orders.is_money = lambda: False
     client_refresh.due = lambda: False
-
-    def restart(why, log=print, pause_s=0):
-        restarts.append(why)
-        raise login.GameRestarted(why)
-
-    login.restart_or_stop = restart
+    login.restart_or_stop = restarter(restarts)
     try:
-        try:
-            skipped = rm.sweep(None, [1, 2, 3, 4], log=lambda *a: None)
-        except login.GameRestarted:
-            skipped = "restarted"
+        skipped = rm.sweep(None, [1, 2, 3, 4], log=lambda *a: None)
+    except login.GameRestarted:
+        skipped = "restarted"
     finally:
         (rm.back_to_entrance, rm.enter_room, rm.leave_room, sr.release_keys,
          orders.is_money, client_refresh.due, login.restart_or_stop) = saved
@@ -68,17 +71,11 @@ def through_portal(unanswered, key=1):
     rm.server_location = lambda: None
     rm.back_into_market = lambda hwnd, log=print: False
     packet_shop.portal_unanswered = lambda wait_s=0.0: unanswered.pop(0) if unanswered else None
-
-    def restart(why, log=print, pause_s=0):
-        restarts.append(why)
-        raise login.GameRestarted(why)
-
-    login.restart_or_stop = restart
+    login.restart_or_stop = restarter(restarts)
     try:
-        try:
-            rm.go_through_portal(None, key, lambda: tries.append(1) or False, log=lambda *a: None)
-        except login.GameRestarted:
-            pass
+        rm.go_through_portal(None, key, lambda: tries.append(1) or False, log=lambda *a: None)
+    except login.GameRestarted:
+        pass
     finally:
         (rm.portal_dots, rm.walk_to_dot, rm.record_portal, rm.server_location, rm.back_into_market,
          packet_shop.portal_unanswered, login.restart_or_stop) = saved
@@ -89,7 +86,7 @@ got = through_portal([])
 assert got == (3, [61.5, 62.5, 63.5], ["couldn't use portal 1 after 3 tries"]), got
 print("ok  three failed tries at one portal restart the client")
 
-# 2026-11-29 20:41 on :6: in11 entered, never answered; room 12's Ups did nothing and counted against its spots
+# :6, 2026-11-29: in11 entered, never answered; room 12's Ups did nothing and counted against its spots
 got = through_portal(["in11"], key=12)
 assert got == (0, [], ["the server never answered portal in11"]), got
 print("ok  a portal the server never answered: no Up, no spot counted, restarted at once")
@@ -126,21 +123,13 @@ print("ok  portal_unanswered: a request with no set field since, after its wait"
 
 saved = (rm.to_entrance, rm.time.sleep, login.restart_or_stop)
 tries, restarts = [], []
-
-
-def restart(why, log=print, pause_s=0):
-    restarts.append(why)
-    raise login.GameRestarted(why)
-
-
 rm.to_entrance = lambda hwnd, log=print: tries.append(1) and True
 rm.time.sleep = lambda seconds: None
-login.restart_or_stop = restart
+login.restart_or_stop = restarter(restarts)
 try:
-    try:
-        rm.back_to_entrance(None, log=lambda *a: None)
-    except login.GameRestarted:
-        pass
+    rm.back_to_entrance(None, log=lambda *a: None)
+except login.GameRestarted:
+    pass
 finally:
     rm.to_entrance, rm.time.sleep, login.restart_or_stop = saved
 assert (len(tries), restarts) == (2, ["couldn't get to the Entrance after repeated portal tries"]), (tries, restarts)
@@ -155,12 +144,7 @@ def ups(outcomes, unanswered=None):
     rm.UP_FAILS[:] = [0, 0.0]
     rm._up_into_new_map = lambda *a, **kw: outcomes.pop(0)
     packet_shop.portal_unanswered = lambda wait_s=0.0: unanswered
-
-    def restart(why, log=print, pause_s=0):
-        restarts.append(why)
-        raise login.GameRestarted(why)
-
-    login.restart_or_stop = restart
+    login.restart_or_stop = restarter(restarts)
     try:
         while outcomes:
             results.append(rm.up_into_new_map(None, log=lambda *a: None))
@@ -171,7 +155,7 @@ def ups(outcomes, unanswered=None):
     return results, restarts
 
 
-# (owner, 2026-12-04: "portal stuck if not working after 3 tries ... is a restart"; :5 Zrie, room 19: ~70 s, 6 Ups)
+# (owner, 2026-12-04: a portal that doesn't work after 3 tries is a restart; :5 had lost ~70 s on 6 Ups at room 19)
 assert ups([False, False, False, False]) == ([False, False], ["Up took us nowhere 3 times in a row"])
 print("ok  three Ups in a row that take us nowhere restart the game")
 assert ups([False, False, True, False, False]) == ([False, False, True, False, False], [])
@@ -179,13 +163,13 @@ print("ok  a map change between them starts the count again")
 assert ups([False, False], unanswered="out00") == ([], ["the server never answered portal 'out00'"])
 print("ok  an Up the server never answered restarts the game at once")
 
-# ---- a portal the server answers late (was tests/test_portal_late.py): clock, screen and recording stubbed
+# ---- a portal the server answers late: clock, screen and recording stubbed
 clock = [1000.0]
 rm.time.time = lambda: clock[0]
 rm.time.sleep = lambda s: clock.__setitem__(0, clock[0] + max(s, 0.001))
 rm.UP_FAILS[:] = [0, 0.0]
 BRIGHT, DARK = np.full((720, 1280, 3), 120, np.uint8), np.zeros((720, 1280, 3), np.uint8)
-late_ups, late_restarts = [], []
+late_restarts = []
 
 
 def world(entered_at=None, map_at=None, fade=(0.1, 0.5)):
@@ -194,7 +178,6 @@ def world(entered_at=None, map_at=None, fade=(0.1, 0.5)):
     t0 = [None]
 
     def press(k):
-        late_ups.append(k)
         t0[0] = clock[0] if t0[0] is None else t0[0]
     rm.sr.press_key = press
     ago = lambda: clock[0] - t0[0] if t0[0] is not None else -1   # noqa: E731
@@ -256,10 +239,4 @@ got = rm.go_through_portal(None, 13, went, log=lambda *a: None)
 checks.append(("go_through_portal: in the room after all: True, one Up, no restart",
                (got, len(late_tries), list(late_restarts)), (True, 1, [])))
 
-bad = 0
-for name, got_, want in checks:
-    ok = got_ == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got_} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

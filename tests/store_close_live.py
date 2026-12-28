@@ -1,11 +1,9 @@
-r"""Live (task_args.txt: --script tests\store_close_live.py): close our store and record the stock (owner, 2026-10-12:
-"record a hover of all items right after we close store", so the buy rule's stacks are right).
+r"""Live (task_args.txt: --script tests\store_close_live.py): close our store and record the stock (owner, 2026-10-12).
 
 1. CLOSE STORE and its OK (store.close_store; the unsold items go back to the inventory);
-2. the Deco and Use tabs read item by item (each tab scrolled to the top, one screenshot, then slot after slot);
-3. the record to logs/inventory.json and the server (POST /api/inventory): the buyer's stacks start from it.
+2. the stock tabs read (store.read_tab: the game server's data, else each tab on the screen, slot after slot);
+3. the record to logs/inventory.json and the server (POST /api/inventory).
 With no store open, steps 2-3 only (a record of the stock as it is)."""
-import json
 import os
 import sys
 import time

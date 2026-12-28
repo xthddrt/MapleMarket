@@ -1,11 +1,12 @@
-"""The store permit used when two are held (owner, 2026-12-05: "i have bought a pink shop permit which allows for 18
-items ... start listing items with that one instead of the 12 items one"): Counterfeits' Cash tab by the game server's
-data, a Regular one (5140006) in slot 1 and the Pink (5140002) in slot 3: the Pink's slot (2, from 0) is used.
+"""The store permit used when two are held (store.server_permit_slot): the Pink (5140002, 18 items) before a Regular one
+(5140006, 12 items), whichever comes first in the Cash tab (owner, 2026-12-05). Slots count from 1 in the game server's
+data, from 0 in the answer.
 
     python tests/test_permit_pick.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop  # noqa: E402
@@ -26,10 +27,4 @@ checks.append(("a Regular one only: it", pick({2: [5000034, 1], 4: [5140000, 1]}
 checks.append(("no permit: None", pick({2: [5000034, 1]}), None))
 checks.append(("past the tab's first page: None (the screen then)", pick({1: [5140006, 1], 31: [5140002, 1]}), None))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

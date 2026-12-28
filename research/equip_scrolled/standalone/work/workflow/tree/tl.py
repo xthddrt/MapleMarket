@@ -4,11 +4,7 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """Exploration helper (not a candidate): the repo's tree with the ladder's level taken apart from the continuation."""
-import sys, time
-HERE = os.path.join(_e, "standalone")
-sys.path.insert(0, HERE)
 import numpy as np, std
 sys.path.insert(0, std.REPO + "/research/equip_scrolled")
 sys.path.insert(0, std.REPO + "/research/rooms")

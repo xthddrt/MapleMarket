@@ -16,7 +16,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/deepdive/quotes_fairprice')
-from data import load, next_visit_outcomes, Book, OUT, T_TEST, T_END  # noqa: E402
+from data import load, next_visit_outcomes, Book, OUT, T_TEST  # noqa: E402
 
 pd.set_option('display.width', 250)
 pd.set_option('display.max_columns', 40)
@@ -62,7 +62,7 @@ def main():
     u['ref'] = ref; u['n_prior'] = nprior; u['sd_log'] = sdl
     u['x'] = u.lp - u.ref
     u['z'] = u.x / u.sd_log
-    # market rank of the row among the book at its own scan time (book strictly before + its own scan's rows)
+    # market rank of the row among the other sellers' asks (3 h book strictly before its scan)
     book = Book(scans, lst)
     lowest, rankf = [], []
     for r in u[['item_name', 't', 'lp', 'who']].itertuples(index=False):
@@ -106,7 +106,7 @@ def main():
         m = (p_te >= lo) & (p_te < hi)
         print(f'  test calibration: predicted [{lo},{hi}) n={m.sum()} predicted {p_te[m].mean() if m.any() else 0:.3f} '
               f'observed {te.y.values[m].mean() if m.any() else 0:.3f}')
-    # price with 50 % chance of selling before a 2.6 h next visit (median gap of sold rows), rank_frac 0
+    # price with 50 % chance of selling before a 2.6 h next visit (median gap of sold rows), rank_frac 0 and 0.2
     for bb, tag in ((b, 'pre-test fit'), (b_all, 'all-data fit')):
         xs = np.linspace(-1, 1, 2001)
         for rf in (0.0, 0.2):

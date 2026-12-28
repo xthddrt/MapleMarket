@@ -118,9 +118,8 @@ class Stamps(unittest.TestCase):              # review 2.3
 
     def test_queries_cache_knows_its_events(self):
         e = ev()
-        d = tempfile.mkdtemp(dir=self.d)
         saved = E.QCACHE
-        E.QCACHE = os.path.join(d, 'q.pkl')
+        E.QCACHE = os.path.join(self.d, 'q.pkl')
         try:
             Qb = E.build_queries(e)
             self.assertTrue(Qb['flat'].key.str.contains('|', regex=False).any())

@@ -1,7 +1,7 @@
 """Channel staleness and allocation over the last H hours, from central.db (crawls with their machine + crawl_shops + pc_log)."""
 import re, sqlite3, sys, statistics as st
-from collections import defaultdict, Counter
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime
 H = float(sys.argv[1]) if len(sys.argv) > 1 else 6
 db = sqlite3.connect("file:/home/bob/MapleMarket/central/central.db?mode=ro", uri=True)
 ts = lambda s: datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp() if s else None
@@ -96,7 +96,7 @@ print(f"  a typical room's age: median {st.median(med_room):.0f}")
 per = {ch: st.mean(A[t][ch][0] for t in samp) for ch in range(1, 41)}
 print("  channels stalest on average (stalest room):", ", ".join(f"{ch}: {a:.0f}" for ch, a in sorted(per.items(), key=lambda kv: -kv[1])[:8]))
 print("  freshest:", ", ".join(f"{ch}: {a:.0f}" for ch, a in sorted(per.items(), key=lambda kv: kv[1])[:5]))
-# per-room: rooms whose average age is far above the rest
+# rooms often over 60 min old
 rooms_old = Counter()
 for t in samp[::3]:
     last = {}
@@ -127,7 +127,7 @@ print(f"  the taken channel's 3rd-stalest room: median {st.median(taken_age):.0f
 # --- rooms skipped / visited per pass: rooms visited that were already fresh (< 5 min) or recently (< 15)
 young = []
 last = {}
-for r in sorted(cr, key=lambda r: r[3]):
+for r in cr:
     k = (r[1], r[2])
     if r[3] >= T0 and k in last:
         young.append((r[3] - last[k]) / 60)

@@ -1,4 +1,5 @@
-"""Run a list of configs on both pre-test folds in parallel; print compact rows. usage: sweep2.py base.json grid.json tag"""
+"""Run a list of configs on both pre-test folds in parallel; print compact rows. usage: sweep2.py BASE_JSON GRID_JSON [tag]
+(the JSON texts themselves, not files: a dict of parameters, a list of such dicts)"""
 import json, os, sys, subprocess
 from concurrent.futures import ProcessPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# The website's Fair price, Deviation and Equipment deviation tabs and the PCs' pricing feed (a fresh one lets their buy
-# checks run) refreshed from this PC with the lean refresh
+# Don't run it now (README.md, "The website's tabs"): the server refreshes its tabs itself, and step 3 stops halfway without a
+# deviation_web (only refresh.py --tabs makes it): the website's fair_web and equip_deviation_web replaced, the server's
+# refresh timer left off.
+# The Fair price tab, the buyers' equipment table and the PCs' pricing feed refreshed from this PC with the lean refresh
 # (research/lean/refresh.py: only the rows since the last run are worked out) and put on the website:
 #   1. the server's new rows fetched (deploy/fetch_central.py --delta)
 #   2. the refresh, from what central/lean keeps, into central/lean_out
-#   3. published (deploy/setup_refresh_server.py --publish: only what changed is sent, and the kept state, so the
-#      server's own 6-hourly runs go on from it)
-# Each step's time is printed. Needs .venv-research (numpy) and the server's SSH key, as refresh_tabs.sh.
-# Arguments go to refresh.py: ./refresh_lean.sh --whole is the build from the start the owner approved (minutes here,
-# hours on the server; nothing builds from the start on its own), --drop-late leaves the late rows out for good.
+#   3. published (deploy/setup_refresh_server.py --publish: only what changed is sent, then state.db, the kept
+#      state of the model before 2026-12-06)
+# Each step's time is printed. Needs .venv-research and the server's SSH key, as refresh_tabs.sh.
+# Arguments go to refresh.py: ./refresh_lean.sh --whole builds from the first sale again, on the owner's word only (minutes
+# here, hours on the server); with no sales_fair.db in central/lean it does so without it.
 cd "$(dirname "$0")" || exit 1
 PY=.venv-research/bin/python
 step() { local t=$SECONDS; echo "== $1"; shift; "$@" || { echo "FAILED: $*"; exit 1; }; echo "   ($((SECONDS - t)) s)"; }

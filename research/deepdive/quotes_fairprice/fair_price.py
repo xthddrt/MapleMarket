@@ -15,7 +15,6 @@
 Out of sample on the last 12 h (25,590 sales with >= 5 prior sales): median abs error 19.2 % (vs 20.1 % for the
 sales median alone, 27.3 % for the mean of all previous sales); +/- 1 std holds 72 %, +/- 2 std 93 %.
 """
-import bisect
 import sys
 
 import numpy as np

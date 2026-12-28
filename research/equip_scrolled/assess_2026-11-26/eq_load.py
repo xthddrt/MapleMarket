@@ -1,25 +1,15 @@
 """Equipment sales and listed copies with their class (good / bad), from central/lean/state.db and central/central.db."""
 import json, pickle, sqlite3, sys
-import numpy as np
-sys.path.insert(0, "/home/bob/MapleMarket/research/equip_scrolled"); sys.path.insert(0, "/home/bob/MapleMarket")
-import data as ED
 
 st = sqlite3.connect("file:central/lean/state.db?mode=ro", uri=True)
 db = sqlite3.connect("file:central/central.db?mode=ro", uri=True)
 gi = {i: (n, s) for i, n, s in db.execute("SELECT item_id, name, upgrade_slots FROM game_items WHERE category='Equip' AND is_cash=0 AND upgrade_slots>0")}
-fam = ED.families(db)
 items = {i: (t, json.loads(typ) if typ else None) for i, t, typ in st.execute("SELECT item, itype, typ FROM e_item")}
-touch = {}
-def touched(t):
-    if t not in touch:
-        pre = ED.ARMOR_PREFIX.get(t, t.lower())
-        touch[t] = {f["stat"] for name, f in fam.items() if name.startswith(pre + " ")}
-    return touch[t]
 cells = {(i, c): json.loads(k) for i, c, k in st.execute("SELECT item, cell, key FROM e_cell")}
 
 def roll(item, c):
     """(slots left, slots, roll of a copy against the item's normal one: +1 every differing stat higher, -1 every one lower,
-    0 the same, 2 mixed), over the stats no scroll of its type raises... and over all stats for a clean copy."""
+    0 the same, 2 mixed), over all stats."""
     final, L = cells[(item, c)]
     final = dict(final); typ = items[item][1] or {}
     d = [final.get(s, 0) - typ.get(s, 0) for s in set(final) | set(typ)]

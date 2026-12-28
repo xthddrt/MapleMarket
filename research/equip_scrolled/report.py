@@ -103,7 +103,7 @@ def step1(D):
         comb[f"sales when >= {k}, else formula"] = np.where(D.ns >= k, D.S, D.F0)
     for k, v in comb.items():
         print(D.line(f"    {k}", v))
-    D.c1 = check(D, "the formula's weight", comb, np.isfinite(D.F0))
+    check(D, "the formula's weight", comb, np.isfinite(D.F0))
     D.P1 = comb["c 0"]
     D.table("1. earlier identical sales, else the formula", D.P1)
 

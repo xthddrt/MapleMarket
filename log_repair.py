@@ -1,7 +1,6 @@
-"""The runner's .jsonl logs mended after a crash (owner, 2026-12-15, "Yes, fix both"): a PC that crashes mid-write
-can come back with a run of NUL bytes at a log's end (HOME-2, 2026-12-14 21:54 CST: 688 at buys.jsonl's end), and the
-next line is written after them. Every reader skips a line json.loads refuses, so order 5266's buy (Brown Guiltian,
-71,888) was read as "not seen" and left out of Illusionists' ledger.
+"""The runner's .jsonl logs mended after a crash (owner, 2026-12-15): a PC that crashes mid-write can come back with a
+run of NUL bytes at a log's end, and the next line is written after them. Most readers skip a line json.loads refuses,
+so a buy was missing from an account's ledger (HOME-2, 2026-12-14, order 5266).
 
 Each run of NULs is overwritten in place, at the same length: spaces (json.loads reads a line's leading spaces), the
 first a newline when the run follows a line cut short. In place and the same size, so a process appending to the log

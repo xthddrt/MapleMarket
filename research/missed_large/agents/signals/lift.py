@@ -1,6 +1,6 @@
 # Lift tables: for every signal known while a shop is still being set up, the rate of large-deal shops (250k+) and of
 # any-deal shops per 1,000 set-up shops, the lift against all set-up shops, and the counts on each of the two days.
-import sys, json, collections, math, re
+import sys, json, collections, re
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 R = json.load(open(D + "agents/signals/feat.json")); S = [r for r in R if r["setup"]]
 D1, D2 = "crawls_1209", "crawls_25h"
@@ -10,13 +10,13 @@ for w in (D1, D2):
     q = [r for r in S if r["win"] == w]
     print(f"  {w}: {len(q)} shops, large {sum(r['big'] for r in q)}, any {sum(r['deal'] for r in q)}, large ep {sum(r['big_ep'] for r in q)/1e6:.1f}M missed {sum(r['big_missed'] for r in q)/1e6:.1f}M;"
           f" all-deal ep {sum(r['ep'] for r in q)/1e6:.1f}M missed {sum(r['ep_missed'] for r in q)/1e6:.1f}M; never read {sum(r['first_read'] is None for r in q)}")
-def lift(title, key, rows=S, order=None):
+def lift(title, key, rows=S):
     nb = sum(r["big"] for r in rows); nd = sum(r["deal"] for r in rows); n = len(rows); g = collections.defaultdict(lambda: [0, 0, 0, 0, 0, 0, 0, 0.0])
     for r in rows:
         x = g[key(r)]; x[0] += 1; x[1] += r["big"]; x[2] += r["deal"]; d = r["win"] == D2
         x[3 + d] += r["big"]; x[5 + d] += r["deal"]; x[7] += r["big_missed"]
     print(f"\n{title}\n   {'group':28s} {'shops':>6s} {'share':>6s} | large: n (exp)  /1000  lift  d1+d2 | any: n  /1000  lift  d1+d2 | large missed M")
-    for k in sorted(g, key=(lambda k: str(k)) if order is None else order):
+    for k in sorted(g, key=str):
         m, b, dd, b1, b2, e1, e2, ms = g[k]
         print(f"   {str(k)[:28]:28s} {m:6d} {100*m/n:5.1f}% | {b:3d} ({nb*m/n:5.1f}) {1000*b/m:6.2f} x{(b/m)/(nb/n):4.1f}  {b1:2d}+{b2:<2d} | {dd:3d} {1000*dd/m:6.1f} x{(dd/m)/(nd/n):4.1f}  {e1:3d}+{e2:<3d} | {ms/1e6:5.1f}")
 def cut(v, edges, labels, none="a none"):

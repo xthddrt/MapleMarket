@@ -1,6 +1,6 @@
 import sys; sys.dont_write_bytecode=True
 sys.path.insert(0,'../evaluate')
-import numpy as np, pandas as pd
+import numpy as np
 from sim import prep, store_price
 P=prep(); d=P['deals']
 print(d.groupby('kind').qty_items.describe())

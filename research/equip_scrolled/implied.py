@@ -9,40 +9,37 @@ forward and backward along the scrolls:
     chain(v, [x at level j]) = chain((v + s_x(t)) (1 + m_x,j), rest..)
 
   paths   which scrolls took isn't recorded (the game server gives the final stats, the success count and the slots
-          left). Every path that can make the copy counts (owner: "cheaper of all the paths possible"): k scrolls of
+          left). Every path that can make the copy counts, the cheapest prices it (owner): k scrolls of
           the type's families whose gains leave clean rolls seen on clean copies of the type (a stat whose base is 0
           never rolls); at most MAXALT, the likeliest (success rate x how much of the scroll sold, and how often clean
           copies roll that far). Each path has its own roll c, so its own clean base.
   b_c(t)  B(t) x R_c. B(t) the item's normal clean price then: the median of its last 50 earlier normal clean sales
           (3 or more; BMODE 1, the website formula's base: 25.0% overall against 25.4% with fair_simple's EW median,
-          BMODE 0, the typical copy 13.9% against 14.3%). No asks (owner, 2026-11-19: "drop all features incorporating
-          asks"). R_c is 1 for the normal roll; an odd roll (a valued stat off the item's
-          typical clean copy) gets its own R_c per item (owner: "find odd rolls base clean value"), also under the
-          chain of a scrolled copy (tried: the roll as a value per point on top of a scrolled copy, ROLL 1: worse,
-          29.2% vs 26.4%); a roll the item never sold: its nearest roll that sold (fewest roll points away, the normal
-          one included), then (1 + m)^(r / points) for the rest, the m of the type's most used scroll of that stat
-          (owner: "based on one scroll point"; "back out ... closest copies sold").
+          BMODE 0, the typical copy 13.9% against 14.3%). No asks (owner, 2026-11-19).
+          R_c is 1 for the normal roll; an odd roll (a valued stat off the item's typical clean copy) gets its own R_c
+          per item (owner), also under the chain of a scrolled copy (tried: the roll as a value per point on top of a
+          scrolled copy, ROLL 1: worse, 29.2% vs 26.4%); a roll the item never sold (owner): its nearest roll that sold
+          (fewest roll points away, the normal one included), then (1 + m)^(r / points) for the rest, the m of the
+          type's most used scroll of that stat.
   s_x(t)  the scroll's fair price then (central/fair_web, the exported fair_simple line).
   m_x,j   per equipment type and scroll (Lesser, Intermediate, Greater, Chaos each their own), rising with the level j
           (the successes before it, counted up to JCAP 5: above it the same m each step; long ladders overshot, Cromi
           31M sold 9.4M): log(1 + m) = a_x + b_family j, a slope per scroll family. A success on a copy that has
-          failed nothing yet and still has open slots ("on track") adds its own number per tier (per type) (owner: "m and d is
-          different per situation"; one m per scroll missed by 52%: a ladder's step is below the scroll's cost at the
-          bottom and x2.4 near the top, Work Gloves attack).
-  failures  a failed slot is a (1 - d) (owner: "any failed scroll is just a (1-d_item)"), by situation: the first
-          failure and each later one apart, on a scrolled copy and on a clean one, and the first on a clean copy per
-          odd roll (owner: "with each base, you estimate the m and d"). A copy's first failure wipes the shot at a
+          failed nothing yet and still has open slots ("on track") adds its own number per tier (per type) (owner;
+          one m per scroll missed by 52%: a ladder's step is below the scroll's cost at the bottom and x2.4 near the
+          top, Work Gloves attack).
+  failures  a failed slot is a (1 - d) (owner), by situation: the first failure and each later one apart, on a scrolled
+          copy and on a clean one, and the first on a clean copy per odd roll. A copy's first failure wipes the shot at a
           perfect copy: Work Gloves +1 crit clean 475k, one slot failed 44k, two 50k; scrolled copies with slots left
           and no failure yet were priced 82% too low with one d.
   open slots  x e^lam per slot still open on a scrolled copy (one number per type).
   u       each item's level per scroll family (its scrolled copies of that family x e^u); 0 for an item or family the
           type's fit hasn't seen.
-  No floor (owner: "ignore the floor logic"). Successes in the order 100% -> 60% -> 10% -> Chaos (the chain depends
-  on the order; which order players use isn't known).
+  No floor (owner). Successes in the order 100% -> 60% -> 10% -> Chaos (the chain depends on the order; which order
+  players use isn't known).
 
 The fit, per equipment type, all its items together (robust least squares in log price, soft L1, scale 0.35, on the
-earlier sales other than normal clean copies, which are B), at three levels (owner: "whole scroll ladder, whole
-equipment group ladder, item ladder etc and different pulls between them"):
+earlier sales other than normal clean copies, which are B), at three levels (owner):
   market  a per (tier, stat, weapon or armor) and b per (stat, weapon or armor): the weighted medians of a first fit
           of every type (one ladder for gloves' attack and a spear's had priced thin weapon types 30-50% low)
   type    a_x, b_family pulled toward the market's with N_TYPE (2) sales' worth; its d's and lam
@@ -76,9 +73,9 @@ EV = BL.EV
 LOW = {"WDEF", "MDEF", "HP", "MP"}   # their rolls don't make an odd base (low value; 12-42% of clean copies roll them)
 N0 = 0.5                             # an item level, own clean d and odd base weigh as much as this many sales against the type (tuned 2026-11-19: 0.5 25.9%, 1 26.4%, 2 26.8%, 4 27.9%, 8 29.2%)
 SCALE = 0.35                         # soft L1 scale, ln price
-MIN_B = 3                            # S needs this many earlier normal clean sales
-UNKNOWN_K = True                     # keep a copy read without its scroll count and with slots used (see _copy; owner, 2026-11-20: "older
-                                     # scrolled sales yes add it": a Fish Spear +15 sold at 438,888 before the scroll count was read)
+MIN_B = 3                            # B needs this many earlier normal clean sales
+UNKNOWN_K = True                     # keep a copy read without its scroll count and with slots used (see _copy; owner,
+                                     # 2026-11-20: a Fish Spear +15 sold at 438,888 before the scroll count was read)
 CLEAN_K0 = True                      # a copy read without its scroll count and with every slot left: 0 scrolls (False: left out)
 KEEP = 400                           # path search: the best partial paths kept per success
 MAXALT = 30                          # shortcut: at most this many paths per copy, the likeliest; raise if copies hit it
@@ -95,7 +92,7 @@ FIRST, STEP = 24, 12                 # hours: the first fit this long after the 
 
 
 def chain(b, steps, f, logD):
-    """V for one path: b, [(s, M)], f failed, log(1 - d). (The vectorised one is in Item.predict.)"""
+    """V for one path: b, [(s, M)], f failed, log(1 - d). (The vectorised one is in TypeFit.predict.)"""
     v = b
     for s, M in steps:
         v = (v + s) * M
@@ -268,7 +265,7 @@ def prepare(db, sales, scrolls, used):
         return True
 
     sales = [c for c in sales if path_of(c)]
-    # B: S from the normal clean sales before t
+    # B from the normal clean sales before t
     S_hist = collections.defaultdict(lambda: ([], []))
     for c in sales:
         ts, lp = S_hist[c["item"]]
@@ -297,7 +294,7 @@ class TypeFit:
       a     log(1 + m) of a success at level 0, per scroll (the type's ladder)
       b     its rise per level, per scroll family: log(1 + m) at level j = a + b j
       dd    log(1 - d) of a later failure on a scrolled / a clean copy, log value of an open slot on a scrolled copy,
-            log(1 - d) of the first failure on a scrolled / a clean copy
+            log(1 - d) of the first failure on a scrolled / a clean copy, a success's extra on track per tier (ONTRACK)
       u     per (item, scroll family): the item's level on that family's scrolled copies
       dc    per (item, odd roll): its own first failure on a clean copy (on top of the type's)
       rho   per (item, odd roll): log R_c, its clean base against B
@@ -480,8 +477,8 @@ def wmed(v):
 
 
 def price(c, fits, point):
-    """log V of one copy from its type's fit (an item, roll or scroll it hasn't seen: u 0, R_c by one scroll point,
-    the market's a): the lowest over its paths; None without B."""
+    """log V of one copy from its type's fit (an item, roll or scroll it hasn't seen: u 0, R_c from the nearest sold
+    roll and one scroll point, the market's a): the lowest over its paths; None without B."""
     if c["logB"] is None:
         return None
     if c["normal"]:
@@ -535,7 +532,6 @@ def price(c, fits, point):
 TIERS = ["Lesser", "Intermediate", "Greater", "Chaos"]
 FAM, TIER, UNITSTAT, POINT = {}, {}, {}, {}   # scroll id -> family / tier; family -> its stat; (type, stat) -> (sid, pts)
 MARKET = ({}, {})                              # the market's a and b of the last fit (price() falls back on them)
-
 
 
 def families(scrolls):

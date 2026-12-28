@@ -102,8 +102,8 @@ Server (central_server.py):
   OPEN STORE, store_open_confirm.png, `store_opened`, store_close_button.png, CLOSE STORE + store_close_confirm.png:
   all Windows-rendered text templates (0.8-0.9), untested on the Mac.
 - Trade (trade.py:41-75): trade_cancel_button.png, trade_mesos_row.png, trade_dialog_sure/success/qty.png,
-  trade_notice_buttons.png (O/X in (400,450,1366,740)); `trade_mesos_zero.png` matched exactly (tolerance 0): likely to
-  fail on the Mac's rendering (it passed live, 2026-10-16); trade_name_<name>.png needed per platform for every name (no OCR fallback; `_known` looks
+  trade_notice_buttons.png (O/X in (400,450,1366,740)); `trade_mesos_zero.png` matched exactly (tolerance 0; passed live
+  on the Mac 2026-10-16); trade_name_<name>.png needed per platform for every name (no OCR fallback; `_known` looks
   in templates/ and logs/trade_names/ only, no platform suffix); charinfo/notice names fall back to OCR and are learned
   per PC; name_tag_<name>.png per platform (`name_tag_at`, `TAG_TO_BODY`).
 - Movement used by money steps: Mac-checked by scraping (back_to_entrance, set_minimap, find_dot, walk_to_dot,

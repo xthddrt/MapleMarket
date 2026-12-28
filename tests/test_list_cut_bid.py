@@ -1,15 +1,15 @@
-"""The bid on the price our store would really list at (owner, 2026-12-14: "whatever the store lists thats the list price
-and we should accurately use that for our buy trigger. so all logic flow that way"; OWNER_DECISIONS 213, 219): the server
-asks the buy rule for every order at the price our store would list it at now, our list fair cut by the stores' rule
-(pricing.cut) when another seller's offer under it was read in the last 60 minutes (central_server._rule, from
-_judge_order and _judge_no_order): an item by pricing.units on its feed row, an equipment copy by equip_feed.decide_key
-on the buyers' table.
+"""The bid on the careful resale price (owner, 2026-12-14; OWNER_DECISIONS 213, 219): the server asks the buy rule for
+every order at our list fair, cut (pricing.cut) when another seller's offer under it was read in the last 60 minutes
+(central_server._rule, from _judge_order and _judge_no_order): an item by pricing.units on its feed row, an equipment copy
+by equip_feed.decide_key on the buyers' table. The checks' "list price" is that price, not our store's own, which starts
+at the blend (OWNER_DECISIONS 227).
 Offline: a temp server database, the feed and the equipment table stood in. Prints each check and ends with "FAILURES: n"."""
 import json
 import os
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -53,7 +53,7 @@ def rule(item, each, low, key=None, units=1, low30=None):
 
 
 REFUSED = "skipped: not a buy at our list price"
-# a scroll listed at 100,000: another offer at 96,000 in the 60 minutes, the store lists at 96,000 (at the offer)
+# a scroll of list fair 100,000: another offer at 96,000 in the 60 minutes, judged at 96,000 (at the offer)
 b100, b96 = P.bid("Scroll", 100_000.0), P.bid("Scroll", 96_000.0)
 mid = round((b96 + b100) / 2)
 w = rule(SCROLL, mid, 96_000)
@@ -163,23 +163,22 @@ eq2 = dict(eq, seller="Jo", seller_id=18)
 lows, refused = cs._judge_order(eq2)
 checks.append(("... an identical copy offered 10% under it: the list 5% under, the same price refused",
                (buyers.no_trip(refused), lows["list"], lows["cut"]), ("list_cut", round(c, 1), True)))
-# a no-order is judged the same way, for the Buyers tab (never taking the offer)
-nl = cs._judge_no_order({"item_id": SCROLL, "price": mid, "bundle_size": 1, "low_key": None, "seller_id": 19, "seller": "Kit",
-                         "units": 1})
+
+
+def no_order(price):
+    """A no-order judged the same way, for the Buyers tab (never taking the offer)."""
+    return cs._judge_no_order({"item_id": SCROLL, "price": price, "bundle_size": 1, "low_key": None, "seller_id": 19,
+                               "seller": "Kit", "units": 1})
+
+
+nl = no_order(mid)
 checks.append(("_judge_no_order: the same list price and verdict kept on a no-order", (nl["list"], nl["cut"]), (96_000.0, True)))
-few = dict(cs._feed_load()["rows"][SCROLL], n_sales=4)
+few = dict(rows[SCROLL], n_sales=4)
 real, cs._feed_load = cs._feed_load, lambda: {"rows": {SCROLL: few}, "fair": {}, "snapshot_ms": None}
-nl = cs._judge_no_order({"item_id": SCROLL, "price": 1_000, "bundle_size": 1, "low_key": None, "seller_id": 19, "seller": "Kit",
-                         "units": 1})
+nl = no_order(1_000)
 cs._feed_load = real
 checks.append(("... with which rule said no, for the tab's Refused table; none on one let through",
                ("fewer than 5 sales of the item known (4)" in nl.get("why", ""),
-                "why" in cs._judge_no_order({"item_id": SCROLL, "price": 1_000, "bundle_size": 1, "low_key": None,
-                                             "seller_id": 19, "seller": "Kit", "units": 1})), (True, False)))
+                "why" in no_order(1_000)), (True, False)))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -7,7 +7,6 @@ T0 = T_END - 0.5
 rows = []
 for (ch, rm), g in c.groupby(['channel', 'room']):
     t = g.t.values
-    tt = t[t >= T0 - 0.25]
     gaps = np.diff(t[t >= T0 - 0.5]) * 24
     rows.append(dict(channel=ch, room=rm, crawls_total=len(t), crawls_test=(t >= T0).sum(), first=t.min(), last_h_before_end=(T_END - t.max()) * 24,
                      med_gap_h=np.median(gaps) if len(gaps) else np.nan, max_gap_h=gaps.max() if len(gaps) else np.nan,
@@ -19,7 +18,6 @@ print('rooms with 0 crawls in test window:', (r.crawls_test == 0).sum())
 r.to_csv('room_cadence.csv', index=False)
 # share of test-window time each room is "observable": for a sale at time t to be seen, the room must be crawled after t.
 grid = np.linspace(T0, T_END, 49)
-obs = [(r_last := None) for _ in []]
 lasts = T_END - r.last_h_before_end / 24
 frac = [(lasts > t).mean() for t in grid]
 print('\nshare of rooms visited again after time t (t = hours since test start):')

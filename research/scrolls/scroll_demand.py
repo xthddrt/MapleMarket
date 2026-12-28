@@ -1,6 +1,6 @@
-"""Which stat scrolls sell (owner, 2026-10-12: "some items just don't sell ... cheap scrolls at good edge ... seemingly
-don't sell ... my intuition tells me that it is the scrolls that add offensive stats that sell the most"). On the frozen
-central snapshot (central/research.db, refresh_scalp.py) and the live feed's fair:
+"""Which stat scrolls sell (owner, 2026-10-12: cheap scrolls at a good edge seemingly don't; do the ones that add
+offensive stats sell the most?). On the frozen central snapshot (central/research.db, refresh_scalp.py) and the live
+feed's fair:
 
   per scroll and per stat group:
     units offered  = the distinct offers seen (seller, price), each at the most units it showed

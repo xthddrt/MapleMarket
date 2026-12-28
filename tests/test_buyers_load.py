@@ -1,6 +1,6 @@
-"""The Buyers tab's load (owner, 2026-12-11: "why does this page take so long to load each time i go into it"): a
-Trades row's final Last read is kept in ops' last_read, so a restart doesn't read the crawls again (27 s for 24 h with
-them on disk), and the equipment table is parsed again only when its file changes. No game, no server running.
+"""The Buyers tab's load (owner, 2026-12-11): a Trades row's final Last read is kept in ops' last_read, so a restart
+doesn't read the crawls again (27 s for 24 h), and the equipment table is parsed again only when its file changes.
+No game, no server running.
 
     python tests/test_buyers_load.py      ends with FAILURES: n
 """
@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP = tempfile.mkdtemp(prefix="mm_buyers_load_")
@@ -35,10 +36,4 @@ json.dump({"items": {"2": []}}, open(p, "w"))
 os.utime(p, (1, 1))
 checks.append(("... and again when it changes", cs._equip_table(), {"items": {"2": []}}))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

@@ -1,6 +1,6 @@
-"""One entry point for the buy / sell / shop decision (OR_PIPELINE.md): solve the steady-state LP (or_lp.py) on all the
-data and print the comparison table: flexible shops (with and without a search cost) and exactly one shop, with the
-buy factor b and the sell factor s by kind and fair band (owner, 2026-10-16).
+"""One entry point for the buy / sell / shop decision (OR_PIPELINE.md): solve the steady-state LP (or_lp.py) on the
+steady market (from day 2) and print the comparison table: flexible shops (with and without a search cost) and exactly
+one shop, with the list price r and the buy factor b by kind and fair band (owner, 2026-10-16).
 
     .venv-research/Scripts/python.exe research/optimize/or_run.py [--M 5e6] [--open 0.90] [--hours 0:213]
 

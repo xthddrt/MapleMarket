@@ -1,21 +1,20 @@
-"""Our buy level's whole history, of every item and equipment variant we buy, kept up by the 15-minute refresh (owner,
-2026-12-15: "green line should span for all items and variants and fair tab across its entire history not just 7 days";
-"include the updating of this buy line with each 15 min refresh ... as computationally efficient as possible to not slow
-down the refresh"; "anytime this buy order logic updates we have to update our refresh with it too (no backfill unless i
-say so but atleast going forward)").
-A line is buy_level.replay's points. Once, every line was worked out from its first sale by the rules of that day (make);
-since then each update only goes on from its end, by the rules of the moment: the rules are pricing.py's and equip_feed.py's
-own functions, so a change of them is in the next update by itself, and the past stays as it was drawn. The whole past
-again by today's rules: --again, on the owner's word only.
-buy_level.db, beside the database; nothing else reads it and nothing in it is a rule:
+"""Our buy level's whole history, of every item and equipment variant we buy, kept up after each 15-minute refresh (owner, 2026-12-15).
+A line is buy_level.replay's points. Each was worked out once from its first sale by the rules of that day (make; all of them
+last on 2026-12-25, OWNER_DECISIONS 331); since then an update only goes on from its end by the rules of the moment,
+pricing.py's and equip_feed.py's own functions: a change of them is in the next update by itself, and the past stays as it was
+drawn (owner: "no backfill unless i say so"). The whole past again by today's rules: --again, on the owner's word only.
+buy_level.db, beside the database; only the pages read it (through this module) and nothing in it is a rule:
   lv, at, old   each line: its newest points and the replay's state at its end (lv), what it has read and when it is to be
-                looked at next (at), its older points (old). Only a thing that could ever be bought has one (worth);
-                few: the sales of the others, how many and the dearest; asks: the serials of the offers a copy's line counts now, and the
-      moment before which looking at it finds nothing (buy_level.due)
+                looked at next (at), its older points (old). Only a thing that could ever be bought has one (worth)
+  few           the others: how many sales and the dearest
+  asks          the serials of the offers a copy's line counts now, and the moment before which looking at it finds nothing
+                (buy_level.due)
   li, sa        every offer and sale packed by item, by the 100,000 listings (or sales) they came in with: in the database
-                one busy item's offers are spread over 7 GB (the Blue Sauna Robe's week took two minutes to read)
+                one busy item's offers are spread over 7 GB (a week of one took two minutes to read)
+  fr            the Fair tab's items' fair drawn again, up to when that was done (fairs, redrawn)
+  meta          how far it all is, what is still to do, and when each version of the buy rules came into the lines ("rules")
 
-    python level_store.py --db central.db --store buy_level.db --ops ops.db --state sales_fair.db --feed feed_cl.json [--rest 0.5] [--again]
+    python level_store.py --db central.db --store buy_level.db --ops ops.db --state sales_fair.db --feed feed_cl.json [--fair fair_web] [--rest 0.5] [--again]
 Run by the server after each refresh, in a process of its own at low priority (central_server.levels_loop): the refresh
 doesn't wait for it. Standard library only."""
 import argparse
@@ -45,28 +44,12 @@ FLOOR = "floor"    # the key of the NX pieces' least fair (the palette coupon's 
 NEW_MOST = 300     # points in a line's newest part before they join the older ones
 STATE = "1"        # the replay state's shape (buy_level.Item, Copy): another one is worked out again from the first sale, the
 #                    points drawn so far staying as they are
-# Once (meta "late"): the lines of every item our ledgers' old sales came into on 2026-12-16 at 07:21 CST (own_sales.py, 3,290
-# at once), worked out again from there on: each had been put last, as if just sold, and not at its own time, so an old price
-# bent the line (the name tag ring's, 4.8M for 7.5M). The points before it stay.
+# 2026-12-16 07:21 CST: our ledgers' old sales (own_sales.py, 3,290 at once) came in then, each put last instead of at its own time,
+# so old prices bent the lines (OWNER_DECISIONS 262). late works them out again from here on, once.
 LATE = 1797427260000
-# Once (meta "thin"): the lines of the equipment copies of 1 or 2 identical sales, bought at 1/3 or 2/3 of the bid since
-# buy_level.SHARE_FROM (OWNER_DECISIONS 302, 2026-12-19; 3 sales were needed before, so they had none: "few"), made from
-# their first sale like any new line, the rule of its time at each moment (no level under 3 sales before it), so the
-# Variants tab draws their fair and bid lines (owner: "for bid line and fair line we should show them both for equipment
-# variants now that we are trading them if they even have 1 sale identical"). THIN_S: the seconds of it an update, the
-# rest at the next (the next update doesn't wait on this one)
-THIN_S = 300
-# Once (meta "held"): the lines of the owner's 3 held items (trade_items.held_key: the ring, the scepter, the Work Gloves copy),
-# drawn by their hold rule (buy_level.held_level, why "held") from 2026-12-19 12:09 UTC on, worked out again from their first
-# "held" point by the formula, as any item's line: the line is the formula's for every item, the held ones too (owner,
-# 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we have for all items. which is the formula.
-# so even the held items list will show that line", then "so redraw the lines for the 3 held items"). The points before
-# stay (the formula's already)
-# On 2026-12-25 every line was drawn again from its first sale by one pair of medians without the outliers for the fair and the bid
-# (OWNER_DECISIONS 331; the lines as drawn before, kept dashed for some hours, went on the owner's word: 334). The Fair tab's items are
-# in fr: their fair as every refresh would have shown it (fair_formula.line), the refresh's own points going on after it; all of them
-# once more by the rule of now when FAIR_LINES is another number than their meta "fr_by" (the owner's word only; 2: by the 25% pull,
-# "go back in time and refit everything for all items in terms of their fairs", 337).
+THIN_S = 300       # seconds an update spends on thin's lines, the rest at the next: so the next one isn't held up
+# The rule the Fair tab's lines (fr) were drawn by: with another number than their meta "fr_by" all of them are drawn once more (the
+# owner's word only; 2: the 25% pull, OWNER_DECISIONS 337).
 FAIR_LINES = 2
 SIGMA_LAST, SIGMA_LEAST, SIGMA_NONE = 50, 10, 0.1   # (the band: research/lean/sales_fair.sigma)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,7 +75,7 @@ SALES = """SELECT x.id, x.item_id, x.unit_price, x.bundle_size, julianday(x.seen
 
 
 def _ms(jd):
-    return None if jd is None else int(round((jd - 2440587.5) * B.DAY))
+    return None if jd is None else round((jd - 2440587.5) * B.DAY)
 
 
 def open_store(path):
@@ -192,18 +175,18 @@ def sale_ref(db, sid):
     return list(r) if r else None
 
 
-def fill(db, s, rest=0.0, log=print, most=None):
+def fill(db, s, rest=0.0, log=print):
     """Every whole CHUNK of new listings and sales into the store (the first time all there are); rest: seconds slept for
-    each second worked (the server's two processors answer the orders); most: chunks at most (a test's)."""
+    each second worked (the server's two processors answer the orders)."""
     if meta(s, "version") != VERSION:
         s.executescript("DELETE FROM li; DELETE FROM sa; DELETE FROM meta;")
         set_meta(s, "version", VERSION)
-    k, n = Packer(db), 0
-    for tab, add, sql in (("sales", "sale", SALES + "x.id > ? AND x.id <= ? ORDER BY x.id"), ("listings", "offer", LISTINGS + "l.id > ? AND l.id <= ? ORDER BY l.id")):
-        t2 = {"sales": "sa", "listings": "li"}[tab]
+    k = Packer(db)
+    for tab, t2, add, sql in (("sales", "sa", "sale", SALES + "x.id > ? AND x.id <= ? ORDER BY x.id"),
+                              ("listings", "li", "offer", LISTINGS + "l.id > ? AND l.id <= ? ORDER BY l.id")):
         top = tops(db)[tab == "sales"]
         last = meta(s, t2, 0) or (db.execute(f"SELECT MIN(id) FROM {tab}").fetchone()[0] or 1) - 1
-        while top - last >= CHUNK and (most is None or n < most):
+        while top - last >= CHUNK:
             t0, upto = time.time(), last + CHUNK
             for r in db.execute(sql, (last, upto)):
                 getattr(k, add)(*r)
@@ -212,14 +195,13 @@ def fill(db, s, rest=0.0, log=print, most=None):
             s.executemany(f"INSERT INTO {t2} VALUES (?, ?, ?)", rows)
             set_meta(s, t2, upto)
             s.execute("COMMIT")
-            last, n = upto, n + 1
+            last = upto
             log(f"{tab} to {upto:,} of {top:,}: {len(rows):,} items in {time.time() - t0:.1f} s")
             time.sleep(rest * (time.time() - t0))
         set_meta(s, t2 + "_top", top)
-        if top - last < CHUNK:
-            set_meta(s, t2 + "_ready", True)
-            if not meta(s, t2):
-                set_meta(s, t2, last)
+        set_meta(s, t2 + "_ready", True)
+        if not meta(s, t2):
+            set_meta(s, t2, last)
 
 
 def renumbered(db, s, log=print):
@@ -303,13 +285,12 @@ def offers_of(packed, iid, ck, perm, after=0):
         for rid, sc, price, bundle, f, sk, c in e["r"]:
             if rid <= after or (f & 2 and item in perm):
                 continue
-            t = e["sc"][sc][1]
+            _, t, _, _, first = e["sc"][sc]
             if ck is not None and (c is None or e["st"][c][0] != ck):
                 if sk and not f & 1:
                     other.append((t, sk))
                 continue
             pe = low_offers.price_each(item, price, bundle)
-            _, _, _, _, first = e["sc"][sc]
             if first and not f & 1 and pe is not None:
                 out.append((t, 1, "quote", rid, math.log10(pe), sk, pe))
             if item == iid:   # (the hour's offers go by the id; the two medians by the item)
@@ -320,9 +301,8 @@ def offers_of(packed, iid, ck, perm, after=0):
 
 
 def history(db, s, perm, iid, ck):
-    """One equipment copy's whole past for the Variants tab (owner, 2026-12-15: "when i try to click full history or 30
-    days the window doesn't actually widen"): ([(t, price each, seller, serial key)] its sales, [(t, price each)] the
-    quotes), from the packed rows and the newest of the database; None: no such item."""
+    """One equipment copy's whole past for the Variants tab: ([(t, price each, seller, serial key)] its sales, [(t, price
+    each)] the quotes), from the packed rows and the newest of the database; None: no such item."""
     got = same_ids(db, iid)
     if got is None:
         return None
@@ -335,9 +315,8 @@ def history(db, s, perm, iid, ck):
 
 def lifetime(db, s, perm, was=None, step=20_000):
     """{"item id|copy key": the mesos of every sale of that equipment copy, the chart's sales (sales_of's rules)} for the
-    Variants tab (owner, 2026-12-15: "a column which is total lifetime mesos. not just 7days"): the packed sales (~2 s) and
-    the newest of the database, `step` at a time (~3,000 a second on the server's disk: 74,000 took 25 s). was: the last
-    call's {} (kept up to date here): only the sales since are read while no chunk was packed since."""
+    Variants tab: the packed sales (~2 s) and the newest of the database, `step` at a time (~3,000 a second on the server's
+    disk). was: the last call's {} (kept up to date here): only the sales since are read while no chunk was packed since."""
     sa, top = meta(s, "sa", 0), tops(db)[1]
     was = {} if was is None else was
 
@@ -446,7 +425,7 @@ class Items:
 def worth(kind, n, top):
     """Whether a thing of n sales, the dearest at top each, could ever be bought: enough of them (the kind's "least": an
     equipment copy from 1 since OWNER_DECISIONS 302), and (a kind that goes by the lower of its two medians never pays more
-    than its dearest sale would bring) one that leaves our profit."""
+    than its dearest sale would bring, but for an NX piece on its least fair: not looked at here) one that leaves our profit."""
     return n >= P.KINDS[kind]["least"] and (P.KINDS[kind]["fair"] != "lower" or P.bid(kind, top, 1.0, fair=top) > 0)
 
 
@@ -471,7 +450,7 @@ def key_of(iid, ck):
     return f"{iid}|{ck}" if ck is not None else str(iid)
 
 
-def whole(db, s, ops, items, t, ck, until, floor, ps, pl, top, keep=None):
+def whole(s, ops, items, t, ck, until, floor, ps, pl, top, keep=None):
     """A line from the thing's first sale on, kept (a new thing's, or every one's once: make). ps, pl: its item's packed
     sales and offers; top: (the listing, the sale) they go up to; keep: (the points drawn already, until when)."""
     ev, other = sales_of(ps, ck, items.perm)
@@ -496,7 +475,7 @@ def further(db, s, ops, items, key, t, ck, until, floor, new, rules=False):
     li, sa, od, made, look, shape, state, kept = s.execute("SELECT at.li, at.sa, at.od, at.made, at.look, lv.shape, lv.state, lv.new FROM at JOIN lv ON "
                                                            "lv.key = at.key WHERE at.key = ?", (key,)).fetchone()
     if shape != STATE:
-        return whole(db, s, ops, items, t, ck, until, floor, rows_of(db, s, "sa", t["name"], t["ids"], 0, new.sa),
+        return whole(s, ops, items, t, ck, until, floor, rows_of(db, s, "sa", t["name"], t["ids"], 0, new.sa),
                      rows_of(db, s, "li", t["name"], t["ids"], 0, new.li), (new.li, new.sa), (points(s, key), made))
     (m, at), kept = pickle.loads(zlib.decompress(state)), json.loads(kept)
     at = at if look is None else look   # (the looks since the state was written changed nothing: below)
@@ -521,17 +500,17 @@ def further(db, s, ops, items, key, t, ck, until, floor, new, rules=False):
         s.execute("UPDATE asks SET due = ? WHERE key = ?", (B.due(m, at), key))
         return
     full = len(kept) > NEW_MOST
-    put(s, key, t["iid"], m, at, kept[:-1] if full else None, kept[-1:] if full else kept, *(max(a, b) for a, b in ((li, new.li), (sa, new.sa))), od, until)
+    put(s, key, t["iid"], m, at, kept[:-1] if full else None, kept[-1:] if full else kept, max(li, new.li), max(sa, new.sa), od, until)
 
 
 def floor_of(db, s, ops, items, until, new=None):
-    """at ms -> the least fair of an NX piece then (the line FLOOR, made or brought up to `until` first)."""
+    """at ms -> the least fair of an NX piece then (the line FLOOR: made first if there is none, with `new` brought up to `until`)."""
     t = items.get(B.COUPON)
     if t is None:
         return None
     if s.execute("SELECT 1 FROM at WHERE key = ?", (FLOOR,)).fetchone() is None:
         top = tops(db)
-        whole(db, s, ops, items, t, None, until, FLOOR, rows_of(db, s, "sa", t["name"], t["ids"], 0, top[1]), rows_of(db, s, "li", t["name"], t["ids"], 0, top[0]), top)
+        whole(s, ops, items, t, None, until, FLOOR, rows_of(db, s, "sa", t["name"], t["ids"], 0, top[1]), rows_of(db, s, "li", t["name"], t["ids"], 0, top[0]), top)
     elif new is not None:
         further(db, s, ops, items, FLOOR, t, None, until, FLOOR, new)
     pts = points(s, FLOOR)
@@ -558,7 +537,7 @@ def make_item(db, s, ops, items, iid, until, floor, only=None, keep=None):
         if pl is None:
             pl = rows_of(db, s, "li", t["name"], t["ids"], 0, top[0])
             by = split(ps, pl) if t["equip"] and only is None else None
-        whole(db, s, ops, items, t, ck, until, floor if t["piece"] else None, *(by(ck) if by else (ps, pl)), top, (keep or {}).get(key))
+        whole(s, ops, items, t, ck, until, floor if t["piece"] else None, *(by(ck) if by else (ps, pl)), top, (keep or {}).get(key))
         s.execute("DELETE FROM few WHERE key = ?", (key,))
         n += 1
     return n
@@ -617,7 +596,8 @@ def split(ps, pl):
 
 # ---------- the update ----------
 def late(db, s, ops, items, rest, log=print):
-    """LATE's repair, an item at a time (meta "late": those still to do, so a stop goes on where it was)."""
+    """LATE's repair, once: the lines of every item those sales came into, worked out again from LATE on, the points before it
+    staying; an item at a time (meta "late": those still to do, so a stop goes on where it was)."""
     todo = meta(s, "late")
     if todo is None:
         ids = {int(i) for (i,) in db.execute("SELECT DISTINCT l.item_id FROM scans c CROSS JOIN listings l ON l.scan_id = c.id WHERE c.source = 'own'") if i}
@@ -650,8 +630,9 @@ def late(db, s, ops, items, rest, log=print):
 
 
 def held(db, s, ops, items, rest, log=print):
-    """The held items' lines again from their first "held" point on (meta "held": the items still to do, so a stop goes on
-    where it was)."""
+    """Once: the held items' lines, drawn by their hold rule (buy_level.held_level, why "held") from 2026-12-19 on, worked out again
+    by the formula from their first "held" point on: the line is the formula's for every item (owner, 2026-12-21; OWNER_DECISIONS
+    307). The points before it stay. Meta "held": the items still to do, so a stop goes on where it was."""
     todo = meta(s, "held")
     if todo is None:
         todo = sorted({i for k, i in s.execute("SELECT key, item FROM at WHERE key != ?", (FLOOR,)) if trade_items.held_key(i, k)})
@@ -684,8 +665,9 @@ def held(db, s, ops, items, rest, log=print):
 
 
 def thin(db, s, ops, items, rest, log=print, most=THIN_S):
-    """THIN's lines, an item at a time (meta "thin": those still to do, so a stop goes on where it was), for at most `most`
-    seconds an update."""
+    """Once: the lines of the equipment copies of 1 or 2 identical sales, bought since buy_level.SHARE_FROM (OWNER_DECISIONS 302;
+    3 were needed before, so they were in few), made from their first sale by the rule of its time at each moment. An item at a
+    time (meta "thin": those still to do, so a stop goes on where it was), for at most `most` seconds an update."""
     todo = meta(s, "thin")
     if todo is None:
         few = [(int(k.split("|", 1)[0]), n, top) for k, n, top in s.execute("SELECT key, n, top FROM few WHERE key LIKE '%|%'")]
@@ -749,8 +731,7 @@ def advance(db, s, ops, items, rules=False, log=print):
 
     def came(key, t, iid, ck, live):
         """Whether something came in for this line. live: one with offers that count: a copy among them seen again as another copy type
-        (its serial with other stats) is out of it, too; the other copies' offers of the item are nothing to it (until 2026-12-25 each
-        of them had every line of the item worked through: 6,300 of 8,400 an update for what came in of ~1,000 copies)."""
+        (its serial with other stats) is out of it, too. The other copies' offers of the item are nothing to it."""
         if not any(i in new.items for i in t["ids"]):
             return False
         if not t["equip"]:

@@ -1,6 +1,5 @@
 """Compare the all-key clean-room run with the engine's items_default.csv and trades_default.csv."""
 import sys
-import numpy as np
 import pandas as pd
 pd.set_option('display.width', 250); pd.set_option('display.max_rows', 300)
 B = '/Users/sallyliu/MapleMarket/research/backtest/'

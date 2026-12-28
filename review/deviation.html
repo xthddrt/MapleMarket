@@ -5,12 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deviation · MapleStory Market</title>
 <style>
-  /* the look of fair.html / factors.html */
+  /* the look of fair.html */
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
-    --accent: #3987e5; --ok: #0ca30c; --okbg: #1f3a2a; --bad: #e66767; --chip: #262624;
-    --add: #c98500; --addbg: #3a2c12; --drop: #898781; --dropbg: #2a2a28;
-    --hover: #242422; --sel: #1f2f45; --on-ink: #121212; --okchip: #17321c; --badchip: #3d1f1f; --stats: #c3c2b7; --imgbg: #0d0d0d; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
+    --ok: #0ca30c; --okbg: #1f3a2a; --bad: #e66767; --on-ink: #121212; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -27,19 +25,6 @@
   .muted { color: var(--muted); }
   .bar { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
   .bar label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-  .rule { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--bg); transition: opacity .15s; }
-  .rule.off { opacity: .45; }
-  .rhead { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 14px; cursor: pointer; }
-  .rhead input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-  .tag { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
-  .rdesc { margin: 6px 0 10px; font-size: 12px; color: var(--muted); }
-  .rnote { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
-  .rfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 10px; }
-  .rfields label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
-  .rfields input[type=number] { width: 100%; }
-  .cond { display: grid; grid-template-columns: 1fr 76px auto; gap: 8px; align-items: center; font-size: 13px; }
-  .cond input[type=number] { width: 76px; }
   .rulefoot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
   #ruletext { color: var(--muted); }
   input[type=search], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
@@ -50,7 +35,6 @@
   .cmp th, .cmp td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
   .cmp th { color: var(--muted); font-weight: 600; font-size: 12px; position: static; cursor: default; }
   .cmp th.l, .cmp td.l { text-align: left; }
-  .cmp td.up { color: var(--ok); } .cmp td.down { color: var(--bad); }
   .tblwrap { overflow-x: auto; }
   .tbl { max-height: 72vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .tbl table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -134,14 +118,14 @@ const COLS = [
   ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["pk", "Kind", "l"], ["price", "Price each"], ["units", "Qty"], ["fair", "Fair"],
   ["cut", "New item cut"], ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"],
   ["bid", "Bid"], ["buys", "Rule buys"], ["profit", "Profit each"], ["roi", "ROI"], ["s24", "Sales 24 h"], ["sold", "Sold"]];
-// The buy rule's numbers (pricing.py: FEE, and each kind's cap, minimum profit and sales needed in KINDS): the export's
-// meta.rule (export_deviation.rule_meta), else these, pricing.py's of 2026-12-14. They change at the owner's word, in
-// pricing.py alone; the page takes them from the data.
+// The buy rule's numbers for data without meta.rule (export_deviation.rule_meta): pricing.py's FEE, and each kind's cap,
+// minimum profit and sales needed (KINDS). Changed there, change them here too (tests/test_etc_trading.py compares the
+// kinds, not the fee).
 let RULE = {fee: 0.03, kinds: {NX: {cap: 0.80, min_profit: 10000, sales: 5}, Scroll: {cap: 0.80, min_profit: 20000, sales: 5},
                                Use: {cap: 0.80, min_profit: 20000, sales: 5}, Etc: {cap: 0.80, min_profit: 20000, sales: 5},
                                Stars: {cap: 0.80, min_profit: 80000, sales: 5}}};
-// A row's pricing kind (the export's last column, pkind); a file made before it had one: by how the item is sold (its
-// kind letter: S stackable, N NX piece, E Etc and Use, R stars and bullets, O the owner's additions)
+// The pricing kind of a row without one (pkind; an older file), by its kind letter: S stackable, N NX piece, E Etc and
+// Use, R stars and bullets, O the owner's additions
 const LETTER_KIND = {S: "Scroll", N: "NX", E: "Etc", R: "Stars", O: "NX"};
 const KIND_LABEL = {NX: "NX", Scroll: "Scroll", Use: "Use", Etc: "Etc", Stars: "Stars / bullets"};
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (cheapest against fair first: owner, 2026-11-19)
@@ -150,16 +134,15 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const val = (r, k) => k === "pf" ? r.price / r.fair : r[k] ?? -Infinity;
 const local = s => s ? new Date(s).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
 // pricing.store_price: the price our store shows for a list price, ROUNDED DOWN to 3 leading digits followed by 9s
-// (188,600 -> 187,999; 47,682 -> 47,599; 5,996 -> 5,989; under 1,000 the whole mesos)
+// (188,600 -> 187,999; 5,996 -> 5,989; under 1,000 the whole mesos)
 function storePrice(p) {
   p = Math.trunc(p);
   const step = Math.pow(10, Math.max(String(p).length - 3, 0));
   return step === 1 ? Math.max(1, p) : Math.floor((p + 1) / step) * step - 1;
 }
-// pricing.bid: the most the rule pays for one unit of a kind K ({cap, min_profit}) our store would list at listPrice:
-// the lower of cap x list price x the chance it sells (the row's, the Fair table's now; OWNER_DECISIONS 224) and what
-// leaves the minimum profit at our store's price after the fee, both on the list price x share (a new item's: the row's
-// cut, pricing.new_share); 0: never a buy
+// pricing.bid: the most the rule pays for one unit of a kind K ({cap, min_profit}) our store would list at listPrice;
+// 0: never a buy. share: the part of its list price a new item is bid on (pricing.new_share; 1: no cut). chance: the
+// chance it sells, the Fair table's now, not when the offer was seen (OWNER_DECISIONS 224)
 function bidOf(K, listPrice, share = 1, chance = 1) {
   const lp = (listPrice || 0) * share;
   return lp > 0 ? Math.max(0, Math.min(K.cap * lp * chance, (1 - RULE.fee) * storePrice(lp) - K.min_profit)) : 0;
@@ -183,8 +166,7 @@ function totals(rows) {
   }
   return {n, spent, atFair, atList};
 }
-// (a Sold view: the window's sales, most never seen listed; any other: the offers seen listed, what we could have bought.
-//  Owner, 2026-11-26: "all sold including what we haven't seen before and ones we would have bought")
+// (a Sold view: the window's sales, most never seen listed; any other: the offers seen listed. Owner, 2026-11-26)
 const soldView = () => $("show").value.startsWith("sold");
 function summary() {   // (each kind's numbers and what the rule buys of it, then of all)
   const sold = soldView(), R = DATA.filter(r => !!r.sold === sold && r.buys);

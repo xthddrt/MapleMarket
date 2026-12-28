@@ -6,9 +6,10 @@ counterpart of tools/mac_probe.py.
 Reports: the X session (Xorg or XWayland), where idle time comes from, the input warning and the look in use
 ("look" in config.local.json: "mac" = the Mac's Wine-drawn pictures and font shapes, "win" = Windows'); the game's
 candidate windows and the one game_io picks, its client area; a screenshot (saved in OUT) and how long it takes; every
-template's best score on it, with the Windows and the Mac picture side by side where both exist (the higher one is how
-this PC's Wine draws it); the minimap, map name, shop signs and boxes as the scraper reads them; and, if a shop window
-is open, whether every name and price reads exactly with this look (run again with MM_READ_AS=win or =mac to compare).
+template's best score on it (a Mac picture with no Windows one left out), with the Windows and the Mac picture side by
+side where both exist (the higher one is how this PC's Wine draws it); the minimap, map name, shop signs and boxes as
+the scraper reads them; and, if a shop window is open, whether every name and price reads exactly with this look (run
+again with MM_READ_AS=win or =mac to compare).
 """
 import glob
 import os

@@ -1,6 +1,6 @@
-"""Backfill of our store's listings (owner, 2026-10-17: "use all sales data we have"): every store opening in this PC's
-local runner logs (logs/crawl_*.log), with what was put in the store (the ADDED lines: item, units, price) and the
-stock record it sent at that opening ("stock recorded (store opening (before listing)): U units of N items"), so
+"""Backfill of our store's listings (owner, 2026-10-17): every store opening in this PC's local runner
+logs (logs/crawl_*.log), with what was put in the store (the ADDED lines: item, units, price) and the stock record it
+sent at that opening ("stock recorded (store opening (before listing)): U units of N items"), so
 research/optimize/bt_store_sales.py can pair each opening with its record on the server (central/ops.db inventory) and
 the next one: what was listed, at what price, and what sold. Writes research/optimize/store_history_<machine>.json
 (commit and push it). Read-only on the logs.

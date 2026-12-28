@@ -17,7 +17,6 @@ OUT = D + "agents/audit/"
 os.makedirs(OUT, exist_ok=True)
 C = collections.Counter
 CUT = ml.ts("2026-12-09T16:17:00Z")
-CRASH = (ml.ts("2026-12-08T18:00:00Z"), ml.ts("2026-12-09T18:00:00Z"))
 
 def okey(seller, iid, each, serial): return f"{(seller or '').lower()}|{iid}|{serial or round(each, 2)}"   # buyers.offer_key
 
@@ -77,8 +76,7 @@ for e in edge:
         w = e["why"] or ""
         cls, why = ("noorder", "sold before we read it") if "sold before" in w else ("noorder_skip", re.sub(r" \(\d+\)", "", w)[:45])
     prior = [o for o in okeys.get(e["key"], []) if -86400 <= o["t"] - t <= 60]   # an order of the same offer up to a day before
-    if cls == "unsold":
-        if e["key"] in okeys: continue          # it is its order: counted there
+    if cls == "unsold" and e["key"] in okeys: continue   # it is its order: counted there
     lows = json.loads(e["lows"]) if e.get("lows") else None
     d = {"src": cls, "id": e["rid"], "t": t, "ep": ep, "item_id": e["item_id"], "item": e["name"], "star": e["kind"] == "stars", "kind": e["kind"],
          "seller": e["seller"], "seller_id": None, "channel": e["channel"], "room": e["room"], "machine": None, "cls": cls, "why": why,

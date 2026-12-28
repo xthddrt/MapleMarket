@@ -7,7 +7,7 @@ non-NX keys from fold start + 4 h; the absorbed share of the step at +1/2/4/6/8 
 are harness/folds.py, shared with work_v3/validate_v3.py (code review 4.3). Since then both probe copies are
 prepared with the fold's t_known_max (this file's own copy left it unset on the shifted copy).
 
-    $PY validate.py '{"tau_out_h": 0.5}' [name]       # one configuration, both folds -> logs/validate.jsonl
+    $PY validate.py '{"tau_out_h": 0.5}' [name]       # one configuration, both folds -> work/validate.jsonl
 """
 import json
 import os

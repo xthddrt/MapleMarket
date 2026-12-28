@@ -128,8 +128,8 @@ def build_queries(ev, rebuild=False):
 
 
 def check_window(ev, Q):
-    """The events end at T_END and the queries lie in [T_START - 1 s, T_END] (raise, not assert: holds under
-    python -O). Catches a cache built from another snapshot or window (code review 2.3)."""
+    """The events end by T_END (data.check_window) and the queries lie in [T_START - 1 s, T_END] (raise,
+    not assert: holds under python -O). Catches a cache built from another snapshot or window (code review 2.3)."""
     data.check_window(ev.sales, ev.quotes)
     s, g = Q['sales'], Q['grid']
     if len(s) and not (s.t.min() >= T_START - ONE_SECOND - 1e-9 and s.t_known.max() <= T_END + 1e-9):
@@ -189,7 +189,7 @@ def run_forecaster(f, ev, flat, verbose=True):
     t0 = time.time()
     out = []
     full = getattr(f, 'dist', 'lognormal') == 'normal_mesos'
-    for i, (k, g) in enumerate(flat.groupby('key', sort=False)):
+    for k, g in flat.groupby('key', sort=False):
         times = g.t.values
         if full:
             fair, sig, mu, sd = f.predict_full(k, times)

@@ -1,5 +1,4 @@
-"""The game's "You cannot access the game" popup, which a maintenance shows first (the Mac, 2026-10-15 09:00; owner: "there is a maplestory popup that shows it is in
-maintainence. scan it and log it so you know for future reference").
+"""The game's "You cannot access the game" popup, which a maintenance shows first.
 
 When the game world goes down for maintenance, the game's own window is replaced by a small window of the game app
 (on the Mac: app "MapleStory Classic World", title "MapleStory", 344 x 175 points) saying:
@@ -15,12 +14,10 @@ Its picture: templates/maintenance_popup_mac.png. What to do (owner, 2026-10-15)
 which opens a browser page) and keep trying to get back in until the game is up again, without waiting for the owner.
 The popup alone doesn't say which of its three reasons it is: it's closed and the launcher opened again at once
 (login.ensure_in_game; after a PLAY, account_recover_mac._launch). Only the launcher's "The game is currently under
-maintenance" counts as one (seen): the login's next round is then at :10 or :40 of the hour (next_try). (Owner,
-2026-12-17: "what does white popup do then. retry launcher?".) Every sighting: logged, its picture saved
-(captures/<day>/maintenance/), an alert ("game_popup").
+maintenance" counts as one (seen): the login's next round is then at :10 or :40 of the hour (next_try). Every popup:
+logged, its picture saved (captures/<day>/maintenance/), an alert ("game_popup").
 
-The Mac and Linux only for now (find() returns None on Windows); the Windows PCs may see the same box in a window of
-their own.
+The Mac and Linux only (find() returns None on Windows, which may show the same box in a window of its own).
 """
 import os
 import sys
@@ -30,15 +27,12 @@ import cv2
 
 WORDS = ("downformaintenance", "cannotaccessthegame")   # (as OCR reads it: the spaces dropped)
 MAX_W, MAX_H = 600, 400   # the popup is far smaller than the game's 1366 x 768 window
-LAST_SEEN = [0.0]   # when the launcher last said the game is under maintenance: login.ensure_in_game waits
-#                     for TRY_AT only after it, 5 min otherwise (owner, 2026-11-28)
-TRY_AT = (10, 40)   # the minutes of every hour it tries to get back in at while the maintenance lasts (owner, 2026-12-17: "it
-#                     should try to log in again at the :10 and :40 time rather than just a random 30min interval from
-#                     last try"; it was 30 min after each round)
+LAST_SEEN = [0.0]   # when the launcher last said the game is under maintenance: only then login.ensure_in_game waits for TRY_AT
+TRY_AT = (10, 40)   # the minutes of every hour it tries to get back in at while the maintenance lasts (owner, 2026-12-17)
 
 
 def seen():
-    """Maintenance seen now (its popup closed, or the launcher's "under maintenance")."""
+    """The launcher says "under maintenance" now (the popup alone doesn't count: it has other reasons too)."""
     LAST_SEEN[0] = time.time()
 
 

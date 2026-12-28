@@ -5,11 +5,10 @@ the one before. A listing without a sale is censored at the midpoint between its
 (the same convention as the sale time; at its last look when there is no next look). Kaplan-Meier P(sold within h)
 per price bucket and kind (stackable per store18_peritem.stackable(), NX pieces, equipment pieces). Read-only.
 
-Code review 1.12 OPT-5 (2026-10-10): non-sales were censored at the NEXT look while sales sat at the midpoint (12 h
-sell probability 8-12 points too low), relisted_then_sold counted as censored, the kind ignored max_stack, and fair_v3
-was fitted on data up to T - 0.5 (inside the window). Now: midpoint censoring, relisted_then_sold is a sale, kinds from
-stackable(), fair_v3 fitted on data before T - 1.0. Review 2.3/2.4: reads quote_book.read_events() (MM_TAG) and
-refuses a table not stamped for this snapshot; writes sell_curve.csv[.TAG] / sell_curve_listings.pkl[.TAG] stamped.
+fair_v3 is fitted on data before T - 1.0 (before the window). Results from before code review 1.12 OPT-5 (2026-10-10)
+censored non-sales at the NEXT look (12 h sell probability 8-12 points too low) and relisted_then_sold, ignored
+max_stack in the kind and fitted fair_v3 inside the window. Review 2.3/2.4: reads quote_book.read_events() (MM_TAG)
+and refuses a table not stamped for this snapshot; writes sell_curve.csv[.TAG] / sell_curve_listings.pkl[.TAG] stamped.
 """
 import os
 import sys
@@ -23,7 +22,7 @@ for p_ in (RESEARCH, os.path.join(RESEARCH, "fairprice"), os.path.join(RESEARCH,
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 import mm_paths                              # noqa: E402
-import quote_book                            # noqa: E402  (quote_events_path)
+import quote_book                            # noqa: E402
 from fair_v3 import FairModel                # noqa: E402
 from store18_peritem import stackable        # noqa: E402
 

@@ -150,7 +150,6 @@ Mushroom Spore's line went to 138,316 for a day after one bait sale (its fair is
 ## Limits
 
 - Offers come from two of the fleet's scrapers; sales are complete.
-- The equipment model prices a copy only from 3+ identical sales: 8,977 sales of unpriced copies aren't judged.
 - One week, which included the Black Friday event.
 
 ## Run it again

@@ -17,8 +17,8 @@ window manager to decorate the windows" off) the frame is inside the X window: m
 wide, 768 + title bar + border high). "linux_client_offset": [x, y] in config.local.json sets the client area's offset
 inside the X window instead.
 
-Screenshots: XGetImage of the game's own window (~5 ms for 1366 x 768, pixel-exact), not of the screen: under XWayland
-a screenshot of the screen is black. Other windows over the game don't show in it on a compositing desktop.
+Screenshots: of the game's own window, pixel-exact (MIT-SHM, xshm.py; else XGetImage), not of the screen: under
+XWayland a screenshot of the screen is black. Other windows over the game don't show in it on a compositing desktop.
 
 Mouse and keys: XTest (as a real device: the game under Wine can't tell them apart). Wine turns the X key events into
 the Windows VK codes the game reads (arrows as extended keys) and makes double-clicks itself from the timing (its
@@ -93,8 +93,7 @@ def _d():
     Opened on first use, not at import: offline tools import this module on machines without a display."""
     d = getattr(_local, "d", None)
     if d is not None and getattr(d.display, "socket_error", None) is not None:
-        # The display went away and came back (2026-11-14 18:51: out of memory, the game's own display :5 died with
-        # the game, linux/own_display.sh opened it again within seconds, and every login try after that failed on the
+        # The display went away and came back (:5 ran out of memory, 2026-11-14: every login try then failed on the
         # old, closed connection for 6 h): a new connection, and nothing kept from the old server.
         print(f"  the X display {os.environ.get('DISPLAY', '')} closed our connection ({d.display.socket_error}): "
               "connecting again", flush=True)
@@ -111,9 +110,8 @@ def _d():
 
 def reconnect():
     """This thread's X connection dropped (a new one on next use) and what was kept from the old server forgotten
-    (held keys, the active window, atoms: a new server numbers them its own way). After the display was restarted
-    (account_recover_mac.restart_everything; 2026-11-17 14:22: the first call after it, opening the launcher, failed on
-    the old connection, and that restart gave up)."""
+    (held keys, the active window, atoms: a new server numbers them its own way). Called once a restarted display is
+    back (account_recover_mac.restart_everything): else the first call after it fails on the old connection."""
     d = getattr(_local, "d", None)
     _local.d = None
     _held.clear()
@@ -244,7 +242,8 @@ def find_window(title):
 
 def close_window(hwnd):
     """Ask the window to close, as its title bar's close button does: WM_DELETE_WINDOW, sent to the window itself (with
-    or without a window manager). Wine gives the program WM_CLOSE; the game then asks "Are you ready to exit?"."""
+    or without a window manager). Wine gives the program WM_CLOSE; the game then asks "Are you sure you want to quit?"
+    (on its login screens "Are you ready to exit?")."""
     w = _win(hwnd)
     note_closing()
     try:
@@ -256,17 +255,16 @@ def close_window(hwnd):
         pass
 
 
-# MM_NESTED: the game on an X display of its own (a rootful Xwayland window: relax/live_nested.sh in monitor-filter).
-# The owner using another app takes the desktop's keyboard focus from that window, and with it the X focus of every
-# window inside it (none has it): not someone using the game, so the focus goes back to the window that last had it.
+# MM_NESTED: the game on an X display of its own (a rootful Xwayland window: linux/own_display.sh). The owner using
+# another app takes the desktop's keyboard focus from that window, and with it the X focus from the window inside that had
+# it: not someone using the game, so that window gets the focus back.
 NESTED = bool(os.environ.get("MM_NESTED"))
 
 
 def sandbox_problem(env=None):
-    """None when this process runs the way every scraper on Linux must (owner, 2026-11-17: "each time we launch a
-    maplemarket scraper we are always doing it with the sandbox wayland"): through linux/own_display.sh, on a display
-    of the game's own (:5-:9, MM_NESTED) with the display's sandbox (MM_SANDBOX: linux/sandbox.sh). Else what's
-    missing, said so the owner can start it right."""
+    """None when this process runs the way every scraper on Linux must (owner, 2026-11-17): through
+    linux/own_display.sh, on a display of the game's own (:5-:19, MM_NESTED) with the display's sandbox (MM_SANDBOX:
+    linux/sandbox.sh). Else what's missing, said so the owner can start it right."""
     env = os.environ if env is None else env
     missing = []
     if not re.fullmatch(r":([5-9]|1\d)(\.\d+)?", env.get("DISPLAY", "")):
@@ -362,26 +360,19 @@ def activate(hwnd):
     for _ in range(5):
         if _active() == hwnd and not _minimised(hwnd):
             return True
-        if NESTED:
-            # (no window manager there: a _NET_ACTIVE_WINDOW request reached the desktop instead, and the display's whole
-            # window kept popping up over the owner's, 2026-11-12 18:30; the raise and the X focus alone do it there)
-            ce = error.CatchError()
-            w.map(onerror=ce)
-            w.configure(stack_mode=X.Above, onerror=ce)
-            w.set_input_focus(X.RevertToParent, X.CurrentTime, onerror=ce)
-            _d().sync()
-            time.sleep(0.2)
-            continue
-        msg = event.ClientMessage(window=w, client_type=_atom("_NET_ACTIVE_WINDOW"), data=(32, [2, X.CurrentTime, 0, 0, 0]))
-        try:
-            w.get_geometry()   # (a request with a reply: a gone window raises here; the ones below don't)
-            _root().send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
-            _d().sync()
-        except error.XError:
-            return False   # (gone)
-        time.sleep(0.3)
-        if _active() == hwnd and not _minimised(hwnd):
-            return True
+        if not NESTED:   # (on a display of the game's own the request reached the desktop instead, and the display's
+            #               whole window kept popping up over the owner's, 2026-11-12; the raise and X focus below do it)
+            msg = event.ClientMessage(window=w, client_type=_atom("_NET_ACTIVE_WINDOW"),
+                                      data=(32, [2, X.CurrentTime, 0, 0, 0]))
+            try:
+                w.get_geometry()   # (a request with a reply: a gone window raises here; the ones below don't)
+                _root().send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+                _d().sync()
+            except error.XError:
+                return False   # (gone)
+            time.sleep(0.3)
+            if _active() == hwnd and not _minimised(hwnd):
+                return True
         ce = error.CatchError()   # (their errors come later, unasked: kept out of the crawler's log)
         w.map(onerror=ce)
         w.configure(stack_mode=X.Above, onerror=ce)
@@ -405,10 +396,9 @@ def _client_offset(w, h):
 
 
 def _place(hwnd):
-    """window_info's x, y, w, h alone, or None if it's gone: 2 requests where window_info makes ~7 and reads /proc
-    (its title, owner, pid, minimised), which client_rect never uses. client_rect runs twice a screenshot (grab: before
-    and after it, to see the window move): ~6% of the runner's CPU went to those other requests (2026-12-12, py-spy on
-    linux-B's :7; owner: "make it less cpu draining but the exact same scraper outcome")."""
+    """window_info's x, y, w, h alone, or None if it's gone: 2 requests where window_info makes ~7 and reads /proc.
+    For client_rect, which runs twice a screenshot (grab: before and after it, to see the window move): the other
+    requests were ~6% of the runner's CPU (2026-12-12)."""
     w = _win(hwnd)
     try:
         g = w.get_geometry()
@@ -487,9 +477,9 @@ _held = set()              # (event kind, key or button) we have pressed and not
 
 def let_go():
     """Every key and button we hold let go (and a key's auto-repeat back on), on an X connection of its own: called from
-    a signal handler (task_runner's SIGTERM), the thread's own may be mid-request. A runner stopped mid-walk left its
-    arrow held: Brahma walked into the map's edge until the key was let go by hand (2026-12-03; owner: "we should never
-    have random held keys")."""
+    a signal handler (task_runner's SIGTERM), the thread's own may be mid-request. No key is ever left held
+    (owner, 2026-12-03: a runner stopped mid-walk had left its arrow held, and the character walked on until the key was
+    let go by hand)."""
     if not _held:
         return
     d = display.Display()
@@ -511,15 +501,13 @@ def note_closing():
 
 
 def _owner_took_over():
-    """The owner has an app with no X window in front (owner, 2026-11-09: "when i click claude i want it to be up in
-    front ... script ends immediately or paused"): under Wayland this PC's Claude app (also Settings, Files ...; the
-    game, the launcher and Chrome are X windows). Decided once a spell, when it starts: within CLOSE_GRACE_S of our
-    own close of a window (or of the start) it's the window manager's doing, not the owner's. Never on a display of the
-    game's own (MM_NESTED): every window there is ours, the owner's apps are never in it, and our keys and clicks can't
-    reach them; nothing in front there is only a display that was just restarted (reconnect forgets the window in
-    front), which activate's raise and X focus fix. (mini-8 :5, 2026-12-04 16:45:55: new-to-fm's stuck restart sat
-    "paused: another app (e.g. Claude) is in front" 48 s after the display came back, until its launcher was focused
-    by hand; owner: "why does it take so long for a wayland to load each time ... speed it up".)"""
+    """The owner has an app with no X window in front, which pauses the script (owner, 2026-11-09): under Wayland this
+    PC's Claude app (also Settings, Files ...; the game, the launcher and Chrome are X windows). Decided once a spell,
+    when it starts: within CLOSE_GRACE_S of our own close of a window (or of the start) it's the window manager's
+    doing, not the owner's. Never on a display of the game's own (MM_NESTED): every window there is ours, and our keys
+    and clicks can't reach the owner's apps; nothing in front there is only a display that was just restarted
+    (reconnect forgets the window in front), which activate's raise and X focus fix (mini-8 :5 sat paused after a
+    restart until its launcher was focused by hand, 2026-12-04)."""
     if NESTED or not os.environ.get("WAYLAND_DISPLAY"):
         return False
     if _active() != 0:
@@ -551,9 +539,9 @@ def _hold_for_owner():
 
 # ---------- mouse ----------
 
-# A buyer's seconds with input, one line each, in logs/inputs-YYYYMMDD.txt (UTC days): buyer_report.py's active time
-# (owner, 2026-12-02: "any time there is real keyboard or mouse activity ... that includes the buy order itself and any
-# post inputs like set up shop"). Buyer and seller accounts only (config "trade_account").
+# A buyer's seconds with input of any kind, one line each, in logs/inputs-YYYYMMDD.txt (UTC days): buyer_report.py's
+# active time (owner, 2026-12-02). [the last second noted, on]: on for buyer and seller accounts only (config
+# "trade_account", without "scrape_only").
 INPUTS = [0, bool(_CFG.get("trade_account")) and not _CFG.get("scrape_only")]
 
 
@@ -588,8 +576,8 @@ def cursor_pos():
 
 
 def set_cursor_pos(x, y):
-    # (a button held while the cursor moves drags what it's on: 2026-11-30 21:45 on :8, a real mouse's held button was let
-    #  go only at the click, after the glide to CLOSE STORE had dragged our store's window up-left: the click missed it)
+    # (a button held while the cursor moves drags what it's on: our store's window, so the click on CLOSE STORE missed,
+    #  :8 2026-11-30)
     _let_go_stuck()
     _fake(X.MotionNotify, x=int(x), y=int(y))
 
@@ -599,10 +587,8 @@ STUCK_WAIT_S = 600   # how long a click waits for a stuck button to be let go be
 
 def _stuck_button():
     """A mouse button held down on this display that our own clicks didn't press: on the game's own display (MM_NESTED)
-    a real click or drag into its window whose release never arrived (2026-11-14 17:14: from then on every click was
-    ignored, shops stopped opening and the launcher's "Continue with Google" did nothing, and the client was restarted
-    over and over). A real mouse's button: our fake release can't let it go, only a click into the window does. A fake
-    press of ours whose release never came (a run stopped mid-click) is let go by our release: mouse_down tries it."""
+    a real click or drag into its window whose release never arrived, or a fake press left by a run stopped mid-click.
+    Every click after it is ignored (2026-11-14: the client was restarted over and over)."""
     try:
         mask = _root().query_pointer().mask
     except error.XError:
@@ -616,8 +602,8 @@ def _stuck_button():
 def _release_real_buttons():
     """A real mouse's button held on this display (its release went elsewhere): the X server lets go of every button a
     device holds when the device is turned off (dix DisableDevice -> ReleaseButtonsAndKeys, in Xwayland 23.2), so each of
-    the display's own pointers, not XTEST (ours), is turned off and on again (owner, 2026-11-25: "the mouse hold thing
-    should be checked automatically and not just wait until i click it to release")."""
+    the display's own pointers, not XTEST (ours), is turned off and on again (owner, 2026-11-25: not left waiting for
+    the owner's click)."""
     try:
         out = subprocess.run(["xinput", "list", "--short"], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
@@ -641,8 +627,7 @@ def _let_go_stuck():
     a leftover fake press by our release, a real mouse's by turning its pointer off and on."""
     stuck = _stuck_button()
     if stuck:
-        # (a fake press left by a process stopped mid-click: 2026-11-15 23:04, the scraper stopped with SIGTERM, then the
-        # game's quit box ignored OK for 2 min; XTest's release let it go at once. A real mouse's stays held: below)
+        # (lets go of a fake press left by a process stopped mid-click, 2026-11-15; a real mouse's stays held: below)
         _fake(X.ButtonRelease, stuck)
         stuck = _stuck_button()
     if stuck:
@@ -667,15 +652,14 @@ def mouse_up():
     _fake(X.ButtonRelease, 1)
 
 
-WHEEL_MIN_GAP_S = 1.2   # between two notches, as on the Mac (game_io/mac.py wheel_down: the game under Wine ignored a
+WHEEL_MIN_GAP_S = 1.2   # between two calls (on the Mac two notches, game_io/mac.py: the game under Wine ignored a
 _last_wheel = [0.0]     # notch 0.2-0.9 s after the last). shortcut: copied from the Mac, not measured on Linux; lower
                         # it if page turns here never need a retry with less
 
 
 WHEEL_BURST_GAP_S = (0.05, 0.072, 0.115)   # between the notches of one call, at least, typically, at most: the game takes
-#   them all (2026-11-24, test order 80: 3 notches 0.23 s in all turned 3 pages; one a call was 1.2 s a page). An even
-#   0.05-0.09 until 2026-12-17 (owner: "more variance between each notch just slightly"; OWNER_DECISIONS 286); the most kept
-#   well under the 0.2 s from which a notch was ignored
+#   them all (3 notches in 0.23 s turned 3 pages, 2026-11-24). Uneven on purpose (owner, 2026-12-17; OWNER_DECISIONS 286);
+#   the most stays well under the 0.2 s from which a notch was ignored
 
 
 def wheel_gap():
@@ -717,7 +701,7 @@ def double_click_seconds():
 KEYS = {"left": XK.XK_Left, "right": XK.XK_Right, "up": XK.XK_Up, "down": XK.XK_Down, "shift": XK.XK_Shift_L,
         "esc": XK.XK_Escape, "enter": XK.XK_Return, "alt": XK.XK_Alt_L, "ctrl": XK.XK_Control_L, "space": XK.XK_space,
         "tab": XK.XK_Tab, "f8": XK.XK_F8, "f10": XK.XK_F10, "backspace": XK.XK_BackSpace,
-        "backslash": XK.XK_backslash}   # (Key Bindings: tools/setup_character.py)
+        "backslash": XK.XK_backslash}   # (Key Bindings: new-to-fm/setup_character.py)
 
 
 def _keycode(key):

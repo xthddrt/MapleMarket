@@ -1,5 +1,5 @@
 """After a game update renumbers the messages: old number -> new number for every message, from a client-server
-recording before the update and one after (owner, 2026-11-18: "there should be enough data to remap everything now").
+recording before the update and one after (owner, 2026-11-18).
 
     .venv/bin/python tools/remap_packets.py BEFORE.jsonl [...] -- AFTER.jsonl [...] [--md out.md]
         [--renumbering out.json --from 2026-11-18T00:00:00-06:00 --build 0x6afd0604]
@@ -9,10 +9,10 @@ recording before the update and one after (owner, 2026-11-18: "there should be e
 Messages client-server names that the recording before didn't have are placed by runs only (the run around them).
 
 --renumbering writes client-server's traffic/renumbering/<date>.json: each message's number after the update -> its
-number before ("from": when the update's numbers start; its names, traffic/protocol.py, stay in the numbers before).
+number before ("from": when the update's numbers start; its names, traffic/protocol.py, stay in 2026-11-15's numbers).
 
 The game's message list keeps its order; an update adds or removes entries, so the numbers move in runs, each by one
-amount (2026-11-18: server 0..0xac +0, 0xad..0xfe -1, 0x10e..0x183 -3, 0x18c..0x26f -4, 0x279..0x2bb -3, ...).
+amount (2026-11-18: server 0..0xac +0, 0xad..0xfe -1, 0x10e..0x183 -3, ...).
 1. Shape: each message before is scored against the ones 10 below to 5 above it after: its lengths, the 4 bytes after
    the number, its rate. A clear best (score >= 0.6, 0.15 ahead of the next; or >= 0.45, 0.3 ahead) is "matched";
    only with at least MIN_N messages on both sides.
@@ -22,7 +22,8 @@ amount (2026-11-18: server 0..0xac +0, 0xad..0xfe -1, 0x10e..0x183 -3, 0x18c..0x
    match, if that one didn't move, nothing did.
 3. Content: a message still open is matched by 4-byte pieces of its bodies that the candidates share (the same NPCs,
    items, names on both days), when one candidate shares far more ("content"); else it stays unknown.
-Names come from client-server's traffic/protocol.py (its numbers are the ones before the update) when it's there.
+Names come from client-server's traffic/protocol.py (its numbers are 2026-11-15's: after the 2026-11-18 update
+a name can stand at another message's number) when it's there.
 Read-only: writes nothing but --md and --renumbering.
 """
 import collections
@@ -97,17 +98,21 @@ def remap(before, hb, after, ha, also=(), confirmed=None):
             del shape[(d, o)]
     out = {}
     lowest = {d: min((o for dd, o in shape if dd == d), default=None) for d in ("S", "C")}
-    for (d, op), f in sorted(before.items()):
+
+    def by_run(d, op):
+        """(new, how) of a message without a match of its own, from the matched ones around it; None: they don't say."""
         if lowest[d] is not None and op < lowest[d] and shape[(d, lowest[d])] == 0:
-            out[(d, op)] = (op, f"below {lowest[d]:#x}, which didn't move")
-            continue
-        if (d, op) in shape:
-            out[(d, op)] = (op + shape[(d, op)], "matched")
-            continue
+            return op, f"below {lowest[d]:#x}, which didn't move"
         lo = max((o for dd, o in shape if dd == d and o < op), default=None)
         hi = min((o for dd, o in shape if dd == d and o > op), default=None)
         if lo is not None and hi is not None and shape[(d, lo)] == shape[(d, hi)]:
-            out[(d, op)] = (op + shape[(d, lo)], f"run {lo:#x}..{hi:#x}")
+            return op + shape[(d, lo)], f"run {lo:#x}..{hi:#x}"
+        return None
+
+    for (d, op), f in sorted(before.items()):
+        placed = (op + shape[(d, op)], "matched") if (d, op) in shape else by_run(d, op)
+        if placed:
+            out[(d, op)] = placed
             continue
         g = _grams(f["bodies"])
         # (shared pieces, the shape breaking ties: 2026-11-18's NPC messages share their NPCs with a neighbour too)
@@ -119,15 +124,8 @@ def remap(before, hb, after, ha, also=(), confirmed=None):
         else:
             out[(d, op)] = (None, "unknown")
     for d, op in sorted(set(also) - set(before)):
-        if lowest[d] is not None and op < lowest[d] and shape[(d, lowest[d])] == 0:
-            out[(d, op)] = (op, f"below {lowest[d]:#x}, which didn't move, not seen before")
-            continue
-        lo = max((o for dd, o in shape if dd == d and o < op), default=None)
-        hi = min((o for dd, o in shape if dd == d and o > op), default=None)
-        if lo is not None and hi is not None and shape[(d, lo)] == shape[(d, hi)]:
-            out[(d, op)] = (op + shape[(d, lo)], f"run {lo:#x}..{hi:#x}, not seen before")
-        else:
-            out[(d, op)] = (None, "unknown, not seen before")
+        new, how = by_run(d, op) or (None, "unknown")
+        out[(d, op)] = (new, f"{how}, not seen before")
     for key, (new, why) in (confirmed or {}).items():
         out[key] = (new, f"checked: {why}")
     taken = {}

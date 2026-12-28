@@ -1,13 +1,10 @@
-"""The Variants tab (owner, 2026-12-11: "variant tab should just have all the equipment variants split out and each having
-their own graphing of sales, fair line"; "can you also add offers points. not just sales points"): every equipment
-variant (an item's copies with the same stats and slots left, equip_feed.copy_key) in one list, and for one variant its
-chart: every sale and every offer kept in the refresh's own state (research/lean/sales_fair.py: a group's sales, its last
-300 quotes: an unsold listing at a shop's first read, our own stores' left out) and its fair over time.
+"""The Variants tab (owner, 2026-12-11): every equipment variant (an item's copies with the same stats and slots left,
+equip_feed.copy_key) in one list (index; those never seen sold: never_sold.py), and one variant's chart (chart): its
+sales, its offers (each an unsold listing at a shop's first read) and its fair over time.
 
-The fair line is the blend, what our store lists a copy at to begin with (equip_feed.price's "blend"; pricing.py, our
-store's price), worked out again at each sale and offer on what was known then: the sales up to it, the quote median of
-the offers up to it; its last point is now's (equip_feed.price_held). Drawn smoothed
-(OWNER_DECISIONS 332, 336; smoothed()): at each 15 minutes moved to the blend of then as the server's refresh moves it.
+The fair line is the blend, what our store lists a copy at to begin with (equip_feed.price's "blend"), at each sale and offer
+on what was known then, drawn smoothed as the server's refresh moves it (smoothed(); OWNER_DECISIONS 332, 336, 337); its last
+point is now's (equip_feed.price_held).
 """
 import bisect
 import functools
@@ -40,8 +37,7 @@ JOBS = ((1, "Warrior"), (2, "Magician"), (4, "Bowman"), (8, "Thief"), (16, "Pira
 
 
 def classes(req_job):
-    """Who can wear an item (owner, 2026-12-15: "a column which is by class"), from game_items.req_job (bit flags): "All"
-    at 0 (Beginner too); None: not known."""
+    """Who can wear an item, from game_items.req_job (bit flags): "All" at 0 (Beginner too); None: not known."""
     if req_job is None:
         return None
     return ", ".join(n for b, n in JOBS if req_job & b) or "All"
@@ -49,10 +45,9 @@ def classes(req_job):
 
 def q_used(g, kept=None):
     """(quotes the quote median read, its half: each quote counts half as much as the one `half` newer) of a group: every
-    one kept, the newest fair_formula.keep(QUOTES) (300) at most since 2026-12-14, half = an eighth of its quote N at its
-    newest quote, 3 to 25 (fair_formula.half_n, cut_quotes; owner, 2026-12-12: "the number of data points used, so the min
-    3, max 20 and 50. what exactly is the number used"). At an N of 300 or more that many were kept (each counts 1 at
-    its time, less later); under it the count kept is needed (kept: the refresh's state's, None: not known)."""
+    one kept, the newest fair_formula.keep(QUOTES) (300) at most, those the cut then leaves out too (fair_formula.CUT). At a
+    quote N of 300 or more that many were kept (each counts 1 at its time, less later); under it the count kept is needed
+    (kept: the refresh's state's, None: not known)."""
     if not g.get("q"):
         return 0, None
     n, most = g.get("nq") or 0.0, F.keep(F.QUOTES)
@@ -63,19 +58,17 @@ def q_used(g, kept=None):
 
 
 def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None, levels=None):
-    """Every variant of the buyers' table (equip_feed.json: the ones with a sale): [{key, item, name, variant, left,
-    fair (what we'd list a copy at now), sales, last_sale, last_price, q_med (quote median), low (its cheapest live
-    offer), s_n, s_med, q_n (the fair's sales N, sales median and quotes N, its own group's: equip_feed.price's, as the
-    Fair tab shows them; None when its fair is a nearer variant's), s_used, s_half, q_used, q_half (the points each
-    median read and its half: q_used)}] (owner, 2026-12-12: "can you on variants tab include sales N, sales median,
-    quotes N, quotes median"). kept: {key: quotes kept} (the refresh's state's, for the groups under a quote N of 300).
-    level: (item id, copy key, its own equip_feed.price numbers or None) -> buy_level.copy_level's answer: "pay" the most
-    we'd pay for a copy and "pay_why" what sets it (owner, 2026-12-15); None: both None. m7: the mesos of its sales in
-    the last 7 days (owner, 2026-12-15: "total mesos 7 days"), from the table's newest 60 ("s0" + "s"); m7_more: all 60
-    inside the 7 days, so it's at least that (the refresh keeps no more of an equipment group's). cls: classes() of
-    jobs {item id: req_job}; m_all: life[key] (level_store.lifetime), every sale's mesos; None without them. lvl: the level
-    the item needs to be worn, levels {item id: req_level} (game_items'; 0: none; None: not known; owner, 2026-12-21: "on
-    variants tab, I want to add one more column for all items which is the level required")."""
+    """Every variant of the buyers' table (equip_feed.json: the ones with a sale), a dict each (key: "item id|copy key"):
+    fair: what we'd list a copy at now; q_med: its quote median; low: its cheapest live offer;
+    s_n, s_med, q_n, s_out, s_used, s_half: the fair's sales N, sales median, quotes N, sales cut from the median, sales it read
+        and its half (equip_feed.price's, as the Fair tab shows them); None when its fair is a nearer variant's;
+    q_used, q_half: q_used(), with kept {key: quotes kept} (the refresh's state's);
+    m7: the mesos of its sales in the last 7 days, from the table's newest 60 ("s0" + "s"); m7_more: all 60 are inside the 7
+        days, so it's at least that;
+    m_all: every sale's mesos, life[key] (level_store.lifetime); cls: classes() of jobs {item id: req_job}; lvl: the level
+        needed to wear it, levels {item id: req_level} (0: none). None: not known;
+    pay, pay_why: the most we'd pay for a copy and what sets it, by level: (item id, copy key, its own equip_feed.price
+        numbers or None) -> buy_level.copy_level's answer; no level: None."""
     rows, since = [], (time.time() * 1000 if now_ms is None else now_ms) - 7 * 864e5
     for iid, groups in ((table or {}).get("items") or {}).items():
         for vk, g in groups.items():
@@ -97,7 +90,7 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
                          "low": min((a[0] for a in g.get("a") or ()), default=None),
                          "s_n": own and round(own["s_n"], 2), "s_med": own and round(own["s_med"]),
                          "q_n": own and own["q_n"] and round(own["q_n"], 2),
-                         # (the sales out of the median, under it / 1.5: fair_formula.CUT)
+                         # (the sales under the median / 1.5: fair_formula.CUT)
                          "s_out": own and own["s_out"] or None,
                          "s_used": own and own.get("s_used"), "s_half": own and own.get("s_half") and round(own["s_half"], 2),
                          "q_used": qu, "q_half": qh and round(qh, 2), "pay": lv and round(lv["pay"]), "pay_why": lv and lv["why"]})
@@ -106,10 +99,9 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
 
 def fair_line(sales, quotes, key=None):
     """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
-    ([[t, fair]], each sale's fair just before it). sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in
-    time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
+    [[t, fair]]. sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
     ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
-    known, q_lps, line, before = [], [], [], [None] * len(sales)
+    known, q_lps, line = [], [], []
     ns = nt = nqt = None
     nq = 0.0
 
@@ -125,7 +117,6 @@ def fair_line(sales, quotes, key=None):
 
     for t, kind, i in ev:
         if kind == 0:
-            before[i] = now(t)
             _, price, seller, serial, *_ = sales[i]
             known.append([price, seller, serial, t])
             ns, nt = F.add_n(ns or 0.0, nt, t)
@@ -135,14 +126,13 @@ def fair_line(sales, quotes, key=None):
         f = now(t)
         if f is not None:
             line.append([t, f])
-    return line, before
+    return line
 
 
 def offers_line(quotes, premium):
     """The fair of a thing never seen sold after each of its offers [(t ms, log10 price)] (time order), on the offers up to
     then: [[t, fair]]. By the formula without a sale (fair_formula.fair): the quote median over the kind's premium (owner,
-    2026-12-23: "Make sure you have fair for these items. Which would just be based on offer median"). Not smoothed: the
-    refresh keeps no fair of such a group to smooth from, its first with a sale starts at the formula's own."""
+    2026-12-23). Not smoothed: the refresh keeps no fair of such a group to smooth from."""
     lps, nq, nqt, out = [], 0.0, None, []
     for t, lp in quotes:
         lps.append(lp)
@@ -165,10 +155,9 @@ STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
 
 
 def smoothed(line, now):
-    """The fair line [[t, fair]] (time order) as the server's refresh would have shown it from its first point on by the rule of now
-    (owner, 2026-12-25: "go back in time and refit everything for all items in terms of their fairs"; OWNER_DECISIONS 337): at every 15
-    minutes a step to the blend standing then (the line's last point before it; fair_formula.smooth). No floor: the line holds no lower
-    median (the server's own fair, the last point, has it)."""
+    """The fair line [[t, fair]] (time order) as the server's refresh would have shown it from its first point on by the rule of
+    now (owner, 2026-12-25; OWNER_DECISIONS 337): at every 15 minutes a step towards the blend standing then (the line's last point
+    up to it; fair_formula.smooth). No floor: the line doesn't hold the lower median (the server's own fair, the last point, has it)."""
     if not line:
         return line
     out, ts, sf, T = [], [p[0] for p in line], None, (line[0][0] // STEP + 1) * STEP
@@ -180,25 +169,20 @@ def smoothed(line, now):
     return out
 
 
-def saved_line(pts, sales):
-    """The fair line out of the saved buy-level line (buy_level.replay's points, the fair their 6th number): ([[t, fair]],
-    each sale's fair just before it), or None: the line has no fair from its start (saved before 2026-12-15's rebuild)."""
+def saved_line(pts):
+    """The fair line [[t, fair]] out of the saved buy-level line (buy_level.replay's points, the fair their 6th number), or
+    None: the line has no fair from its start (saved before 2026-12-15's rebuild)."""
     line = [[p[0], p[5]] for p in pts or () if len(p) > 5 and p[5]]
-    if not line or len(pts[0]) < 6:   # (its first point without the field: saved before; None: no fair yet, under 3 sales
-        #                                in a line made before OWNER_DECISIONS 302: the fair from the first sale since)
-        return None
-    ts = [x[0] for x in line]
-    return line, [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, s[0]) for s in sales)]
+    return line if line and len(pts[0]) > 5 else None   # (a first point's None: no fair yet then)
 
 
 def chart(st, table, key, names, now_ms=None, hist=None):
     """One variant's chart in review/chart.js's shapes: {"q": [[t, price, 1]] its offers, "s": [[t, None, price, qty,
-    "s" or "ours" (our own sale), fair before, "", 0, 0]] its sales, "fair": [[t, fair, fair, fair]] (a step line), "sales": [{t, price, qty,
-    ours, fair}] the table's, ...}; None: no such variant. st: the refresh's state (sales_fair.db). hist: {"sales", "quotes"
-    (level_store.history's), "pts" (its saved buy-level line)}: its whole past, the fair line the saved line's (the same
-    replay as the buy level: one can't stray from the other; owner, 2026-12-15: "the green line is actually lower than
-    green line at one point. is there a bug here"); without it (or no fair in the saved line) the refresh's kept sales and
-    quotes, the line worked out on them alone."""
+    "s" or "ours" (our own sale), fair before, "", 0, 0]] its sales, "fair": [[t, fair, fair, fair]] (a step line), "sales":
+    [{t, price, qty, ours, fair}] the table's, ...}; None: no such variant. st: the refresh's state (sales_fair.db). hist:
+    {"sales", "quotes" (level_store.history's), "pts" (its saved buy-level line)}: its whole past, the fair line the saved
+    line's (one replay for both); without it (or no fair in the saved line) the refresh's kept sales and quotes, the line
+    worked out on them alone."""
     iid, vk = key.split("|", 1)
     r = st.execute("SELECT g FROM grp WHERE key = ?", (key,)).fetchone()
     q = st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
@@ -207,14 +191,14 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         return None
     kept = json.loads(r[0])["s"] if r else []
     sales = [(t, round(10 ** lp), seller, serial, qty) for t, lp, qty, seller, serial, *_ in kept]
-    quotes = [(t, round(10 ** lp)) for t, _, lp, *_ in (json.loads(q[0]) if q else [])]
-    saved = hist and hist.get("sales") and saved_line(hist.get("pts"), hist["sales"])
-    if saved:
+    offers = [(t, lp) for t, _, lp, *_ in (json.loads(q[0]) if q else [])]
+    quotes = [(t, round(10 ** lp)) for t, lp in offers]
+    line = hist and hist.get("sales") and saved_line(hist.get("pts"))
+    if line:
         sales = [(t, round(pe), seller, serial, 1) for t, pe, seller, serial in hist["sales"]]
         quotes = [(t, round(pe)) for t, pe in hist["quotes"]]
-        line, before = saved
     else:
-        line, before = fair_line([s[:4] for s in sales], quotes, key)
+        line = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
     near = p["blend"] if p and p.get("near") else None   # (never seen sold: what our store would list one at, the nearest
     p = None if near else p                              #  sold variant's, said beside its own fair; never_sold.py)
@@ -224,14 +208,14 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         premium = EF.P.KINDS[EF.K]["premium"]
         qn = st.execute("SELECT q, n FROM quote WHERE key = ?", (key,)).fetchone()
         p = {"blend": 10 ** F.fair(None, 0.0, qn[0], qn[1], premium)}
-        line = offers_line([(t, lp) for t, _, lp, *_ in json.loads(q[0])], premium)
-    elif line:   # (each sale's fair before it the smoothed one's)
+        line = offers_line(offers, premium)
+    else:
         line = smoothed(line, now)
-        ts = [x[0] for x in line]
-        before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
+    ts = [x[0] for x in line]   # (each sale's fair just before it, the smoothed one)
+    before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
     if p and p.get("blend"):
         line.append([now, p["blend"]])
-    step = steps([[t, f, f, f] for t, f in line])   # (the fair holds until the next sale or offer moves it)
+    step = steps([[t, f, f, f] for t, f in line])   # (each point holds until the next one)
     ours = set(trade_items.OUR_SELLERS)
     return {"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk), "left": json.loads(vk)[1],
             "now": now, "fair_now": p and p.get("blend"), "near": near, "offers_only": offers_only, "q": [[t, price, 1] for t, price in quotes],
@@ -244,8 +228,8 @@ def chart(st, table, key, names, now_ms=None, hist=None):
 
 def selfcheck():
     assert label('[[["WDEF", 21], ["INT", 12], ["ACC", 3], ["MDEF", 9]], 0]') == "INT 12, WDEF 21, MDEF 9, ACC 3"
-    line, before = fair_line([(1000, 100, "a", "x"), (2000, 200, "b", "y"), (3000, 150, "c", "z")], [(500, 1000), (2500, 110)])
-    assert before[0] is None and line[0][0] == 1000, (line, before)   # (no fair before the first sale)
+    line = fair_line([(1000, 100, "a", "x"), (2000, 200, "b", "y"), (3000, 150, "c", "z")], [(500, 1000), (2500, 110)])
+    assert line[0][0] == 1000, line   # (no fair before the first sale)
     assert all(f > 0 for _, f in line) and len(line) == 4, line
     T = time.time() * 1000
     tab = {"items": {"1002128": {'[[["INT", 3]], 7]': {"s": [[4000, "a", "x", T - 2e8], [5000, "b", "y", T - 1e8]], "a": [[4500, "c", "z"]],
@@ -269,7 +253,7 @@ def selfcheck():
     assert q_used({"q": 1, "nq": 100.0}, 120) == (120, 12.5) and q_used({"q": 1, "nq": 5.0}, 400) == (300, 3)
     assert q_used({}) == (0, None)
     # the whole past (central_server._variant_history): the saved line's fair, every sale's fair before it from it; a
-    # saved line without the fair from its start: the refresh's kept rows and the line worked out on them, as before
+    # saved line without the fair from its start: the refresh's kept rows and the line worked out on them
     import sqlite3
     st = sqlite3.connect(":memory:")
     st.executescript("CREATE TABLE grp (key TEXT, g TEXT); CREATE TABLE quote (key TEXT, pts TEXT);")

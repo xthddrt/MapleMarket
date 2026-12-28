@@ -1,7 +1,5 @@
 """A runner restarted with our store open: one look (OPEN STORE greyed) and nothing else, its list not scrolled through
-and read on screen (owner, 2026-12-05: "everytime you are in a shop and the buyer seller or just seller logic restarts,
-why do you always scroll up and down ... shouldn't you already have all that data from the packets"). Runs
-tests/store_open_live.py with the screen faked. No game.
+and read on screen (owner, 2026-12-05). Runs tests/store_open_live.py with the screen faked. No game.
 
     python tests/test_open_store_no_read.py      ends with FAILURES: n
 """
@@ -13,6 +11,7 @@ import sys
 import time
 
 import numpy as np
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop  # noqa: E402
@@ -53,10 +52,4 @@ said, reads, opened = run([False, True], None)
 checks.append(("the first look not sure, the read's look open: read once (as before), opened",
                (reads, opened, "STORE ALREADY OPEN: 18 listed;" in said), (1, True, True)))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

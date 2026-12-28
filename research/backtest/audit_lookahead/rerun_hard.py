@@ -9,7 +9,8 @@ hard-cutoff versions, and compare totals (the engine itself is not modified; arr
   lag2 / lag5   every book reading and every sale enters the decision inputs 2 / 5 minutes after its scan
                 (upload latency between the two PCs, as the sales lens measured it); the lifted quote itself is
                 read live
-  excl_auto     the 2 test-window scans that were auto-excluded because of the scan AFTER them: what they did
+  vu_finish+lag2  both together
+--quick: without the lag runs.
 """
 import bisect
 import copy
@@ -29,7 +30,6 @@ crawls = pd.read_sql("""SELECT channel, room, julianday(started_at) AS t0, julia
 scans = pd.read_sql("""SELECT id AS scan_id, julianday(scanned_at) AS t, lower(seller) AS who, channel, room,
                        (excluded IS NULL AND complete IS NOT 0) AS usable FROM scans""", db)
 cr_all = {k: (g.t0.values, g.t1.values) for k, g in crawls.groupby(["channel", "room"])}
-fin = {(c, r, round(t0, 9)): t1 for c, r, t0, t1 in zip(crawls.channel, crawls.room, crawls.t0, crawls.t1)}
 
 bu = ev[ev.universe.notna() & (ev.liftable == 1) & ~ev.placeholder].sort_values(["t", "listing_id"], kind="mergesort")
 lid_by_key = {k: g.listing_id.values for k, g in bu.groupby("key", sort=False)}

@@ -4,9 +4,8 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
-import pickle, tl, numpy as np, std
-T = std.load("sales"); g = std.groups(T); pct = std.pct
+import pickle, numpy as np, std
+T = std.load("sales"); g = std.groups(T)
 out = pickle.load(open("ex4_out.pkl", "rb"))
 print("lam grid: fair = W + lam (V - W), per (level, cont): slots left pw/med/lean ; clean unusual pw/med/lean; NC pw/med")
 for key in (("mix", "mix"), ("one", "one"), ("one", "mix"), ("li", "li"), ("one", "li")):

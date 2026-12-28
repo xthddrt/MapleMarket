@@ -211,7 +211,7 @@ v1 called 15,366 places free (counted per crawl and 5 px place, in 2,574 crawls)
    (`results/spot_model_v2_2026-10-13.json`, "zones"). The zones are the 9 gaps above. No store's owner within ~69 px
    of a portal, an arrow's landing or the entrance.
 4. Score places by take rate, and skip anything under 0.15.
-5. **Rooms 7-11 have a free place about twice as often as rooms 1-6** (31.5% vs 15.7%; room 1 is the worst at 7.4%).
+5. **Rooms 7-11 have a free place about twice as often as rooms 1-6** (room 1 is the worst at 7.4%).
    This takes back v1's "search rooms 1-6's ground floor too, x 930-1030 first".
 6. Test live:
    - the middle floor's slot in rooms 7-11 at x ~1152, not 1161;
@@ -244,7 +244,7 @@ v1 called 15,366 places free (counted per crawl and 5 px place, in 2,574 crawls)
   - They are learned from the crawl data only (the code never imports store.py), and they come out the same from the
     earlier crawls alone.
   - Investigation 2 also read the game's installed map file, read-only, to check them: every zone lands on a portal
-    within 0-3 px. That file was used to check only, not to build anything.
+    within 0-3 px.
   - The one exception is a real booth seen once 13-29 px from the rooms 1-6 entrance, room 2, ch 15, by seller
     Henehoes.
 - **Qualifier 1, time:**
@@ -264,6 +264,5 @@ v1 called 15,366 places free (counted per crawl and 5 px place, in 2,574 crawls)
   - 8 of the 24 tries the model calls free were still refused. 5 of those were refused after naming with no store
     under 134 px; the reason is unknown.
   - Players who aren't selling are not in the model.
-  - The cut-off top floor of rooms 7-11 isn't scored.
   - Rooms 1-6 have only 4 permit tries ever.
   - 120-129 px from a store is supported by 6,700 pairs in the data but hasn't been tried in the game.

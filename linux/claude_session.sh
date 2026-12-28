@@ -1,26 +1,21 @@
 #!/bin/bash
-# This PC's Claude without the desktop app, with the app's conversation as its past (owner, 2026-12-17, linux-home-2: "set up
-# a remote-control no app version of this session on this pc ... my main goal is to be able to close the app on this computer
-# so that it is still fully communicatable from another one"). Run by linux/claude-session.service: Claude Code under Remote
+# This PC's Claude without the desktop app, with the app's conversation as its past (owner, 2026-12-17: the app
+# can be closed and the other PCs still reach this one). Run by linux/claude-session.service: Claude Code under Remote
 # Control as NAME-NA (claude.ai/code, the phone app, the other PCs' sessions), always, the app open or closed.
 #   * Its first start takes a copy of the app's conversation NAME (--fork-session): it knows everything said there until
 #     then. From then on it's a conversation of its own, gone on with after every restart: what is said in one isn't in the
 #     other. The Minis' linux/claude-remote-control.service starts an empty conversation each time instead.
-#   * Never the app's own conversation (until 2026-12-17 08:03 it was, handed over as the app closed and opened): the app
-#     opened at 08:02:12, HOME-2-NA was stopped in the middle of a reply, and a session that is stopped is archived (owner:
-#     "home-2-na just archived itself out of no where. when i was working on it"). Two processes writing one conversation
-#     lose messages, so one conversation can't be in both.
+#   * Never the app's own conversation: two processes writing one conversation lose messages, and handing it over as the app
+#     opened stopped HOME-2-NA in the middle of a reply; a session that is stopped is archived (2026-12-17).
 #   * Started only once the network answers, and started again when its Remote Control is gone for CUT_S while it isn't in
-#     the middle of a reply (linux-home-2's reboot, 2026-12-17: it started at 08:21:03, Remote Control gave up at 08:21:07.0
-#     and the Wi-Fi came at 08:21:07.2; Claude Code doesn't try again, so it ran with nobody able to reach it. Owner: "the
-#     home-2-NA session disappearing ... fix it").
+#     the middle of a reply: Claude Code doesn't try again by itself (linux-home-2's reboot, 2026-12-17: Remote Control gave
+#     up 0.2 s before the Wi-Fi came, and nobody could reach the session).
 # Needs Claude Code in ~/.local/bin, signed in once (linux/MINI_PC_MEMORY.md 3.1 and 3.2).
 #   linux/claude_session.sh            the loop (the service)
 #   linux/claude_session.sh --status   its conversation, and whether it runs
 #   linux/claude_session.sh --which    the app's conversation a first start would copy
 # A new copy of the app's conversation: the service stopped, the .id file (--status names it) moved aside, the service started.
-# MM_CLAUDE_NAME: the session's name in the app. MM_CLAUDE_RC_NAME: its name here, the app's plus -NA (no app) by default, as
-# the Minis' and HOME-1's.
+# MM_CLAUDE_NAME: the session's name in the app. MM_CLAUDE_RC_NAME: its name here, the app's plus -NA (no app) by default.
 NAME=${MM_CLAUDE_NAME:?the name of the session in the app}
 RC_NAME=${MM_CLAUDE_RC_NAME:-$NAME-NA}
 DIR=${MM_CLAUDE_DIR:-$HOME/MapleMarket}
@@ -77,8 +72,8 @@ start_ours() {
     local id app model effort mode how cmd
     id=$(own_id); [ -n "$id" ] || return 1
     read -r app model effort mode <<<"$(which_session)"
-    # (--name: the conversation's own saved name, the app's, wins over --remote-control's without it: on 2026-12-17 it came up
-    #  as HOME-2. --no-chrome: its first start asks about Claude in Chrome otherwise, on a screen nobody sees)
+    # (--name: without it the conversation's own saved name, the app's, wins over --remote-control's. --no-chrome: its first
+    #  start asks about Claude in Chrome otherwise, on a screen nobody sees)
     cmd=("$CLAUDE")
     if written "$id"; then cmd+=(--resume "$id"); how="its conversation ${id:0:8} gone on with"
     elif [ -n "$app" ]; then cmd+=(--resume "$app" --fork-session --session-id "$id"); how="a copy of the app's ${app:0:8}, as ${id:0:8}"

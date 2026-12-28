@@ -1,26 +1,22 @@
 """The VPN exit as the internet sees it, watched in the background, so a change of address is a restart at once
-(owner, 2026-11-29: "why did wayland 5 just go down. and restart. fix it" -> "Keep residential" -> "Yes, build it").
+(owner, 2026-11-29).
 
 Mysterium's residential exits change their public address under a tunnel that stays up (mystvpn keeps saying the first
-one): on linux-home-2 at ~20:19 that day :5's went 70.55.x.x -> 99.240.x.x, the game server dropped the connection, and
-the runner spent a minute walking at a room's exit portal before "couldn't get to the Entrance" restarted it (Mini-4
-saw the same on 2026-11-29 00:03). Every 20 s a thread asks the address from inside the display's tunnel (mm<N>, as
-the sandbox's user, like linux/vpn_netns.sh's status) and compares it with the one the sandbox started under
-(~/.config/maple-sandbox-<N>/exit-region.json, written by linux/sandbox_exit.py). room_mover.sweep asks drifted()
-before each room and restarts everything (the sandbox too, so its zone and region follow the new exit).
+one). The game server then drops the connection, and the runner would walk at a room's exit portal for a minute before
+"couldn't get to the Entrance" restarts it (linux-home-2 :5 and Mini-4, 2026-11-29). Every CHECK_S a thread asks the
+address from inside the display's tunnel (mm<N>, as the sandbox's user, like linux/vpn_netns.sh's status) and compares
+it with the one the sandbox started under (~/.config/maple-sandbox-<N>/exit-region.json, written by
+linux/sandbox_exit.py). room_mover.sweep asks drifted() before each room and restarts everything (the sandbox too, so its
+zone and region follow the new exit).
 
 A stall asks too, with a look of its own (check_now; login.exit_drift): the first Up at a room's exit that takes us
 nowhere (room_mover.leave_room), and every stuck restart (login.restart_or_stop). A drift is then restarted at once,
-past the restart guard, on a new exit: the tunnel taken down so the sandbox's start connects another (Mini-5 :5,
-2026-11-29: the exit moved mid-room at ~20:37, the runner walked and pressed Up at room 19's portal for a minute, and
-the restart that came was refused, "restarted less than 5 min ago: stopped for the owner"; the same node had moved
-4 times that day, 38.135 -> 24.157 -> 70.31 -> 24.68.x.x, the last 4 min after a restart on it. Owner: "is there
-something we can build that can watch for these vpn exit change addresses and immediately restart rather than stall").
+past the restart guard (which refused it on Mini-5 :5, 2026-11-29), on a new exit: the tunnel is taken down so the
+sandbox's start connects another, as a node that moved once moves again (that one 4 times in a day).
 
-Only on a game display with its own VPN (Linux, DISPLAY :N, MM_SANDBOX set, config vpn_netns not false): elsewhere
-drifted() is always None. An address that can't be read is no change.
+Only on a game display with its own VPN (Linux, DISPLAY :N, MM_SANDBOX set, not on this PC's own line: home_line.py):
+elsewhere drifted() is always None. An address that can't be read is no change.
 """
-import json
 import os
 import re
 import subprocess
@@ -41,7 +37,7 @@ def _vpn_on():
     try:
         import home_line
         import sync_client
-        return not home_line.uses_home_line(sync_client.load_config())   # (this PC's own line: a buyer/seller only)
+        return not home_line.uses_home_line(sync_client.load_config())
     except (Exception, SystemExit):   # noqa: BLE001  (no config here: not a runner's display)
         return False
 
@@ -59,13 +55,10 @@ def seen_exit(n):
 
 
 def start_exit(n):
-    """The exit the sandbox started under (linux/sandbox_exit.py's record), or None."""
-    try:
-        with open(os.path.expanduser(f"~/.config/maple-sandbox-{n}/exit-region.json"), encoding="utf-8") as f:
-            rec = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return None if rec.get("no_vpn") else rec.get("ip")
+    """The exit IP the sandbox started under, or None."""
+    import vpn_quality
+    rec = vpn_quality.record(n)
+    return rec and rec["ip"]
 
 
 def poll_once(n, seen=seen_exit, start=start_exit):
@@ -79,8 +72,8 @@ REFRESH_S = 3600   # the server's list of unreliable exits fetched this often (v
 
 
 def _quality(n, drift):
-    """vpn_quality's record (owner, 2026-12-04: "log quality of vpn by ip address and record the ones that are
-    unreliable so we skip them"): the sandbox's exit noted once a start, a move once a move, the server's list hourly."""
+    """vpn_quality's record (owner, 2026-12-04): the sandbox's exit noted once a start, a move once a move, the server's
+    list fetched hourly."""
     import vpn_quality
     vpn_quality.note_up(n)
     if drift and _state.get("noted") != drift:

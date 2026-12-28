@@ -1,7 +1,6 @@
 #!/bin/bash
-# A display's screen in the owner's browser from anywhere, for what only the owner may type (owner, 2026-12-05: Nexon's
-# "Verify Your Account" email code for chin on work-1 :5, the owner at another PC: "is there a way you can set up remote
-# desktop access for me so i can through this computer enter that code"; then "can we push and merge this").
+# A display's screen in the owner's browser from anywhere, for what only the owner may type, such as Nexon's "Verify Your
+# Account" email code (owner, 2026-12-05).
 # Served only on this PC's Tailscale address (the owner's tailnet: their own devices), never the LAN, so no VNC password.
 # One view at a time. Off between uses: an open view lets a click land in a running runner's game.
 # Ctrl+V (Cmd+V on a Mac) on the view pastes the owner's own clipboard into the display (linux/remote_view_paste.js).
@@ -29,12 +28,12 @@ stop() {
   for p in $(cat "$PIDS"); do ours "$p" && { pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done
   rm -f "$PIDS"
 }
-# (v: the paste module's version in the link and the page, since websockify sends no cache headers: the owner's Firefox
-#  kept showing noVNC's page from before the paste for the same link, 2026-12-25)
+# (v: the paste module's version in the link and the page, since websockify sends no cache headers: with the same link the
+#  owner's Firefox kept showing the page from before a change, 2026-12-25)
 ver() { md5sum < "$PWD/linux/remote_view_paste.js" 2>/dev/null | cut -c1-8; }
 link() { echo "http://$1:$PORT/vnc.html?autoconnect=1&resize=scale&v=$(ver)"; }
-web() {   # noVNC's page with the paste module added (owner, 2026-12-25: "can you see if you can make it the wayland display
-          # allows me to copy paste?"): logs/remote_view_web, noVNC's files linked, its vnc.html copied with one line more
+web() {   # noVNC's page with the paste module added (owner, 2026-12-25): logs/remote_view_web, noVNC's files linked, its
+          # vnc.html copied with one line more
   local W=$PWD/logs/remote_view_web f
   rm -rf "$W"; mkdir -p "$W" || return 1
   for f in "$NOVNC"/*; do [ "${f##*/}" = vnc.html ] || ln -s "$f" "$W/"; done

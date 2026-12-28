@@ -5,7 +5,7 @@ demand_cut.py: K fitted on the first 60% of the days, scored on the last 40%.
 
     <repo>/.venv-research/bin/python demand_cut_n.py <lean state.db>
 """
-import bisect, collections, sqlite3, sys
+import collections, sqlite3, sys
 import numpy as np
 
 st = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
@@ -21,7 +21,7 @@ for g, S in by.items():
         if f is None or ns is None or ns < 3 or not price or 10 ** f < MIN_FAIR:
             continue
         age = (t - ts[max(0, i - CAP):i]) / DAY
-        # (jump: how far the measure falls over the next day with no new sale, as a share of the cut it gives at K = 1)
+        # (n3_next: the count a day later if no new sale comes)
         n3, n3_next = int((age < 3).sum()), int((age < 2).sum())
         rows.append([t, price, 10 ** f, n3, n3_next] + [float((0.5 ** (age / h)).sum()) for h in HALF])
 R = np.array(rows, float)

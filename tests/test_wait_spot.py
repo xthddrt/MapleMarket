@@ -1,11 +1,12 @@
-"""room_mover.to_wait_spot (owner, 2026-12-05: "you just drop to or go to second floor and you stay there the moment you
-get there"): on floor WAIT_FLOOR it stays where it is, no walk to the portal; from another floor one change_floor, then
-it stays where it landed. Offline: the dot, the location and the moves faked.
+"""room_mover.to_wait_spot (owner, 2026-12-05 and -07): on floor WAIT_FLOOR or the ground it stays where it is, no walk to
+the portal; from a floor above one change_floor, then it stays where it landed. Offline: the dot, the location and the
+moves faked.
 
     python tests/test_wait_spot.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm  # noqa: E402
@@ -32,9 +33,4 @@ for name, start, want in (("on floor 2 away from the portal: stays, no walk", (9
     dot[0] = start
     checks.append((name, (rm.to_wait_spot(None, lambda *a: None), list(calls)), want))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

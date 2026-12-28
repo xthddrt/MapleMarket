@@ -1,9 +1,8 @@
-"""Live test (run through the scheduled task), from the Free Market Entrance, the way a full run changes
-channel: 1 -> 2 -> ... -> 40 -> 1 (channel.CHANNELS), then one last read. A channel that refuses (full or busy) is
-tried again every RETRY_S until it lets us in (owner, 2026-11-09: "if a channel fails. just keep trying until you get
-in"). No extra checks: each change's own read of the window shows where the previous change landed (recorded in
-channel_log), and the last read checks the last change. Counts how often the window opens per change, and times each
-change.
+"""Live test, from the Free Market Entrance, the way a full run changes channel:
+1 -> 2 -> ... -> 40 -> 1 (channel.CHANNELS), then one last read. A channel that refuses (full or busy) is
+tried again every RETRY_S until it lets us in (owner, 2026-11-09). No extra checks: each change's own read right after
+it (the game server's message, else the window) shows where it landed (recorded in channel_log). Counts how often the
+window opens per change, and times each change.
 
     task_runner.py --script tests/channel_cycle_live.py
 """

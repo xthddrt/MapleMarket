@@ -68,7 +68,6 @@ def main(argv=None):
     it0 = next(v for v in R.values() if v[0] is not None)[0].set_index("key")
     stack = ST.stackable(it0.index)
     kind = ST.kind_of(it0.group.to_dict(), stack)
-    other = {"prev": "recent", "recent": "prev"}
 
     def measured(p, f, w, b_of):
         return all(R[(p, f, b, w)][0] is not None for b in set(b_of.values()))

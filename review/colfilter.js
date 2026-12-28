@@ -1,10 +1,10 @@
-// Excel-style column filters for the Backtest, Scalp and Fair price tables (owner, 2026-10-11: "each column lets me
-// filter based off it like how a filter in excel would work"). Every header gets a ▾: sort ascending / descending, and
-// a filter. A number column: at least / at most (1,000 / 1.5k / 2m accepted; the column's range is shown, since a
-// percent column holds 0.25 for 25%); a time column the same with dates; a text column: a tick-list of its values (of
-// the rows the other filters leave), with a search box. Filters combine (all must hold); the table's footer totals are
-// over the rows shown. A page uses it as: colFilter.head(k) in each header cell, colFilter.pass(r) in its filter,
-// colFilter.wire(COLS, S, drawTable) after drawing the table, and an element #cfnote for "N column filters · clear".
+// Excel-style column filters for the Backtest, Scalp, Fair price and Variants tables (owner, 2026-10-11). Every
+// header gets a ▾: sort ascending / descending, and a filter. A number column: at least / at most (1,000 / 1.5k / 2m
+// accepted; the column's range is shown, since a percent column holds 0.25 for 25%); a time column the same with
+// dates; a text column: a tick-list of its values (of the rows the other filters leave), with a search box. Filters
+// combine (all must hold); footer totals, where a table has them, are over the rows shown. A page uses it as:
+// colFilter.head(k) in each header cell, colFilter.pass(r) in its filter, colFilter.wire(COLS, S, drawTable) after
+// drawing the table, and an element #cfnote for "N column filters · clear".
 const colFilter = (() => {
   const MOST = 300;   // the values a text column's list draws at once: the rest by its search (the Variants tab's Stats has
   //                     ~100,000 since the never-sold ones, 2026-12-23: a tick-box each took over 1 GB); the ticks are kept for all
@@ -54,7 +54,7 @@ const colFilter = (() => {
   function close() { if (pop) { pop.remove(); pop = null; } }
   function open(k, anchor) {
     close();
-    const c = cols.find(x => x[0] === k), others = (state.pool ? state.pool() : state.items).filter(r => pass(r, k));   // (pool: the rows a page's tick box leaves)
+    const others = (state.pool ? state.pool() : state.items).filter(r => pass(r, k));   // (pool: the rows a page's tick box leaves)
     pop = document.createElement("div");
     pop.id = "cfpop";
     const sortBtns = `<div class="row"><button data-s="1">Sort ${isNumCol(k) ? "smallest first" : "A → Z"}</button>
@@ -120,7 +120,7 @@ const colFilter = (() => {
       close();
       redraw();
     };
-    pop.addEventListener("keydown", e => { if (e.key === "Enter") pop.querySelector("#cfok").click(); if (e.key === "Escape") close(); });
+    pop.addEventListener("keydown", e => { if (e.key === "Enter") pop.querySelector("#cfok").click(); });
   }
   document.addEventListener("mousedown", e => { if (pop && !pop.contains(e.target) && !e.target.closest(".cf")) close(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });

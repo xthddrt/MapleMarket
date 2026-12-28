@@ -1,6 +1,4 @@
-import sys
 B='/private/tmp/claude-501/-Users-sallyliu-MapleMarket/95cb11b4-a70b-469e-bcb0-6c01709df96b/scratchpad/wf_buyrule/design_bottleneck'
-sys.path.insert(0,B)
 exec(open(B+'/s18_haircut.py').read().split('MUs=[400')[0])
 for extra in [0,1]:
     tab,best=pd.read_pickle(B+f'/s18_{extra}.pkl')

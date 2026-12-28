@@ -155,7 +155,7 @@ for label, keep in (("wanted deals (bought, lost, sold before read)", ("bought",
                     ("the same plus skipped", ("bought", "ordered, lost on the trip", "sold before we read it", "skipped"))):
     LL = sorted((d for d in deals if d["ep"] >= BIG and not crash(d) and group(d)[0] in keep), key=lambda d: d["t"])
     with_id = [d for d in LL if (d["seller_id"] or d.get("sid"))]
-    seen = {}; seen_read = {}; rep_any = rep_read = rep_day = 0; mes = mes_rep = 0.0
+    seen = {}; rep_any = rep_read = rep_day = 0; mes = mes_rep = 0.0
     firsts = C()
     for d in with_id:
         s = d["seller_id"] or d["sid"]

@@ -1,12 +1,12 @@
-"""Each Entrance floor's direction by the least walk (room_mover.route_order; owner, 2026-12-13, OWNER_DECISIONS 202:
-"each floor is not fixed in terms of the direction it takes"; "lets build the optimal pathing"): the floors top down
-as ROUTE has them, each floor's rooms left to right or right to left, whichever walks least along the floors from where
-we stand. A drop lands straight below; a climb at the up portals, at the left end; the last floor's end is free.
-Offline: no game, no server."""
+"""Each Entrance floor's direction by the least walk (room_mover.route_order; owner, 2026-12-13; OWNER_DECISIONS 202):
+the floors top down as ROUTE has them, each floor's rooms left to right or right to left, whichever walks least along
+the floors from where we stand. A drop lands straight below; a climb at the up portals, at the left end; the last
+floor's end is free. Offline: no game, no server."""
 import itertools
 import os
 import random
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm  # noqa: E402
@@ -87,9 +87,4 @@ check("400 random sweeps: the same rooms, floors top down", not_same, [])
 check("...never more walking than ROUTE's order", worse, [])
 check("...the least walking of every order within the floors (sweeps of up to 9 rooms)", not_best, [])
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

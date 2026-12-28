@@ -141,8 +141,7 @@ def live(kind):
 
 
 def replay(g, c):
-    """The offers the trigger would have bought (live minimum fairs, the 15k minimum at our list), each judged by the median
-    of the item's next 5 sales; 2 days kept at the end so each has a chance to be judged."""
+    """The replay described at the top; the last 2 days' offers left out, so each has a chance to be judged."""
     o = g[(g.src == "offer") & (g.t <= T_END - 2 * DAY)]
     stk = o.kind.values != "non-stackable"
     m = (o.r.values <= bid(o.x.values, c)) & np.where(stk, o.fair.values >= BR.STACK_MIN_FAIR, o.fair.values >= BR.PIECE_MIN_FAIR)

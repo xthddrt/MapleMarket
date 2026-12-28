@@ -2,8 +2,7 @@
 applied unchanged. Windows: new_only = after the old snapshot ended [OLD_END, T_END] (never seen by any choice: the
 only out-of-sample window); new12 = the newest 12 h [T_END-0.5, T_END], which OVERLAPS the old selection window
 (code review 2.10: 7.3 h of 12 h with the 17:04 snapshot), so it is not out of sample. Fills run to T_END in both.
-OLD_END is the last scan of research_s1.db (it was a hardcoded, stale julian day). The output records its snapshot
-(recheck_old_top25.csv.meta.json).
+OLD_END is the last scan of research_s1.db. The output records its snapshot (recheck_old_top25.csv.meta.json).
 """
 import os
 import sys

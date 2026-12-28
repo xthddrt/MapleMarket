@@ -1,20 +1,18 @@
-"""Where a display's VPN exit really is, asked of the exit itself (owner, 2026-11-22: "fix the region and time zone to follow the live exit").
+"""Where a display's VPN exit really is, asked of the exit itself (owner, 2026-11-22: the region and time zone follow the live exit).
 
-The sandbox's zone, Wine's country and the cookie cleaner's region used to come from the newest line of `vpn_netns.sh history`: the
-IP and city mystvpn SAYS it has. That is not the address the internet sees (2026-11-22: mm6 said Ottawa 174.115.x.x, Nexon's analytics and
-Cloudflare saw 38.135.x.x, and the line didn't change for 19 hours), so the zone agreed with the real exit only by luck.
+Never the newest line of `vpn_netns.sh history`: that is the IP and city mystvpn SAYS it has, which may not be the address the internet
+sees (2026-11-22: mm6 said 174.115.x.x for 19 hours, Nexon's analytics and Cloudflare saw 38.135.x.x).
 
     python3 linux/sandbox_exit.py N STATE_DIR PREFIX     prints "ZONE CC;STATE" of the live exit; status 1 and a message when it can't
 
 At every sandbox start (linux/sandbox.sh, after the VPN check, before any browser or the game): from inside the namespace mm<N>, as this
-user, the path pasta's traffic takes (kill switch: only through the tunnel), two lookups:
-  the exit IP     https://1.1.1.1/cdn-cgi/trace  (`ip=`, `loc=`: 1.1.1.1 is the namespace's DNS server already; vpn_netns.sh status uses it)
+user, the path pasta's traffic takes (kill switch: only through the tunnel; the same `sudo -n ip netns exec` that starts pasta), two lookups:
+  the exit IP     https://1.1.1.1/cdn-cgi/trace  (`ip=`, `loc=`: 1.1.1.1 is the namespace's DNS server already)
   the region      https://geolocation.onetrust.com/cookieconsentpub/v1/geo/location  ({country, state} by the request's IP: the answer
                   the launcher's own page asks for and stores, `jsonFeed({...});`); its country must equal trace's `loc`.
-The zone and Wine's country come from that region (linux/sandbox_identity.py), STATE/exit-region.json gets {ip, country, state, region,
-zone} for the cookie cleaner and the audit (`exit`, `cookies`). Region lookup down but the exit IP read and the same as the recorded one:
-the recorded region is used. Anything else (no IP, or a new IP and no region): no start. Never UTC, never the history line.
-No new sudo: the same `sudo -n ip netns exec mm<N> setpriv ...` that linux/sandbox.sh starts pasta with.
+The zone and Wine's country come from that region (linux/sandbox_identity.py), and STATE/exit-region.json keeps it with the exit IP and the
+zone for the cookie cleaner and the audit (`exit`, `cookies`). The region lookup failed, but the exit IP is the recorded one: the recorded
+region is used. Anything else (no IP, or a new IP and no region): no start, never UTC.
 """
 import ipaddress
 import json
@@ -44,8 +42,7 @@ def fetch(n, url):
     cmd = ["sudo", "-n", "ip", "netns", "exec", f"mm{n}", "setpriv", "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
            "--clear-groups", "curl", "-sS", "--fail", "--max-time", "5", "--retry", "2", "--retry-delay", "1", "--retry-all-errors", url]
     # (5 s a try: a live exit answers 1.1.1.1 in well under 1 s, and two of TCP's resends (1 s, 3 s) still fit on a lossy
-    #  gateway; at 10 s a dead tunnel held every sandbox start 32 s before it was connected again, mini-8 :5 2026-12-04
-    #  16:45:05-16:45:35, owner: "speed it up to the max of what time it takes")
+    #  gateway; at 10 s a dead tunnel held every sandbox start 32 s before it was connected again, mini-8 :5 2026-12-04)
     if os.environ.get("MM_NO_VPN"):   # (a display with "vpn_netns": false: its pasta is in this PC's own network)
         cmd = cmd[cmd.index("curl"):]
     try:

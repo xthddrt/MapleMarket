@@ -7,6 +7,7 @@ lookup a sandbox start needs) counts as reaching nothing, so connect takes the n
 import os
 import re
 import subprocess
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = open(os.path.join(ROOT, "linux", "vpn_netns.sh"), encoding="utf-8").read()
@@ -34,10 +35,4 @@ for answer, ok in (("104.18.32.137", True), ("172.64.155.119", True), ("0.0.0.0"
                    (rc == 0, bool(err) != ok), (ok, True)))
 checks.append(("reaches needs the DNS check too", REACHES.endswith("&& dns_true; }"), True))
 
-fails = 0
-for name, got, want in checks:
-    good = got == want
-    fails += not good
-    print(("ok   " if good else "FAIL ") + name + ("" if good else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-raise SystemExit(1 if fails else 0)
+conclude(checks)

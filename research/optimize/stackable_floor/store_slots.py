@@ -1,24 +1,16 @@
 """Our store, from the buyer PC's log: what stood listed for how long, and what sold (by fair)."""
 import gzip, json, re, collections
-from datetime import datetime, timezone
+from datetime import datetime
 P = [json.loads(l) for l in gzip.open("mm_l4.jsonl.gz", "rt")]
 lines = [(datetime.fromisoformat(p[1].replace("Z", "+00:00")).timestamp(), p[2].rstrip()) for p in P if p[0] == "P"]
 item_re = re.compile(r"^\s+(equip|scroll|NX|other)\s+(.+?)\s+x(\d+)\s+at\s+([\d,]+) \(fair ([\d,]+), cost ([\d,]+)")
 sold_re = re.compile(r"our store sold (\d+) x (.+) at ([\d,]+) to ")
 n = lambda s: int(s.replace(",", ""))
 plan, open_at, stock = {}, None, {}
-slot_h = collections.defaultdict(float); sold = collections.defaultdict(lambda: [0, 0, 0]); opens = closes = 0
-setup = []; plan_at = None
+slot_h = collections.defaultdict(float); sold = collections.defaultdict(lambda: [0, 0, 0]); opens = 0
 BANDS = [(0, 10_000, "scroll, fair under 10k"), (10_000, 1e12, "scroll, fair 10k+")]
 def key(kind, fair):
     return kind if kind != "scroll" else next(l for a, b, l in BANDS if a <= fair < b)
-def close(t):
-    global open_at
-    if open_at is not None:
-        for name, (kind, units, price, fair) in stock.items():
-            if units > 0:
-                slot_h[key(kind, fair)] += (t - open_at) / 3600
-        open_at = None
 last_t = lines[0][0]
 for t, s in lines:
     if open_at is not None and stock:   # (accrue up to this line, so a sell-out stops its item's clock)
@@ -27,7 +19,7 @@ for t, s in lines:
                 slot_h[key(kind, fair)] += (t - last_t) / 3600
     last_t = t
     if s.startswith("PLAN:"):
-        plan, plan_at = {}, t
+        plan = {}
     m = item_re.match(s)
     if m and open_at is None:
         plan[m.group(2).strip()] = [m.group(1), int(m.group(3)), n(m.group(4)), n(m.group(5))]
@@ -36,7 +28,6 @@ for t, s in lines:
             open_at, opens = t, opens + 1
             if s.strip() == "OPENED": stock = {k: list(v) for k, v in plan.items()}
     elif "our store closed first" in s or "our store is gone" in s or "the store closed again" in s or "logging out" in s:
-        if open_at is not None: closes += 1
         open_at = None
     m = sold_re.search(s)
     if m:

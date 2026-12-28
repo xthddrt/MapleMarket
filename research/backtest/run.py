@@ -295,7 +295,7 @@ def check_market_book(res, data):
         q = bu[bu.key == key]
         qt, qpe, qit = q.t.values, q.price_each.values, q.qty_items.values
         qvu = np.where(q.valid_until_hard.isna(), np.inf, q.valid_until_hard.values)
-        qlin, qlid = q.lineage_id.values, q.listing_id.values
+        qlin = q.lineage_id.values
         bt, blin = eb.t.values, eb.lineage_id.values
 
         def book(t):
@@ -330,12 +330,12 @@ def check_market_book(res, data):
             mm = float(qpe[m].min()) if m.any() else None
             assert (mm is None and (r.scope_min is None or r.scope_min != r.scope_min)) or abs(mm - r.scope_min) < 1e-9
             scan = (qt == r.t) & ~np.isin(qlin, list(set(blin[bt < r.t]) | bought_now))
-            other = np.r_[qpe[m & ~np.isin(qlin, list(bought_now))], qpe[scan]]
+            mb = m & ~np.isin(qlin, list(bought_now))
+            other = np.r_[qpe[mb], qpe[scan]]
             nb = float(other.min()) if len(other) else math.inf
             assert nb == r.next_best or abs(nb - r.next_best) < 1e-9, (key, r.t, nb, r.next_best)
             V = vol(st, sq, r.t)
             assert abs(V - r.V) < 1e-9 * max(1.0, V), (key, r.t, V, r.V)
-            mb = m & ~np.isin(qlin, list(bought_now))
             qs = qdepth(np.r_[qpe[mb], qpe[scan]], np.r_[qit[mb], qit[scan]], V)
             assert qs == r.qstar or abs(qs - r.qstar) < 1e-9, (key, r.t, qs, r.qstar)
             n_buy += 1
@@ -748,7 +748,7 @@ def main():
     picks = []
     if len(traded):
         picks.append(traded.sort_values(["tape_sales_filled", "key"]).key.iloc[-1])
-    for g, cat in (("Use", None), ("Equip", None), ("Cash/NX", None)):
+    for g in ("Use", "Equip", "Cash/NX"):
         sc = traded[(traded.group == g) & (traded.fills > 0) & ~traded.key.isin(picks)]
         if len(sc):
             picks.append(sc.sort_values(["net", "key"]).key.iloc[-1])

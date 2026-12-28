@@ -1,7 +1,7 @@
 """Judge: re-score every candidate's saved predictions with the harness's own evaluate(), into judge/outputs
 (so the analysts' harness/outputs are not overwritten). Baselines are re-scored first so paired tests use
 the same saved baseline errors."""
-import os, sys, shutil
+import os, sys
 H = '/Users/sallyliu/MapleMarket/research/fairprice/harness'
 sys.path.insert(0, H)
 import pandas as pd
@@ -18,12 +18,10 @@ RUNS = ['B0_owner_mean_std', 'B1_median20', 'B2_spec_blend',
 ev = load_events(); Q = E.build_queries(ev)
 for name in RUNS:
     P = pd.read_pickle(os.path.join(SRC, name, 'predictions.pkl'))
-    dist = 'lognormal'
     R0 = pd.read_csv(os.path.join(SRC, name, 'summary.csv'))
     m = R0[R0.section == 'meta'].set_index('metric').value
     dist = m.get('dist', 'lognormal')
     P = Q['flat'].merge(P, on=['key', 't'], how='left')
-    E.verbose = False
     E.evaluate(name, P, ev, Q, dist=dist, baselines=E.BASELINE_NAMES)
     print('scored', name, dist, flush=True)
 E.compare()

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timedelta
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import alerts  # noqa: E402
@@ -104,29 +105,27 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("sent_files rows older than IMAGE_DAYS forgotten",
                    st.execute("SELECT COUNT(*) FROM sent_files WHERE path LIKE ?", (f"captures/{day(29)}%",)).fetchone()[0], 0))
 
-    # short of MIN_FREE_GB by 400 bytes: uploaded room shots of any day, oldest first, until there's enough
-    budget = [sc.MIN_FREE_GB * 2 ** 30 - 400]
-    real_rm = os.remove
+    budget, real_rm = [0], os.remove
+
     def counting_rm(p):
         budget[0] += os.path.getsize(p)
         real_rm(p)
-    sc.os.remove = counting_rm
-    try:
-        n, freed, stopped = sc.prune(st, now=NOW, free=lambda: budget[0])
-    finally:
-        sc.os.remove = real_rm
+
+    def prune_short(by):   # (the disk short of MIN_FREE_GB by so many bytes, each deleted file's given back)
+        budget[0] = sc.MIN_FREE_GB * 2 ** 30 - by
+        sc.os.remove = counting_rm
+        try:
+            sc.prune(st, now=NOW, free=lambda: budget[0])
+        finally:
+            sc.os.remove = real_rm
+
+    # room shots and packet-read shops' images of any day, oldest first, until there's enough
+    prune_short(400)
     checks.append(("short of space: yesterday's then the first of today's uploaded room shots; the second kept",
                    [exists(k) for k in ("room_yesterday_sent", "room_today_sent", "room_today_sent2", "pkt_rows_today")],
                    [False, False, True, True]))
 
-    # short by more: every uploaded screenshot, then failed/ shots, then finished recordings, then logs (not the
-    # newest); never packets/, the live recording, nor screen-read shops' images
-    budget[0] = sc.MIN_FREE_GB * 2 ** 30 - 1500
-    sc.os.remove = counting_rm
-    try:
-        sc.prune(st, now=NOW, free=lambda: budget[0])
-    finally:
-        sc.os.remove = real_rm
+    prune_short(1500)
     checks.append(("short by more: shots, failed, the finished recording, then the old log",
                    [exists(k) for k in ("room_today_sent2", "pkt_rows_today", "failed_room_old", "log_2d")] +
                    [os.path.exists(gz("rec_done"))], [False, False, False, False, False]))
@@ -156,7 +155,7 @@ with tempfile.TemporaryDirectory() as t:
         open(os.path.join(t, name, "sync_client.py"), "w").write(stub)
         open(os.path.join(t, name, "sync_state.db"), "w").close()
     held = open(os.path.join(t, "MapleMarket-3", "logs", "sync.lock"), "a+")
-    fcntl.flock(held.fileno(), fcntl.LOCK_EX)   # (:7's uploader running)
+    fcntl.flock(held.fileno(), fcntl.LOCK_EX)   # (its uploader running)
     sc.ROOT = os.path.join(t, "MapleMarket")
     sc.prune_idle_checkouts(t)
     pruned = lambda n: open(os.path.join(t, n, "pruned")).read() if os.path.exists(os.path.join(t, n, "pruned")) else None
@@ -164,9 +163,4 @@ with tempfile.TemporaryDirectory() as t:
                    [pruned(n) for n in ("MapleMarket-2", "MapleMarket", "MapleMarket-3", "Other")], ["0", None, None, None]))
     held.close()
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

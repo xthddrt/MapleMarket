@@ -1,6 +1,6 @@
-"""linux/claude_session.sh keeps NAME-NA reachable (owner, 2026-12-17: after the PC's restart "the home-2-NA session
-disappearing ... fix it"): not started before the network answers; started again when its Remote Control is gone while it's
-idle; left alone while it's connected or in the middle of a reply. A stand-in for Claude Code, a home folder of its own.
+"""linux/claude_session.sh keeps NAME-NA reachable (HOME-2-NA gone after its PC's restart, 2026-12-17): not started
+before the network answers; started again when its Remote Control is gone while it's idle; left alone while it's connected
+or in the middle of a reply. A stand-in for Claude Code, a home folder of its own.
 
     python tests/test_claude_session.py      ends with FAILURES: n   (about a minute)
 """

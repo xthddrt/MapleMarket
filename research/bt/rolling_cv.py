@@ -1,6 +1,4 @@
-"""Rolling cross-validation: how every backtest that picks a setting is scored (owner, 2026-12-25: "split data into 10 sections
-score on earlier one and test on second and fit on earlier two then test on third etc until you fit on earlier 9 and test on
-last tenth and add that for what default backtest time series logic is"; OWNER_DECISIONS 329).
+"""Rolling cross-validation: how every backtest that picks a setting is scored (owner, 2026-12-25; OWNER_DECISIONS 329).
 
 The history is cut by time into 10 sections of as many sales each. For section 2 to 10 the setting with the least miss over
 all the sections before it is picked and scored on that section, which it has not seen. The score is those nine tests

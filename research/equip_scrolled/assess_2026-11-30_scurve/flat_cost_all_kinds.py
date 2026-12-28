@@ -10,7 +10,7 @@ the rules here bid up to 0.80 x fair. --fresh first fetches the server's data an
 .refresh). The load takes 4-6 GB; its result is kept in <cache>/all_offers.pkl.
 
 Replay: an offer (a listing at a price, first seen; all its units) is bought when the rule's bid covers it. Judged by what
-our store really gets: a unit nets 0.97 x 0.98 x min(fair, the middle of the item's sales in the next 24 h, at least its
+our store really gets: a unit nets 0.97 x list_price of min(fair, the middle of the item's sales in the next 24 h, at least its
 next 5) - price (2026-12-01: checked on 221 real buys, which sold in 1.2 h (middle) at 0.977 of fair before the fee: this
 judge is within 2% of what each got and calls none losing; the first one, the next 5 sales alone, put 14 of them 10%+ low:
 right after a dumped lot the next 5 sales are the dump itself); never resold = no later sale; only offers with --days of

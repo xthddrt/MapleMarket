@@ -1,9 +1,9 @@
-"""Each item's group and sub-kinds (trade_items.item_group, item_tags, item_records; owner, 2026-11-28: "stars are stars and
-nx is nx ... add to each item's records what subcategory it is"); the new-NX cut by group: tests/test_new_item_cut.py. No
-game, a made-up table."""
+"""Each item's group and sub-kinds (trade_items.item_group, item_tags, item_records; owner, 2026-11-28); the new-item cut
+by group: tests/test_new_item_cut.py. No game, a made-up table."""
 import os
 import sqlite3
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import trade_items as T  # noqa: E402
@@ -35,8 +35,4 @@ checks = [
     ("an etc item: Etc", rec[4000000]["group"], "Etc"),
     ("not in the game's table: Unknown", T.item_group(9999999, None, None), "Unknown"),
 ]
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

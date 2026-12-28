@@ -1,6 +1,6 @@
-"""This PC's own line only for a buyer/seller display (owner, 2026-12-03: "now i do want to make sure only buyer seller accounts
-use local ip address. and im ok with them sharing that as well"): home_line.py's rule, and every place that picks a display's
-network going by it (new_display.sh's VPN line run; the display scripts parse). Offline.
+"""This PC's own line only for a buyer/seller display (owner, 2026-12-03) or a scraper the owner allowed (2026-12-16):
+home_line.py's rule, and what picks a display's network by it (new_display.sh's VPN line run; the display scripts parse).
+Offline.
 
     python tests/test_home_line.py      ends with FAILURES: n
 """
@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -26,7 +27,6 @@ cases = [
     ("no money_account (not a trader), vpn_netns false: its VPN", {"scrape_only": False, "vpn_netns": False}, False),
     ('vpn_netns "false" as a string (not the JSON false): its VPN', dict(BUYER, vpn_netns="false"), False),
     ("an empty config: its VPN", {}, False),
-    # (owner, 2026-12-16: a scraper on this PC's own line, "only i can allow and is off by default")
     ("a scraper with vpn_netns false and the owner's words in scraper_home_line: this PC's own line", ALLOWED, True),
     ("a scraper with the owner's words but no vpn_netns false: its VPN",
      {k: v for k, v in ALLOWED.items() if k != "vpn_netns"}, False),
@@ -59,8 +59,7 @@ checks.append(("cli: a scraper with no key prints vpn, quietly", cli({"scrape_on
 checks.append(("cli: a scraper the owner allowed prints home, nothing on stderr", cli(ALLOWED), ("home", False, 0)))
 checks.append(("refused: nothing for a scraper the owner allowed", HL.refused(ALLOWED), ""))
 
-
-# the VPN line of new_display.sh as it runs: home only for a buyer/seller's config, VPN for a scraper's and for no config
+# the VPN line of new_display.sh as it runs
 with open(os.path.join(ROOT, "linux", "new_display.sh"), encoding="utf-8") as fh:
     line = next(l for l in fh.read().splitlines() if l.startswith("VPN=1;"))
 for name, cfg, want in (("a buyer/seller's config", BUYER, "0"), ("a scraper's with vpn_netns false", {"scrape_only": True,
@@ -99,9 +98,4 @@ for f in ("linux/sandbox.sh", "linux/new_display.sh", "linux/setup_own_display.s
     r = subprocess.run(["bash", "-n", os.path.join(ROOT, f)], capture_output=True, text=True)
     checks.append((f"{f} parses (bash -n)", (r.returncode, r.stderr), (0, "")))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -8,10 +8,9 @@
   /* the look of market.html (its variables and table styles) */
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
-    --accent: #3987e5; --ok: #0ca30c; --bad: #e66767; --warn: #fab219; --chip: #262624;
+    --ok: #0ca30c; --bad: #e66767; --chip: #262624;
     --quote: #898781; --sale: #d95926; --fair: #3987e5; --band: rgba(57, 135, 229, .28); --buy: #199e70;
-    --ask: #c98500; --fill: #9085e9;
-    --hover: #242422; --sel: #1f2f45; --on-ink: #121212; --okchip: #17321c; --badchip: #3d1f1f; --stats: #c3c2b7; --imgbg: #0d0d0d; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
+    --fill: #9085e9; --hover: #242422; --sel: #1f2f45; --on-ink: #121212; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -80,15 +79,15 @@
 <script src="/colfilter.js"></script>
 <script>
 // Store scalping, item by item, on the most recent snapshot in two rolling 12 h windows, each its own backtest run.
-// The data is written by research/optimize/export_scalp.py (research/optimize/refresh_scalp.py: freeze, rebuild,
-// export), served by review_server.py (/api/scalp/items, /api/scalp/item?key=...). The chart, the trade list and the
-// helpers are review/chart.js (shared with backtest.html). Times are unix ms, prices mesos per item.
+// Retired (owner, 2026-10-13): review_server.py sends /scalp to /fair and has no /api/scalp any more. The data
+// (/api/scalp/items, /api/scalp/item?key=...) was written by research/optimize/export_scalp.py, which refresh_scalp.py
+// no longer runs.
+// The chart, the trade list and the helpers are review/chart.js. Times are unix ms, prices mesos per item.
 const API = "/api/scalp";
 const S = {items: [], meta: null, sort: {k: "J", dir: -1}, f: {q: "", cat: "", kind: "", passing: false}, view: [], sel: null,
            ctx: true, log: false, robust: true, adj: true, rings: false, cache: {}, item: null, reloaded: null};
 
 // [key, label, cell, class, first-click direction]
-const ok = r => r.passes ? '<span class="pos" title="passes">✓</span>' : "";
 const COLS = [
   ["rank", "Rank", r => r.rank ?? "", "num", 1],
   ["rank_prev", "Rank prev", r => r.rank_prev ?? "", "num", 1],
@@ -105,7 +104,7 @@ const COLS = [
   ["J_per_slot_hour", "NET / slot-h", r => r.J_per_slot_hour == null ? "–" : signed(r.J_per_slot_hour), "num", -1],
   ["entries", "Entries", r => r.buys ? fmt(r.entries) : "–", "num", -1],
   ["windows_pos", "Windows +", r => r.buys ? `${r.windows_pos}/${S.meta.n_measured ?? 2}` : "–", "num", -1],
-  ["passes", "Pass", ok, "", -1],
+  ["passes", "Pass", r => r.passes ? '<span class="pos" title="passes">✓</span>' : "", "", -1],
   ["J_store40", "NET in store", r => r.J_store40 == null ? "–" : signed(r.J_store40), "num", -1],
   ["J_store40_hindsight", "NET in store (hindsight)", r => r.J_store40_hindsight == null ? "–" : signed(r.J_store40_hindsight), "num", -1],
   ["buys", "Buys", r => fmt(r.buys), "num", -1],

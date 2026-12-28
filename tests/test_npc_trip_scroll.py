@@ -1,13 +1,13 @@
-"""The NPC trip's list scrolled to find an item (owner, 2026-12-04: "counterfeits constantly go to npc but not sell
-anything ... either it doesn't know how to scroll down items to find what to sell or something else": Power Elixir sat
-below 6 scrolls on the use tab, the list shows 6, and every trip stopped on it). Offline: a fake NPC list of rows the
-mouse wheel turns, read as the OCR would (a name over its "1 Mesos" price).
+"""The NPC trip's list scrolled to find an item (2026-12-04: Power Elixir sat below 6 scrolls on the use tab, the list
+shows 6, and every trip stopped on it). Offline: a fake NPC list of rows the mouse wheel turns, read as the OCR would (a
+name over its "1 Mesos" price).
 
     python tests/test_npc_trip_scroll.py      ends with FAILURES: n
 """
 import os
 import sys
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import npc_trip  # noqa: E402
@@ -163,7 +163,6 @@ sync_client.get = lambda cfg, path, timeout=0: {"items": []}
 sync_client.load_config = lambda: {}
 store_policy._buys = lambda: []
 store.plan = lambda *a, **k: ([], [])
-store.partner_held_ids = lambda: set()
 store.npc_bound = lambda inv, listing=(): [("use", "Power Elixir", 15, 2500), ("etc", "Silver Ingot", 25, 400)]
 npc_trip.MISSING.clear()
 checks.append(("sell_held: both (47,500): the trip", (npc_trip.sell_held(None, log=lambda m: None) == 0, len(trips)), (True, 1)))
@@ -183,10 +182,4 @@ trips.clear()
 checks.append(("sell_held: nothing bought for an NPC: no trip, and no feed fetched (the buyer asks every minute)",
                (npc_trip.sell_held(None, log=lambda m: None), list(trips), _fetched), (0, [], [])))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

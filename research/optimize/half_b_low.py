@@ -1,5 +1,4 @@
-"""half_b.py with the old constant per-sale shares 25% and 35% (code review 4.1: this file was a copy of half_b.py;
-it now only runs it with those selling models).
+"""half_b.py with the old constant per-sale shares 25% and 35%.
 
     .venv/bin/python research/optimize/half_b_low.py      (= half_b.py --fills 25%,35%)
 """

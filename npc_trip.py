@@ -1,14 +1,14 @@
-"""Selling to an NPC (owner, 2026-11-25: "we can sell alot of things per trip"): from the Free Market Entrance out to
-Henesys, into its Weapon Store, the shopkeeper's shop, each item sold by its name on the list, and back into the Entrance.
+"""Selling to an NPC (owner, 2026-11-25): from the Free Market Entrance out to Henesys, into its Weapon Store, the
+shopkeeper's shop, each item sold by its name on the list (an equipment copy by its place), and back into the Entrance.
 
-The route is the owner's own trip on :6 (2026-11-25 14:11:59-14:12:41, 42 s; client-server recording
-sandbox-6-20261125-115420): the Entrance's exit (room_mover.EXIT_PORTAL_X) leads to Henesys (map 10001040) at x ~727;
-right to the Weapon Store's door 'in00' at x 1884 (Up only there: a ladder at ~1770); the store (10001041) leaves us on
-its door 'out00' at x 244 with the shopkeeper (NPC 541) to the left; Esc closes his shop; Up on the door back to
-Henesys at 1889; left, up the step at ~1221, to the market portal 'market00' at 838 (room_mover.back_into_market).
-Outside the Free Market the walking is by our own position (room_mover.walk_to_map_x: our client's move messages,
-off a ladder first), each map change checked on the game server's own map messages. The shop's
-places are the owner's clicks, in the game window (its client area at (4, 30) on :6): it doesn't scroll (760 px wide).
+The route is the owner's own trip on :6 (2026-11-25, 42 s; client-server recording sandbox-6-20261125-115420): the
+Entrance's exit (room_mover.EXIT_PORTAL_X) leads to Henesys (map 10001040) at x ~727; right to the Weapon Store's door
+'in00' at x 1884 (Up only there: a ladder at ~1770); the store (10001041) leaves us on its door 'out00' at x 244 with the
+shopkeeper (NPC 541) to the left; Esc closes his shop; Up on the door back to Henesys at 1889; left, up the step at
+~1221, to the market portal 'market00' at 838 (room_mover.back_into_market). Outside the Free Market the walking is by
+our own position (room_mover.walk_to_map_x: our client's move messages, off a ladder first), each map change checked on
+the game server's own map messages. The shop's places are the owner's clicks, from the corner of the game window's
+client area: the store (760 px wide) doesn't scroll.
 
     python tests/npc_trip_live.py [item_id ...]    the trip on this display, selling those items (all their units)
 """
@@ -25,44 +25,38 @@ import shop_reader as sr
 
 HENESYS, WEAPON_STORE = 10001040, 10001041
 EXIT_X_TOL = 8              # the Entrance's exit (room_mover.EXIT_PORTAL_X) by our own x: this close (its zone is ~1-2
-                            # minimap px; Brahma's dot walk stopped at x 177, back from a trip, and Up there did nothing
-                            # three times, 2026-12-10 19:55; the owner: "you just werent at portal location")
+                            # minimap px; the walk by the dot stopped at x 177 and Up there did nothing, 2026-12-10)
 DOOR_X = 1884               # Henesys: the Weapon Store's door ('in00'); a ladder stands at ~1770, so Up only here
 SHOPKEEPER = (402, 537)     # the Weapon Store's shopkeeper, double-clicked (window coordinates)
 TABS = {"equip": (709, 302), "use": (754, 302), "setup": (798, 302), "etc": (844, 302)}   # our items' tabs
 LIST = (686, 318, 886, 558)     # our items' list: x0, y0, x1, y1 (6 rows of 40 px: a name over its price; below it
-                                # a player's name tag was read as an item, 2026-11-25 14:49)
+                                # a player's name tag was read as an item)
 SHOP_TOP = (556, 215, 1036, 300)   # the shop's top: "BUY ITEM" and "SELL ITEM"
 BOX = (556, 330, 860, 470)      # the box after a double-click: "How many are you willing to sell?" (or a yes/no)
-# The list shows 6 of a tab's items; one further down is reached with the mouse wheel over the list (owner, 2026-12-04:
-# "counterfeits constantly go to npc but not sell anything ... either it doesn't know how to scroll down items to find
-# what to sell or something else": Power Elixir sat below 6 scrolls on the use tab, every trip stopped on it, the Silver
-# Ingots unsold too, and the next store tried again ~10 min later). The cursor rests in the list's lower right corner
-# (the game's hand is drawn down-right of its point, so it covers no item's name); one notch at a time, read again,
-# until the name shows or the list stops moving (its end).
+# The list shows 6 of a tab's items; one further down is reached with the mouse wheel over the list (2026-12-04: every
+# trip stopped on an item below the first 6). The cursor rests in the list's lower right corner (the game's hand is drawn
+# down-right of its point, so it covers no item's name); one notch at a time, read again, until the name shows or the
+# list stops moving (its end).
 WHEEL_AT = (LIST[2] - 8, LIST[3] - 8)
-WHEEL_MAX = 30                  # notches down at most (a full tab is 96 items)
+WHEEL_MAX = 30                  # notches down at most (a full tab is 30 items)
 WHEEL_SETTLE_S = 0.3            # the list redrawn after a notch
 MATCH = 0.8                     # a row's name this alike (difflib) is the item
 MISSING_S = 6 * 3600            # an item the list didn't show even scrolled: no trip for it for this long (it stays
                                 # held; a runner restart tries it again)
-# The shop's Buy Back tab (owner, 2026-12-10: "go back to the npc and buy it back ... double click to get it back"): what
-# we sold this NPC, top to bottom as the game server lists it (packet_shop.parse_npc_shop: each copy's own record), on the
-# NPC's side of the shop. Illusionists' clicks there, 2026-12-10 19:33-19:36: 4 Blue Sauna Robes and a
-# Black Napoleon bought back, each a double-click on its row and Enter on "Are you sure you want to buy it?".
+# The shop's Buy Back tab (owner, 2026-12-10): what we sold this NPC, top to bottom as the game server lists it
+# (packet_shop.parse_npc_shop: each copy's own record), on the NPC's side of the shop. A row is bought back by a
+# double-click on it and Enter on "Are you sure you want to buy it?".
 BUY_BACK_TAB = (543, 302)       # beside "All", over the NPC's own list
 BB_LIST = (456, 318, 656, 558)  # Buy Back's list: LIST's twin on the NPC's side, 6 rows of 40 px
 BB_WHEEL_AT = (BB_LIST[2] - 8, BB_LIST[3] - 8)
 ROWS, ROW_H = 6, 40             # a shop list's rows in view, and their pitch (a name over its price)
-NAME_DY, NAME_DX = 14, 93       # a row's name line from the row's top, and the click's x from the list's left (the rows'
-                                # names at 332, 372, ... on Illusionists' screen; x 549 on Buy Back's)
+NAME_DY, NAME_DX = 14, 93       # a row's name line from the row's top, and the click's x from the list's left
 NOTCH_ROWS = 1                  # rows one wheel notch moves a shop's list
-ROW_NAME_MIN = 0.6              # a row's name as read, this alike the game server's name for it (or 4 letters of it and
-                                # more, inside it: a highlighted row read "Robe" for Blue Sauna Robe)
+ROW_NAME_MIN = 0.6              # a row's name as read, this alike the game server's name for it (or 4 letters or more
+                                # found inside it: a highlighted row read "Robe" for Blue Sauna Robe)
 BUYBACK_LOG = os.path.join(sr.ROOT, "logs", "npc_buybacks.jsonl")
 NPC_PACE = 1.2                  # a trip's looks, glides and keys: a person's (shop_reader.HUMAN) times this, whoever starts it
-#                                 (owner, 2026-12-15: "the npc mouse movements were slightly inhumanely fast, slow it down":
-#                                 a script by hand had left HUMAN off, so 300 px took the scraper's 0.15 s; now ~0.4 s)
+#                                 (owner, 2026-12-15: a script by hand had left HUMAN off, its mouse too fast for a person's)
 
 
 @contextlib.contextmanager
@@ -109,8 +103,8 @@ def _map_after(t0, wait_s=rm.PORTAL_MAP_S):
 
 
 def to_store(hwnd, log=print):
-    """From the Free Market Entrance into the Weapon Store. Raises Failed (outside the market: back in first)."""
-    rm.clear_leftovers(hwnd, log)   # (a game menu or box left up takes Up: the exit then led nowhere, 2026-11-28 04:28)
+    """From the Free Market Entrance into the Weapon Store. Raises Failed (maybe outside the market: _recover)."""
+    rm.clear_leftovers(hwnd, log)   # (a game menu or box left up takes Up: the exit then led nowhere, 2026-11-28)
     if rm.where_am_i(hwnd, fresh=True, log=log) != "entrance" and not rm.to_entrance(hwnd, log):
         raise Failed("not in the Free Market Entrance")
     if not rm.walk_to_dot(hwnd, rm.EXIT_DOT, log):
@@ -132,7 +126,7 @@ def to_store(hwnd, log=print):
     log(f"  Henesys ({time.time() - t0:.1f}s)")
     time.sleep(0.5)   # (its fade-in: keys before it are lost)
     t1 = time.time()
-    # (by our own position, Up only at the door: by the clock, Up started early and climbed the ladder, 2026-11-25 14:37)
+    # (by our own position, Up only at the door: by the clock, Up started early and climbed the ladder, 2026-11-25)
     if not rm.walk_to_map_x(hwnd, DOOR_X, log):
         raise Failed("couldn't walk to the Weapon Store's door")
     t2 = time.time()
@@ -178,11 +172,9 @@ def _find_row(hwnd, tab, name, log=print):
     want = _letters(name)
 
     def look():
-        words = _words(hwnd, LIST)
-        names = [w for w, _, _ in words if "meso" not in _letters(w)]
-        rows = [(difflib.SequenceMatcher(None, want, _letters(w)).ratio(), x, y) for w, x, y in words
-                if "meso" not in _letters(w)]
-        return max(rows, default=(0, 0, 0)), names
+        words = [t for t in _words(hwnd, LIST) if "meso" not in _letters(t[0])]
+        rows = [(difflib.SequenceMatcher(None, want, _letters(w)).ratio(), x, y) for w, x, y in words]
+        return max(rows, default=(0, 0, 0)), [w for w, _, _ in words]
 
     if _SCROLLED.get(tab):   # (turned down for an item before: back to the top, the item may sit above)
         _wheel(hwnd, False, _SCROLLED[tab] + 1)
@@ -196,8 +188,6 @@ def _find_row(hwnd, tab, name, log=print):
         notches += 1
         _SCROLLED[tab] = _SCROLLED.get(tab, 0) + 1
         best, names = look()
-        if best[0] >= MATCH:
-            break
         new = [n for n in names if _letters(n) not in known]
         if not new:   # (no name not read before: the list didn't move, its end; spaces and case aside, as OCR reads them)
             break
@@ -213,8 +203,8 @@ def _find_row(hwnd, tab, name, log=print):
 
 def _rows_seen(hwnd, box):
     """{row in view: (its name's letters as read, its price as read or None)} of a shop list's rows with a word read:
-    the name line's words left to right, the price the price line's first number (its "Mesos" read "0OS" and "Mes0s":
-    the digits after it aren't the price's)."""
+    the name line's words left to right, the price the price line's first number (as "12,600 Mes0s" or
+    "13.500Mes0s": the digits after it aren't the price's)."""
     rows = {}
     for w, x, y in sorted(_words(hwnd, box), key=lambda t: t[1]):
         r, dy = divmod(y - box[1], ROW_H)
@@ -223,8 +213,8 @@ def _rows_seen(hwnd, box):
         name, price = rows.get(r, ("", None))
         if dy < ROW_H // 2 + 3:
             name += _letters(w)
-        elif price is None and re.search(r"\d", w):   # (its first number only: "12,600 Mes0s", "13.500Mes0s" on
-            price = int(re.sub(r"\D", "", re.search(r"\d[\d,.]*", w).group()))   # Brahma's Buy Back, 19:57)
+        elif price is None and re.search(r"\d", w):
+            price = int(re.sub(r"\D", "", re.search(r"\d[\d,.]*", w).group()))
         rows[r] = (name, price)
     return rows
 
@@ -240,10 +230,10 @@ def _fits(want, seen):
 
 def _show_row(hwnd, box, at, rows, k, log=print):
     """(x, y) to double-click row k of a shop list whose rows the game server told (rows: [(name, price)] top to bottom):
-    a list longer than its ROWS wheeled to its top, then down until k is in view (NOTCH_ROWS a notch), and the rows the screen shows checked
-    against the server's there: the row wanted read and fitting, none read that doesn't. By the place, not the name
-    (owner, 2026-12-10: the trip sold a Black Napoleon of 270,000 for the one of 100,000 by its name: the first row
-    named so). Raises Failed when the screen doesn't fit."""
+    a list longer than its ROWS wheeled to its top, then down until k is in view (NOTCH_ROWS a notch), and the rows the
+    screen shows checked against the server's there: the row wanted read and fitting, none read that doesn't. By the
+    place, not the name (2026-12-10: picked by name, the first Black Napoleon on the list was sold, the copy worth
+    270,000 instead of the one worth 100,000). Raises Failed when the screen doesn't fit."""
     over = len(rows) - ROWS   # (the rows out of view, as far as it can be turned: no 30 notches up a list of 5)
     if over > 0:
         _wheel(hwnd, False, min(WHEEL_MAX, over // NOTCH_ROWS + 2), at=at)
@@ -265,8 +255,8 @@ def _show_row(hwnd, box, at, rows, k, log=print):
 
 def _equip_row(hwnd, slot, name, log=print):
     """(x, y) of the equipment copy in our inventory's place slot + 1 on the shop's Equip list (our equipment in its
-    places' order: Illusionists' list 2026-12-10 19:33 was places 1, 2, 5, 6, 8, 10, ...), found by its place (_show_row).
-    Raises Failed: the inventory not known, or that place not holding `name`."""
+    places' order, the empty ones left out), found by its place (_show_row). Raises Failed: the inventory not known, or
+    that place not holding `name`."""
     import buyer
     import packet_shop
     inv = (packet_shop.inventory_now() or {}).get("equip")
@@ -283,13 +273,11 @@ def _equip_row(hwnd, slot, name, log=print):
 def _sold_place(t0_ns):
     """The inventory place our latest sale to the NPC since t0_ns was of, by our request to the shop, else None (not
     recorded: a proxy started before its number was named, and client-server not recording)."""
-    got = None
     import packet_shop
     f = packet_shop.npc_shop_since(int((_OPENED[0] - 2) * 1e9))
-    if f is not None:
-        got = next((q.get("position") for t, q in reversed(f[0].npc_requests) if t >= t0_ns and q.get("mode") == "sell"),
-                   None)
-    return got
+    if f is None:
+        return None
+    return next((q.get("position") for t, q in reversed(f[0].npc_requests) if t >= t0_ns and q.get("mode") == "sell"), None)
 
 
 def sell(hwnd, tab, name, units, npc_price, slot=None, log=print):
@@ -299,8 +287,8 @@ def sell(hwnd, tab, name, units, npc_price, slot=None, log=print):
     equipment copy by the place our request named (another copy sold: Failed, the trip stops). Returns the mesos it
     brought."""
     import packet_shop
-    if _TAB[0] != tab:   # (clicked once: the shop stays on it; owner, 2026-12-15: "i see it clicks the equip tab each
-        _TAB[0] = None   #  time. it should only click it once it stays in equip tab until you move it")
+    if _TAB[0] != tab:   # (clicked once: the shop stays on it; owner, 2026-12-15)
+        _TAB[0] = None
         sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
         time.sleep(0.3)
     by_place = tab == "equip" and slot is not None
@@ -390,15 +378,14 @@ def _copy_text(item):
     return ", ".join(f"{k} {v}" for k, v in (item.get("stats") or {}).items()) + f", {item.get('slots_left', 0)} slots"
 
 
-BUYBACK_MIN = 60_000   # only a copy whose formula fair is this or more is bought back (owner, 2026-12-10: "only buy
-                       # back whats 60k or more. fair without credible lows")
+BUYBACK_MIN = 60_000   # only a copy whose formula fair is this or more is bought back (owner, 2026-12-10)
 
 
 def sold_by_mistake(row):
     """True for a Buy Back row (parse_npc_shop's) that is an equipment copy not bought to sell to an NPC (store.npc_sell:
     the only things that go there, decision 177) whose fair by the formula, by its own stats (store._equip_price's
-    "fair_formula", never the credible low), is BUYBACK_MIN or more and over what it costs back. (Owner, 2026-12-10: Blue Sauna Robes of 115,000 went to the NPC at
-    5,400 on a credible low of 49,999, decision 173; a Black Napoleon of 270,000 went for the one of 100,000 meant.)"""
+    "fair_formula", never the credible low: Blue Sauna Robes of 115,000 went to the NPC at 5,400 on a credible low of
+    49,999, decision 173), is BUYBACK_MIN or more and over what it costs back."""
     import store
     it = row.get("item") or {}
     if it.get("kind") != 1:
@@ -413,18 +400,23 @@ def sold_by_mistake(row):
     return f is not None and f >= BUYBACK_MIN and f > row["price"]
 
 
-def log_buybacks(rows, paid):
-    """One line in BUYBACK_LOG (logs/npc_buybacks.jsonl, kept here: not in git) for a visit that bought rows back."""
-    import packet_shop
+def _log_visit(path, mesos, items):
+    """One line in path (a .jsonl under logs/, not in git) for a visit to the NPC."""
     try:
-        os.makedirs(os.path.dirname(BUYBACK_LOG), exist_ok=True)
-        with open(BUYBACK_LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "mesos": -paid,
-                                "items": [{"item_id": r["item_id"], "name": packet_shop.item_name(r["item_id"]),
-                                           "price": r["price"], "serial": r["item"].get("serial"),
-                                           "copy": _copy_text(r["item"])} for r in rows]}) + "\n")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "mesos": mesos,
+                                "items": items}) + "\n")
     except OSError:
         pass
+
+
+def log_buybacks(rows, paid):
+    """One line in BUYBACK_LOG for a visit that bought rows back."""
+    import packet_shop
+    _log_visit(BUYBACK_LOG, -paid, [{"item_id": r["item_id"], "name": packet_shop.item_name(r["item_id"]),
+                                     "price": r["price"], "serial": r["item"].get("serial"),
+                                     "copy": _copy_text(r["item"])} for r in rows])
 
 
 def back_to_market(hwnd, log=print):
@@ -444,9 +436,9 @@ MISSING = {}   # {item name: until (epoch s)}: not on the NPC's list even scroll
 
 
 def trip(hwnd, items, log=print):
-    """items: [(tab, name, units, npc_price[, inventory slot])]. The mesos the NPC paid. Raises Failed with where it stopped. An item the
-    list doesn't show, scrolled to its end (NotListed), is left (MISSING, no trip for it for MISSING_S) and the others
-    are still sold (it stopped the whole trip before, every time). At a person's pace (pace)."""
+    """items: [(tab, name, units, npc_price[, inventory slot])]. The mesos the NPC paid. Raises Failed with where it
+    stopped. An item the list doesn't show, scrolled to its end (NotListed), is left (MISSING, no trip for it for
+    MISSING_S) and the others are still sold. At a person's pace (pace)."""
     with pace():
         return _trip(hwnd, items, log)
 
@@ -483,7 +475,7 @@ def _recover(hwnd, log):
     import packet_shop
     if packet_shop.map_now() == WEAPON_STORE:
         sr.press_key("esc")   # (the NPC's shop window; only there: elsewhere Esc opens the game menu, which then takes
-        time.sleep(0.4)       #  the arrow keys, 2026-11-28 04:29: the store search after a stopped trip couldn't walk)
+        time.sleep(0.4)       #  the arrow keys, 2026-11-28)
         rm.clear_leftovers(hwnd, log)
         t0 = time.time()
         sr.press_key("up")
@@ -496,7 +488,7 @@ def _recover(hwnd, log):
 def sell_held(hwnd, log=print):
     """Before a store opens or restarts (store.open_own), and the buyer's after a buy trip (task_runner): what we sell to
     an NPC (store.npc_bound: only what was bought to sell there, decision 177) sold there, whatever it brings
-    (store.NPC_TRIP_MIN; OWNER_DECISIONS 254). The mesos it brought (0: no trip)."""
+    (store.NPC_TRIP_MIN; OWNER_DECISIONS 254). The mesos it brought (0: no trip, or one that stopped)."""
     import store
     import store_policy
     import sync_client
@@ -514,9 +506,8 @@ def sell_held(hwnd, log=print):
         log(f"  the NPC trip waits: no store plan ({type(e).__name__}: {e})")
         return 0
     items = store.npc_bound(inv, listing)
-    left = [it[1] for it in items if missing(it[1])]   # (not on the NPC's list last trip: no trip for it yet)
-    if left:
-        items = [it for it in items if it[1] not in left]
+    now = time.time()
+    items = [it for it in items if not missing(it[1], now)]
     value = sum(it[2] * it[3] for it in items)
     if value < store.NPC_TRIP_MIN:
         if items:
@@ -529,12 +520,5 @@ def sell_held(hwnd, log=print):
         log(f"  the NPC trip stopped: {e}")
         _recover(hwnd, log)
         return 0
-    try:
-        os.makedirs(os.path.dirname(SALES_LOG), exist_ok=True)
-        with open(SALES_LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "mesos": got,
-                                "items": [{"tab": t, "name": n, "units": u, "npc_each": p} for t, n, u, p, *_ in items]})
-                    + "\n")
-    except OSError:
-        pass
+    _log_visit(SALES_LOG, got, [{"tab": t, "name": n, "units": u, "npc_each": p} for t, n, u, p, *_ in items])
     return got

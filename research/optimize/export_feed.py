@@ -1,4 +1,4 @@
-"""The pricing feed for the scraping PCs (their buy check): every item's current fair price (fair_v3, the settled model)
+"""The pricing feed for the scraping PCs (their buy check): every item's current fair price (strategy.FAIR's model)
 and sigma, the buy limit by the settled rule and the stock limit, from the newest snapshot.
 
     <repo>/.venv-research/Scripts/python <repo>/research/optimize/export_feed.py [--out central/feed_web]
@@ -7,8 +7,9 @@ events, and pushes it; the central server serves it at GET /api/feed with the PC
 
 The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change them without asking):
   buy any offer at or below  buy_limit = min(fair x 10^(-b x sigma), fair x (1 - strategy.MIN_EDGE))  (b per kind:
-  strategy.B_KIND, 1.0 for all; MIN_EDGE 0.25: every buy at least 25% below fair, owner 2026-10-11);
-  sell at fair - 6% (strategy.SELL_LOC 0.94; the store rounds it down to ...99), even below cost;
+  strategy.B_KIND, 1.0 for all; MIN_EDGE 0.25: every buy at least 25% below fair, owner 2026-10-11; equipment pieces
+  also at or below fair / (1 + strategy.MIN_ROI_KIND));
+  sell at fair x strategy.SELL_LOC (1.0 since 2026-11-16, 0.94 before; the store rounds it down to ...99), even below cost;
   no stock limit (owner, 2026-10-11: stock_cap None; with strategy.CAP_FRAC set it would be max(1, CAP_FRAC x the
   item's average units sold per 12 h), the 12 h average as engine.volume_at: the trailing 24 h halved, or the units
   so far scaled by the covered span when the item's first sale is under 24 h old, at least 6 h); slot_units: one
@@ -121,7 +122,6 @@ def write(tmp, ev, model, gen, n_sales=None):
     stats_file, stats = item_stats(W.ms(T))
     # equipment copies are priced by their stats (equip_value.py, owner 2026-10-11): each item's typical copy's score
     import sqlite3
-    sys.path.insert(0, mm_paths.REPO)
     import equip_value as EV
     _db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
     try:

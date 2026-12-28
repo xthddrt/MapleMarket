@@ -1,13 +1,10 @@
 # Logic 3: SP, AP to DEX, healing, quick slot (segment 2e, 2026-11-27 14:11:54-14:35:23, levels 1-9)
 
-> Written for `new-acc-to-fm/`, the first version, which was folded into `new-to-fm/` on 2026-12-03 (owner: "we have new acc
-> to fm and new to fm folder. we should just have one with all the most correct logic"). Its code is `new-to-fm/`'s
-> now, under the same names. Its sketches over this recording (`fight_loop.py`, `upkeep.py`, `fight_review.py`) live in
-> `new-to-fm/maple_island.py` and `input_review.py`; the old files are in git history (`git show d456c53:new-acc-to-fm/<file>`).
+> A record of the recording (`LEVEL15_RECORDING.md`, 2e); what runs now: `../maple_island.py` (AP to HP, no SP).
+> `upkeep.py`, the sketch below: `git show d456c53:new-acc-to-fm/upkeep.py`.
 
-Source: ~/MapleMarket/captures/level15/seg2e-20261127-141154/ (packets-decoded.jsonl, input.jsonl, screen.mkv).
-Code: ~/MapleMarket/stat_packets.py (parsers, `python new-to-fm/stat_packets.py` self-check; all 338 S 0x7e of 2e parse with no
-byte left), ~/MapleMarket/new-acc-to-fm/upkeep.py --show (rules over the recording, presses nothing). Uncommitted.
+Source: `captures/level15/seg2e-20261127-141154/` (packets-decoded.jsonl, input.jsonl, screen.mkv).
+Code: `new-to-fm/stat_packets.py` (parsers; run alone, it checks itself; all 338 S 0x7e of 2e parse with no byte left).
 
 ## Messages (opcodes as proxy-decode names them; the wire opcode differs per connection)
 - S 0x7e own_stat_changed: u8 unlock, u8, u8, u32 mask, stats in bit order, u8 has_d [u8], u8 has_pair [i32 i32].
@@ -40,7 +37,6 @@ byte left), ~/MapleMarket/new-acc-to-fm/upkeep.py --show (rules over the recordi
   Rule in upkeep.py: HP <= 30% of the most HP seen -> 1; it matches the first two, not the 52% one.
 - Ctrl pressed 3x, ` once (Nimble Feet / Recovery); no skill-use message matched yet (C 0x2a8 isn't at those times).
 
-## Not done / open
-- upkeep.py has only --show; no live pressing (the windows' places are the owner's on :9 at 1366x768; read them
-  before clicking, as setup_character.py does).
+## Open
+- The windows' places above are the owner's on :9 at 1366x768: read them before clicking, as setup_character.py does.
 - What 0x2a8 is; whether Recovery/Nimble Feet were actually cast (look for a skill-use message at the Ctrl/` times).

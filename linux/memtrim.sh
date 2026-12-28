@@ -1,10 +1,7 @@
 #!/bin/bash
-# The desktop's extras off, for memory (owner, 2026-12-12, mini-1: "if i were to cut everything that currently uses
-# memory that doesn't need to run and minimize the memory use of each wayland, i know i can have two scrapers running in
-# parallel"; then "for each change can you save it into the github as setup guideline or code"). A game PC runs no
-# calendar, file indexer, update pop-ups, desktop icons, phone/camera watchers or a desktop browser left open; the game
-# displays don't use any of them. Measured on mini-1 (8 GB): steps 1 and 2 below gave 0.57 GB more free RAM and 0.72 GB
-# less swap (linux/MULTI_DISPLAY_PERFORMANCE.md, "mini-1").
+# The desktop's extras off, for memory: the default on every game PC (owner, 2026-12-12). Such a PC needs no calendar, file
+# indexer, update pop-ups, desktop icons, phone/camera watchers or a desktop browser left open; the game displays don't use
+# any of them. What it frees: linux/MULTI_DISPLAY_PERFORMANCE.md, "mini-1".
 #
 #   linux/memtrim.sh                      what is on now (read-only)
 #   linux/memtrim.sh --apply              the desktop extras off, now and from the next login (user-level, no sudo)
@@ -13,9 +10,8 @@
 #   linux/memtrim.sh --undo               everything --apply did, back on
 #   linux/memtrim.sh --check              exit 0 when every extra is off, else each one still on and exit 1 (read-only)
 #
-# The default on every game PC (owner, 2026-12-12, linux-B: "switch off all the gnome extras and have that as a default
-# setting of todo in the set up guide. as well as codify it"): linux/new_display.sh runs --apply when it builds a display,
-# and linux/setup_own_display.sh shows a TODO while any extra is on. The desktop's Chrome stays each PC's own choice.
+# linux/new_display.sh runs --apply when it builds a display, and linux/setup_own_display.sh shows a TODO while any extra
+# is on. The desktop's Chrome: a HOME PC's choice; a Mini or WORK closes it beside 2 games (close_gpu_apps.sh).
 # System services (printing, modem, network discovery, firmware updates, crash reports; ~50 MB) need the owner's sudo:
 #   sudo systemctl disable --now cups cups-browsed ModemManager avahi-daemon fwupd kerneloops
 # Inside a display the runner already closes what the game doesn't need once it is in: the Nexon launcher, the sign-in's
@@ -25,7 +21,7 @@ MODE=status CHROME=
 for a in "$@"; do
     case "$a" in
         --apply) MODE=apply ;; --undo) MODE=undo ;; --check) MODE=check ;; --close-chrome) CHROME=1 ;;
-        *) sed -n '9,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+        *) sed -n '6,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
     esac
 done
 AUTOSTART=(org.gnome.Evolution-alarm-notify update-notifier tracker-miner-fs-3 snap-userd-autostart)

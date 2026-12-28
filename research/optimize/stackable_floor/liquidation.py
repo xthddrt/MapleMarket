@@ -14,14 +14,13 @@ c = collections.Counter(min(o["units"], 10) for o in B if o["F"] < 10000)
 print("  ... under 10k fair:", sorted(c.items()))
 # ---- the market's demand: units sold a day at our list price or more, 7 days
 sal = [s for s in D["S"] if s[3] not in OURS and s[6] in ITEM and ITEM[s[6]]["kind"] == "S" and s[1] >= LAST - 7 * 24 * H]
-dem = collections.defaultdict(lambda: [0.0, 0.0, 0])   # item -> [units at list+ per day, units any price per day, sale events]
+dem = collections.defaultdict(float)   # item -> units a day at our list price or more
 sizes = collections.defaultdict(list)
 for s in sal:
     iid, t, each, u = s[6], s[1], s[8] / (s[9] or 1), s[10] or 1
     F, _ = fair_at(iid, t)
-    dem[iid][1] += u / 7; dem[iid][2] += 1
     if each >= list_price(F):
-        dem[iid][0] += u / 7
+        dem[iid] += u / 7
         sizes[band(F)].append(u)
 print("\nmarket sales of stackables at our list price or more, last 7 d, by fair: sales a day, units a day, units per sale (median, mean, share of sales with 5+ units)")
 for k, lab in enumerate(BL):
@@ -30,8 +29,8 @@ for k, lab in enumerate(BL):
 def liq(rows, label):
     by = collections.defaultdict(int)
     for o in rows: by[o["iid"]] += o["units"]
-    U = sum(by.values()); Dm = sum(dem[i][0] for i in by)
-    ratios = sorted(by[i] / dem[i][0] if dem[i][0] else float("inf") for i in by)
+    U = sum(by.values()); Dm = sum(dem[i] for i in by)
+    ratios = sorted(by[i] / dem[i] if dem[i] else float("inf") for i in by)
     print(f"  {label}: {len(by)} items, {U} units bought in the day; the market buys {Dm:,.0f} units a day of those items at our list price or more "
           f"({100*U/max(Dm,1):.1f}% of it); items where we'd buy over 25% of a day's demand: {sum(r > 0.25 for r in ratios)}, over 100%: {sum(r > 1 for r in ratios)}; "
           f"median item {100*st.median(ratios):.1f}%")

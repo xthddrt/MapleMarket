@@ -13,16 +13,13 @@ reading off until a set field of known numbers comes (Feed.numbers_ok): shops ar
 raises the alert "packet_numbers" (2026-11-18: a game update renumbered them and the runner took a login with no map
 for a cut connection every 11 s).
 
-scan() builds the same scan as shop_reader.scan_live from those, with one screenshot of the shop window kept as
-evidence. It returns None (and the caller reads the screen as before) whenever anything is unsure: no fresh recording,
-no shop message after the click, two shops opened at once, an item, item type or stat this module doesn't know, the
-seller read exactly on screen not the server's, or live buying (the buyer clicks rows on screen).
+scan() builds the same scan as shop_reader.scan_live from those; one screenshot checks it's the shop on screen,
+except on the crawl's packet-driven visits. It returns None (and the caller reads the screen) whenever anything is
+unsure: no fresh recording, no shop message after the click (but see LATE_S), two shops opened at once, an item, item
+type or stat this module doesn't know, or an order trip buying live (the buyer clicks rows on screen). Where the screen
+reads otherwise than the server's data, the server's data is used (except for a late window: LATE_S).
 
-Checked on 535 shops (5,673 slots) of the 2026-11-15 13:40 recording against what the scraper read: every count,
-price and bundle; quantities and sold 5,672 (the other: a quantity OCR misread); item ids 5,649 (the other 24: names
-the game gives to two items, e.g. White Label Ring 1112100 / 1112222, where the scraper took the other one); sellers
-602/602 of those read exactly; titles 551/616 (the 65 others: OCR, e.g. "1 23" for "123", "Iv50" for "lv50"). Stat
-bits: 50 hovered tooltips, and on 3,853 equipment items each stat is present when the game's data has it.
+Checked against the scraper's reads (2026-11-15): only OCR misreadings and names two items share differed.
 """
 import collections
 import difflib
@@ -39,7 +36,6 @@ import numpy as np
 
 import alerts
 import packet_numbers
-import sales
 import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -55,13 +51,13 @@ RECHARGEABLE = (207, 233)   # throwing stars and bullets: one slot is one stack,
 EQUIP_STATS = ["STR", "DEX", "INT", "LUK", "MaxHP", "MaxMP", "Speed", "Jump", None, "Magic Attack", "Weapon Def.",
                "Magic Def.", "Accuracy", "Evasion", "Critical Rate", "Critical Damage", "Weapon Attack"]
 # The second flag word (bit -> bytes, from the client's reader 0x3647a0): 0 slots left, 1 upgrades done, 2 a u16 of
-# flags (1 byte before 2026-11-18's fix: the fixed record length after it made up for it), others unknown.
+# flags, 18 and 20 of unknown meaning; a shop with any other bit is read from the screen.
 EXTRA_SIZES = {0: 1, 1: 1, 2: 2, 18: 1, 20: 4}
 OTHER_SELLER_MAX = 0.4  # a seller read loosely (3 letters or more) less alike than this is another shop's
 LOOSE_MIN = 0.6         # nothing read exactly: the seller or the title read at least this alike the server's ('Sun' for
                         # 'Susxn' 0.75, 'Ne' for 'Netx' 0.67; two different names are mostly well under 0.5)
 SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the exact font reading still slips ("1 23" for
-                        # "123", "Iv50" for "lv50": 65 of 657 on 2026-11-15)
+                        # "123", "Iv50" for "lv50": one title in ten)
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
 
 
@@ -119,7 +115,7 @@ def _string(b, off):
 
 
 def parse_header(b):
-    """0x578, action 2 (a shop entered): {object_id, title, seller}."""
+    """0x578, action 2 (a shop entered): {object_id, title, seller, seller_id}."""
     if len(b) < 40 or struct.unpack_from("<H", b, 0)[0] not in packet_numbers.numbers("shop_header") or b[2] != 2:
         raise Unknown("not a shop-entered header")
     kind, obj = struct.unpack_from("<II", b, 10)
@@ -133,8 +129,8 @@ def parse_header(b):
 
 def shop_people(b):
     """How many of a shop's 4 visitor slots are taken when we enter it (the shop-entered header): its owner and we
-    included, so 2 = nobody else (client-server docs/reference/fields/s-shops.md, "Visitor slot" and "Avatar look"; all
-    97 of :8's entries 2026-11-27/28 read 4 slots with ours among them). Raises Unknown on a body not laid out so."""
+    included, so 2 = nobody else (client-server docs/reference/fields/s-shops.md, "Visitor slot" and "Avatar look").
+    Raises Unknown on a body not laid out so."""
     parse_header(b)
     try:
         n = struct.unpack_from("<H", b, 18)[0]
@@ -287,10 +283,9 @@ def _item(b, off, strict=True):
                     it["upgrades"] = value
                 elif bit == 2:   # (the copy's flags: NX equipment without 0x200 can't be traded on, nx_trade.record_untradable)
                     it["flags"] = value
-        # The rest of the record, in the client's order (client-server traffic/fields_s_shops.py _equip, every
-        # recorded list 2026-11-15..18): a name on the item (13 bytes), u8 u8 7 x u16, on regular equipment the
-        # copy's own serial (NX equipment has it above), u64 u64 u32 3 x u32 u64 u32, u8 (+ u32 if set),
-        # u32 3 x u16 u8 u8, a second stat block, u8 (+ a third if set).
+        # The rest of the record, in the client's order (client-server traffic/fields_s_shops.py _equip): a name on
+        # the item (13 bytes), u8 u8 7 x u16, on regular equipment the copy's own serial (NX equipment has it above),
+        # u64 u64 u32 3 x u32 u64 u32, u8 (+ u32 if set), u32 3 x u16 u8 u8, a second stat block, u8 (+ a third if set).
         it["tag"] = _text13(b[off:off + 13])
         off += 13 + 2 + 14
         if not cash:
@@ -345,9 +340,8 @@ def parse_items(b):
         raise Unknown(f"cut short: {e}")
     if off != len(b):   # every list read so far ends exactly after its last slot
         raise Unknown(f"{len(b) - off} bytes left after the last slot")
-    # A copy's serial is its own: serials repeated in one list mean they're read from the wrong place (a game update that
-    # moved the record's fields; the stars' serial read 4 bytes late did this in 409 of 1,420 lists). A new character's
-    # starter set repeats one (two of its items, or two of one item: 9 of ~38,000 recorded lists), so two repeated are.
+    # A copy's serial is its own: two or more repeated in one list mean they're read from the wrong place (a game update
+    # that moved the record's fields). One repeated is let through: a new character's starter set has that.
     repeated = [k for k, n in collections.Counter(s["serial"] for s in slots if s["serial"]).items() if n > 1]
     if len(repeated) > 1:
         raise Unknown(f"{len(repeated)} serials each on two or more slots: has a game update moved the item record?")
@@ -362,21 +356,14 @@ def _stat_block(b, off, which):
     return off + 4 + 2 * bin(mask).count("1")
 
 
-def parse_sign(b):
-    """The shop sign at the end of a 0x229 (a player in the room): its title, else None (no shop)."""
-    shop = parse_shop(b)
-    return None if shop is None else shop["title"]
-
-
 PET_IDS = (5000000, 5001000)   # pets' item ids (a pet out sits in a 0x229 between its owner's place and the sign)
 
 
 def parse_shop(b):
-    """A shop owner's 0x229: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users"
-    (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known),
-    "permit" (its store permit's item id: sign_kind)}, else
-    None (no shop). Checked on 2026-11-15's recording against 363 signs found on screen: the owner's x is the sign's
-    click point + the room view's offset, within 1 px; y within 8 px (the screen finder's own steps)."""
+    """A shop owner's 0x229: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users" (not
+    its visitors but its state: 1 being set up, 2 open), "x", "y" (where its owner stands in the room; None when the
+    message's layout isn't known), "permit" (its store permit's item id: sign_kind)}, else None (no shop). The owner's x
+    is the sign's click point on screen + the room view's offset (363 signs, 2026-11-15: within 1 px; y within 8)."""
     if len(b) < 70 or b[-42:-39] != b"nN\x00":
         return None
     end = len(b) - 43
@@ -392,8 +379,7 @@ def parse_shop(b):
     return None
 
 
-# The store permit (the item id right after the sign's title) decides how the shop looks (2026-11-23's 862 signs found
-# on screen, a booth's counter seen under 11 of 608 Regular ones and 223 of 254 of the others, the rest hidden):
+# The store permit (the item id right after the sign's title) decides how the shop looks:
 BALLOON_PERMITS = (5140000, 5140006)            # Regular Store Permit: a speech balloon over its owner
 BOOTH_PERMITS = (5140002, 5140003, 5140005,     # Pink, Fall, Special: a booth (pink, wooden, yellow) with a counter
                  5140007)                       # Holiday (since the 2026-12-09 update): a red booth, candy-cane posts
@@ -423,12 +409,12 @@ def _owner_xy(b, sign_at):
     return None
 
 
-FM_MAP = 80002000   # the Free Market Entrance's map id; room n is FM_MAP + n (95 of 95 crawls, 2026-11-15)
+FM_MAP = 80002000   # the Free Market Entrance's map id; room n is FM_MAP + n
 
 
 def channel_of(b):
-    """The channel a "set field" (0x1a5) is on: its byte 10 is channel - 1, in both forms (1,524 of 1,524 set fields
-    of 2026-11-15 against the crawls' channels, the Change Channel window's reads). None if it isn't there."""
+    """The channel a "set field" (0x1a5) is on: its byte 10 is channel - 1, in both forms (map_id). None if it isn't
+    there."""
     try:
         ch = struct.unpack_from("<H", b, 10)[0] + 1
     except struct.error:
@@ -467,13 +453,23 @@ def _mesos_at(b):
 
 def own_character(b):
     """(character id, name) from a set field that carries the character (over 1,000 bytes), else None: its stats start
-    at 158 (the id twice, the world, the 13-byte name; :7 and :8, 2026-11-26; client-server traffic/fields_s_maps.py
-    character_stat)."""
+    at 158 (the id twice, the world, the 13-byte name; client-server traffic/fields_s_maps.py character_stat)."""
     if len(b) < 1000:
         return None
     cid, cid2 = struct.unpack_from("<II", b, 158)
     name = b[170:183].split(b"\0")[0]
     return (cid, name.decode()) if cid == cid2 and name and name.isascii() and name.isalnum() else None
+
+
+def _polled():
+    """Whether FEED is fresh, its new lines read. False: no fresh recording, or it can't be read."""
+    try:
+        if FEED is None or not FEED.fresh():
+            return False
+        FEED.poll()
+        return True
+    except OSError:
+        return False
 
 
 def put_since(since, wait_s=0.0):
@@ -482,11 +478,7 @@ def put_since(since, wait_s=0.0):
     fresh recording, or one without the client's side)."""
     deadline = time.time() + wait_s
     while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
+        if not _polled():
             return None
         found = [p for p in FEED.puts if p[0] / 1e9 > since]
         if found:
@@ -500,13 +492,7 @@ def takeouts_since(since):
     """[(time_ns, place)] of the items the client took back out of our store after `since` (time.time()), oldest
     first: its own message, sent the moment one leaves (the server sends our store's list again only with the next item
     put in). None when not known (no fresh recording, or one without the client's side)."""
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
-        return None
-    return [o for o in FEED.takeouts if o[0] / 1e9 > since] if FEED.client_seen else None
+    return [o for o in FEED.takeouts if o[0] / 1e9 > since] if _polled() and FEED.client_seen else None
 
 
 MESOS_ANSWER_S = 2.0   # a buy request's mesos message within this, or the game didn't make the buy (buy_result_since)
@@ -514,21 +500,14 @@ MESOS_ANSWER_S = 2.0   # a buy request's mesos message within this, or the game 
 
 def buy_result_since(since, wait_s=0.0):
     """Our buy on a try started at since (time.time() before the row's double-click) by the game's own messages: True
-    when our client asked a shop to buy (shop_buy, u32 3) and the server's next word on our mesos was lower (every one
-    of the 2,695 real buys in the traders' recordings, 11-29..12-14, had it: 0.04 s after the request at the median,
-    1.3 s at most); False when the client's side is recorded and no request came by since + wait_s (2026-12-14 05:39,
-    orders 5039 and 5036: the seller's shop closed under the double-click, no box, and the screen read as our mesos
-    spent), or a request came and no lower mesos within MESOS_ANSWER_S of it (none of the 25 requests the game refused
-    had one); None: not known (no fresh recording, the client's side or our mesos not in it): the screen decides."""
+    when our client asked a shop to buy (shop_buy, u32 3) and the server then told lower mesos (all of 2,695 real buys
+    had it, 1.3 s after the request at most); False when the client's side is recorded and no request came by wait_s
+    after this call (2026-12-14, orders 5039 and 5036: the seller's shop closed under the double-click, no box, and the
+    screen read as our mesos spent), or a request came and no lower mesos within MESOS_ANSWER_S of it (the game refused
+    it); None: not known (no fresh recording, the client's side or our mesos not in it): the screen decides."""
     end = time.time() + wait_s
     while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
-            return None
-        if not FEED.client_seen:
+        if not _polled() or not FEED.client_seen:
             return None
         asks = [t for t, *_ in FEED.buys if t >= since * 1e9]
         if asks:
@@ -557,18 +536,11 @@ def client_recorded():
 def own_store_sign():
     """Our own store by its sign in the room (shop_in_field) since the latest map load: "set up", "opened" or "gone";
     None when not known (no fresh recording, or no sign of ours seen since: the screen decides)."""
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
-        return None
-    return None if FEED.own_sign is None else ("gone", "set up", "opened")[FEED.own_sign[1]]
+    return None if not _polled() or FEED.own_sign is None else ("gone", "set up", "opened")[FEED.own_sign[1]]
 
 
 def field_mesos(b):
-    """Our mesos in a set field that carries the character (_mesos_at), else None: then they aren't known from it.
-    Checked 2026-11-24 on :8's 10 loads against the mesos its buys left (own stat changes), and on :6's 23."""
+    """Our mesos in a set field that carries the character (_mesos_at), else None: then they aren't known from it."""
     off = _mesos_at(b)
     if off is None:
         return None
@@ -577,8 +549,7 @@ def field_mesos(b):
 
 
 INVENTORY_TABS = ("equip", "use", "setup", "etc", "cash")   # (the game's inventory kinds 1-5)
-DECO_AT = -7   # the Deco tab's list among field_lists' (the second of the second group; its changes come as the
-              # inventory's kind 6): :8's NX items (Chained Princess Coat, Cat Lolita Cape) there, 2026-11-26/27
+DECO_AT = -7   # the Deco tab's list (NX clothes) among field_lists'; its changes come as the inventory's tab 6
 
 
 def _position_list(b, off):
@@ -617,9 +588,8 @@ def copy_stats(it):
 
 
 
-# ---------- the Storage Keeper's window (storage.py; owner, 2026-12-10: "use packet data whenever possible. only fall
-# back on ocr if there is no packet data"). Read on Counterfeits' trips (:8, 2026-12-09 20:31-21:06, client-server's
-# full recording): 12 openings and 61 answers, every list to its last byte, equipment and stacks alike.
+# ---------- the Storage Keeper's window (storage.py; packets first, the screen only without them: owner, 2026-12-10).
+# The layout is from client-server's full recording of :8's trips, 2026-12-09 20:31-21:06.
 STORAGE_TABS = ("equip", "use", "setup", "etc", "cash", "deco")   # its lists' order (an item's kind: 1 the first)
 STORAGE_MODES = {0x18: "open", 0x0D: "put", 0x09: "take"}
 STORAGE_OPEN_LISTS_AT = 120   # the opening's six lists (u8 count, then the items, as an inventory's)
@@ -673,9 +643,8 @@ def parse_storage_request(b):
     return {"mode": mode}
 
 
-# ---------- an NPC's shop (npc_trip.py: Henesys's Weapon Store). Read on Illusionists' buy-back, :9 2026-12-10
-# 19:33-19:36 (client-server's full recording): its opening (the shop's 24 items, then 9 Buy Back rows: what we had sold
-# it at 18:17 and 19:17) to its last byte, and 5 buys with their answers (tests/fixtures/npc_buyback_20261210.json).
+# ---------- an NPC's shop (npc_trip.py: Henesys's Weapon Store). The layout is from client-server's full recording of
+# a buy-back on :9, 2026-12-10 19:33-19:36 (tests/fixtures/npc_buyback_20261210.json).
 NPC_SHOP_COUNT_AT = 21   # u16: the entries, the shop's own items first, then its Buy Back rows (the client's index order)
 NPC_SHOP_ID_AT = 8       # an entry: u32 u32, the item id (u32), ...
 NPC_SHOP_PRICE_AT = 36   # ... its price (u32), ...
@@ -728,10 +697,8 @@ def apply_inventory_ops(inv, b):
     """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
     count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash, 6 Deco), u16 position, then: type 0 (a
     new slot) the item's record; type 1 (a stack's new count) u16; type 2 (moved) i16 its new position; type 3 (the slot
-    emptied) nothing. Seen 2026-11-24/25:
-    12 buys, 7 new slots and 5 counts; 11 slots emptied as their stacks went into our store. The Equip tab (tab 1) is
-    read the same; none seen yet (equipment bought since 2026-11-25). True when every change was understood and made;
-    False (another type, bytes left over): the inventory isn't known until the next set field with the character."""
+    emptied) nothing. True when every change was understood and made; False (another type, bytes left over): the
+    inventory isn't known until the next set field with the character."""
     try:
         n, off = struct.unpack_from("<i", b, 4)[0], 9
         for _ in range(n):
@@ -748,9 +715,9 @@ def apply_inventory_ops(inv, b):
                 off += 2
             elif kind == 3:
                 del slots[pos]
-            elif kind == 2:   # (moved within the tab, i16 its new position: what was there swaps into the old one; to
-                new = struct.unpack_from("<h", b, off)[0]   #  or from a worn place, < 1: not followed. 2026-11-28 08:47, an
-                off += 2                                     #  item put back after a store drop that missed)
+            elif kind == 2:   # (moved within the tab: what was there swaps into the old position; to or from a worn
+                new = struct.unpack_from("<h", b, off)[0]   #  place, < 1: not followed)
+                off += 2
                 if not 1 <= pos < 0x8000 or new < 1:
                     return False
                 here, there = slots.pop(pos, None), slots.pop(new, None)
@@ -789,11 +756,9 @@ def field_lists(b):
     return lists
 
 
-EQUIP_GUESS = [1]     # the Equip tab's list among field_lists': the one after what's worn (:8, 2026-11-25 10:53: its
-                      # first piece bought, Red China Pants, into the Equip tab's first slot, was in that list at the
-                      # next channel change; the first list is what's worn: positions 5, 6, 7, 11 on :7 and :8)
+EQUIP_GUESS = [1]     # the Equip tab's list among field_lists': the one after what's worn (:8, 2026-11-25)
 EQUIP_LIST = [None]   # ... where it was found instead, should a piece we were sent show up in another list
-                      # (Feed._take; None: EQUIP_GUESS. It found the list above from a first guess of the third.)
+                      # (Feed._take; None: EQUIP_GUESS)
 
 
 def learn_equip_list(lists, held):
@@ -815,14 +780,13 @@ def stat_mesos(b):
 
 
 class Feed:
-    """Follows the client-server recordings: shops opened (header, list) and the current room's signs.
+    """Follows packet_proxy.py's recordings: shops opened (header, list) and the current room's signs.
 
     Every recording written to in the last ACTIVE_S is followed, each from where it was left: when the capture is
     restarted while the game is connected, the old proxy keeps the game's open connections (and writes them to its
-    file) until they close while the new one takes the new connections (2026-11-15 20:49: following only the newest
-    file, every shop of the room was read from the screen until the next channel change, and a switch back to the
-    older file read it again from its start). A recording first seen is read from its start when small (a new
-    capture), else from its last TAIL_BYTES."""
+    file) until they close while the new one takes the new connections (2026-11-15: with only the newest file followed,
+    every shop was read from the screen until the next channel change). A recording first seen is read from its start
+    when small (a new capture), else from its last TAIL_BYTES."""
 
     def __init__(self, folder):
         self.folder = folder
@@ -860,9 +824,10 @@ class Feed:
         self.item_list = None      # (time_ns, body) of the newest shop item list (a shop opened, or our own store's)
         self.sold_list = None      # (time_ns, body) of our own store's newest SOLD ITEMS list
         self.gains = []            # the server's inventory messages: (time_ns, body); after a buy the item bought is in
-                                   # it (54 bytes, its id inside); an empty one (9 bytes) comes every minute
-        self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns: until then the
-                                   # game ignores a click on another shop (2026-11-23: 0.18-0.91 s after the leave)
+                                   # it (its id inside; onto a stack we hold, only the new count); an empty one
+                                   # (9 bytes) comes every minute
+        self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns (2026-11-23:
+                                   # 0.18-0.91 s after the leave)
         self.me = None             # (character id, name) of ours, from the character's data (own_character)
         self.own_sign = None       # (time_ns, 0 gone / 1 set up / 2 open) of our own store's sign since the latest map
                                    # load (shop_in_field); None: none seen since (not known)
@@ -885,12 +850,13 @@ class Feed:
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
 
+    def recordings(self):
+        return [f for f in glob.glob(os.path.join(self.folder, "proxy-*.jsonl")) if not f.endswith("-decoded.jsonl")]
+
     def active(self):
         """The recordings written to in the last ACTIVE_S, newest last."""
         now, out = time.time(), []
-        for f in glob.glob(os.path.join(self.folder, "proxy-*.jsonl")):
-            if f.endswith("-decoded.jsonl"):
-                continue
+        for f in self.recordings():
             try:
                 mtime = os.path.getmtime(f)
             except OSError:
@@ -936,7 +902,7 @@ class Feed:
             lines = data.split(b"\n")
             entry[1] = lines.pop()
             for line in lines:
-                if not any(k in line for k in LINE_KEYS):   # (most lines are raw data: not parsed at all)
+                if not any(k in line for k in LINE_KEYS):   # (client-server's raw data lines: not parsed at all)
                     continue
                 try:
                     self._take(json.loads(line), path)
@@ -958,8 +924,8 @@ class Feed:
             known = r.get("known") and r.get("numbers") in _MSG_NAMES
             self.numbers = next(s for s in packet_numbers.SETS if s["name"] == r["numbers"]) if known else None
             # (no build at all: the game's file wasn't there or was being written, the launcher's connection while it
-            #  downloads the game; nothing known either way. A display's first start after its install raised the alert
-            #  "build None" on Mini-2 :6 and HOME-1 :5, 2026-12-03, while the game's own connections had the known build)
+            #  downloads the game; nothing known either way, so no alert: it was a false one on Mini-2 :6 and
+            #  HOME-1 :5, 2026-12-03)
             if not known and r.get("build") is not None:
                 self._unknown(r["time_ns"], f"the game's build {r.get('build')} isn't in packet_numbers.py (a game "
                                             "update renumbers the messages)")
@@ -970,7 +936,8 @@ class Feed:
         if kind != "message":
             return
         t = r["time_ns"]
-        server_names, client_names = _MSG_NAMES[(self.numbers or packet_numbers.for_time(t))["name"]]
+        numbers = self.numbers or packet_numbers.for_time(t)
+        server_names, client_names = _MSG_NAMES[numbers["name"]]
         if r.get("direction") == "client_to_server":
             self.client_seen = True
             cname = client_names.get(int(r["opcode"], 16))
@@ -987,14 +954,14 @@ class Feed:
             if cname == "shop_buy":
                 b = bytes.fromhex(r["body_hex"])   # (the wire opcode, u32 3, u8 slot index, u16 quantity, i64 price, u32)
                 # (the same message with u32 2 puts an item into our own store: u8 tab, u16 position, u16 bundles, u16
-                #  each, i64 price; with u32 0, 6 bytes, opens it: our store's set-up on :8, 2026-11-25)
+                #  each, i64 price; with u32 0, 6 bytes, opens it)
                 if len(b) >= 17 and struct.unpack_from("<I", b, 2)[0] == 3:
                     self.buys.append((t,) + struct.unpack_from("<BHq", b, 6))
                     del self.buys[:-20]
-                elif len(b) >= 21 and struct.unpack_from("<I", b, 2)[0] == 2:   # (checked on :8's 11 listings, 07:06)
+                elif len(b) >= 21 and struct.unpack_from("<I", b, 2)[0] == 2:
                     self.puts.append((t,) + struct.unpack_from("<BHHHq", b, 6))
                     del self.puts[:-50]
-                elif len(b) >= 8 and struct.unpack_from("<I", b, 2)[0] == 1:   # (u16 the place: 11, the 12th, :8 08:47:45)
+                elif len(b) >= 8 and struct.unpack_from("<I", b, 2)[0] == 1:   # (u16 the place, from 0)
                     self.takeouts.append((t, struct.unpack_from("<H", b, 6)[0]))
                     del self.takeouts[:-50]
                 return
@@ -1019,7 +986,7 @@ class Feed:
         if r.get("direction") != "server_to_client":
             return
         body, op, conn = bytes.fromhex(r["body_hex"]), server_names.get(int(r["opcode"], 16)), (path, r.get("conn"))
-        layout = (self.numbers or packet_numbers.for_time(t))["layout"]
+        layout = numbers["layout"]
         if op == "npc_shop":
             try:
                 self.npc_shop = (t, parse_npc_shop(body))
@@ -1134,7 +1101,7 @@ class Feed:
             except Unknown:
                 self.visitors = (t, None)
         elif op == "mini_room_member" and len(body) >= 10 and struct.unpack_from("<I", body, 2)[0] == 3:
-            n = (self.visitors or (t, 0))[1]   # (action 3, u32 its slot: one left; :8's store 2026-12-05 06:19-06:20)
+            n = (self.visitors or (t, 0))[1]   # (action 3, u32 its slot: one left)
             self.visitors = (t, None if n is None else max(0, n - 1))
         elif op == "shop_item_list":
             # (the newest list, a visited shop's or our own store's: the server sends ours whole again after each item
@@ -1157,15 +1124,14 @@ class Feed:
 
     def alone_in_shop(self):
         """True when the shop we entered last held nobody but its owner and us, and nobody has come in since; False
-        when someone was or came in, or it isn't known (owner, 2026-11-28: a buy order's buy a touch slower only
-        then)."""
+        when someone was or came in, or it isn't known (for a buy's calm pauses, none at top speed: buyer._alone)."""
         self.poll()
         return bool(self.entered and self.entered[1] == 0 and not any(j >= self.entered[0] for j in self.joins))
 
     def visit_since(self, since_ns, wait_s):
         """The client's shop visits (C 0x181 action 2) sent after since_ns: waits up to wait_s for the first. A double-click
-        that reaches a shop's sign sends one within a frame; none means the click missed it (2026-11-23: top-row signs
-        with a 2-3 px strip showing)."""
+        that reaches a shop's sign sends one within a frame; none: it missed the sign, came too soon after a
+        close, or the shop is full or being set up."""
         deadline = time.time() + wait_s
         while True:
             self.poll()
@@ -1203,16 +1169,6 @@ class Feed:
                 return found
             time.sleep(0.01)
 
-    def closed_since(self, since_ns, wait_s):
-        """The server's closing of a shop (the mini-room result, action 3) after since_ns: waits up to wait_s."""
-        deadline = time.time() + wait_s
-        while True:
-            self.poll()
-            found = [t for t in self.closes if t >= since_ns]
-            if found or time.time() >= deadline:
-                return found
-            time.sleep(0.01)
-
     def opened_since(self, since_ns, wait_s):
         """The shops opened after since_ns: waits up to wait_s for the first, or for the server's refusal of a visit
         (refused_since: then no shop opens)."""
@@ -1226,12 +1182,11 @@ class Feed:
 
     def refused_since(self, since_ns):
         """The codes of the server's refusals of a visit after since_ns (no waiting). FULL: the shop is full; 27: the
-        same both tries, like full; 7: a visit sent while a shop was already open; 8: once, then it opened (packet
-        recordings 2026-11-18..26: 58, 8, 59, 6)."""
+        same both tries, like full; 7: a visit sent while a shop was already open; 8: once, then it opened."""
         return [c for t, c in self.refusals if t >= since_ns]
 
 
-FULL = 18   # the mini-room result's code for "The room is full." (2026-11-26 05:41:02, logged "full" from its box)
+FULL = 18   # the mini-room result's code for "The room is full."
 FEED = None
 
 
@@ -1265,29 +1220,20 @@ def start(log=print):
     return FEED
 
 
-
 CS_CAPTURES = os.path.join(os.path.expanduser(os.environ.get("MM_CS_DIR") or "~/client-server"), "captures")
 
 
 class DisplayFeed(Feed):
     """client-server's full recording of this display (linux/packet_redirect.sh: every message both ways, in the same
-    line format): the messages MapleMarket's own recording doesn't keep, e.g. the Storage Keeper's while its proxy runs
-    from before their numbers were named (a proxy keeps the numbers it started with)."""
+    line format): also the messages MapleMarket's own recording doesn't keep (those packet_numbers.py doesn't
+    name)."""
 
     def __init__(self, display):
         super().__init__(CS_CAPTURES)
         self.display = display
 
-    def active(self):
-        now, out = time.time(), []
-        for f in glob.glob(os.path.join(self.folder, f"sandbox-{self.display}-*.jsonl")):
-            try:
-                mtime = os.path.getmtime(f)
-            except OSError:
-                continue
-            if now - mtime < ACTIVE_S:
-                out.append((mtime, f))
-        return [f for _, f in sorted(out)]
+    def recordings(self):
+        return glob.glob(os.path.join(self.folder, f"sandbox-{self.display}-*.jsonl"))
 
 
 _display_feed = {}
@@ -1302,10 +1248,11 @@ def display_feed():
     f = _display_feed.get(d) or _display_feed.setdefault(d, DisplayFeed(d))
     return f if f.newest() else None
 
+
 def npc_shop_since(since_ns):
     """(feed, time_ns, parse_npc_shop) of the NPC shop opened at or after since_ns, from MapleMarket's recording or
-    client-server's full one of this display (a proxy keeps the numbers it started with: one from before they were named
-    has none of it), the newest; None: none read. Its feed then has our requests to it and its answers."""
+    client-server's full one of this display (DisplayFeed), the newest; None: none read. Its feed then has our requests
+    to it and its answers."""
     if FEED is None:
         start(lambda *_: None)
     best = None
@@ -1342,7 +1289,7 @@ INVENTORY_LIVE_S = 150   # the inventory is current while its messages are recor
 def inventory_now():
     """Our inventory as the game server told it (Feed.inventory: the character's data at the last login or channel
     change and every change since), or None: no fresh recording, not parsed, or the recording doesn't keep the
-    inventory's messages (a proxy started before 2026-11-25's numbers: then it can't be told current)."""
+    inventory's messages (then it can't be told current)."""
     if FEED is None:
         start(lambda *_: None)
     if FEED is None or not FEED.fresh():
@@ -1358,7 +1305,7 @@ def inventory_now():
 
 def parse_sold(b):
     """Our own store's SOLD ITEMS list (the item list's message with u32 1 after the opcode; sent when the store is set
-    up, 24 bytes with nothing sold, and whole again at every sale; :8's first store, 2026-11-25, 5 sales):
+    up, 24 bytes with nothing sold, and whole again at every sale):
     [{buyer, slot, item_id, units, paid, fee}], the oldest sale first. After the opcode and the u32: i64 mesos paid in
     all, i64 the fee in all, u16 the sales, then a sale: the buyer's name, u16 the listing's place in the store (from
     0), u32 item id, u16 units, i64 paid, i64 the fee (the seller gets paid less the fee, at once)."""
@@ -1401,10 +1348,9 @@ def store_empty_since(since):
     return f.visitors[0] / 1e9 if f.visitors[1] == 0 else None
 
 
-def store_list(since):
-    """Our own store's listings as the game server last listed them at or after `since` (it sends the whole list again
-    after each item put in): [(item_id, units, price each)], or None (no such message recorded, or it doesn't read:
-    the screen decides)."""
+def _newest_items(since):
+    """parse_items of the newest shop item list the game server sent at or after `since` (it sends our own store's whole
+    again after each item put in and each sale), or None (no such message recorded, or it doesn't read)."""
     f = FEED
     if f is None:
         return None
@@ -1412,34 +1358,31 @@ def store_list(since):
     if f.item_list is None or f.item_list[0] < since * 1e9:
         return None
     try:
-        return [(it["item_id"], it["bundles"] * it["per"], it["price"]) for it in parse_items(f.item_list[1])]
+        return parse_items(f.item_list[1])
     except (Unknown, struct.error, IndexError):
         return None
+
+
+def store_list(since):
+    """Our own store's listings by _newest_items: [(item_id, units, price each)], or None (the screen decides)."""
+    items = _newest_items(since)
+    return None if items is None else [(it["item_id"], it["bundles"] * it["per"], it["price"]) for it in items]
 
 
 def store_slots(since):
-    """Our own store's slots as the game server last listed them at or after `since`, in its order (a sale's slot in
-    the SOLD ITEMS list is its place here): [(item_id, price each, the copy's serial or None)], or None (no such
-    message recorded, or it doesn't read)."""
-    f = FEED
-    if f is None:
-        return None
-    f.poll()
-    if f.item_list is None or f.item_list[0] < since * 1e9:
-        return None
-    try:
-        return [(it["item_id"], it["price"], it.get("serial")) for it in parse_items(f.item_list[1])]
-    except (Unknown, struct.error, IndexError):
-        return None
+    """Our own store's slots by _newest_items, in the server's order (a sale's slot in the SOLD ITEMS list is its place
+    here): [(item_id, price each, the copy's serial or None)], or None."""
+    items = _newest_items(since)
+    return None if items is None else [(it["item_id"], it["price"], it.get("serial")) for it in items]
 
 
 def order_slot(since, order, newest=False):
     """A buy order's offer in the shop opened since (time.time() before the click on its sign), by the server's list:
     (slot index, items left there): the order's slot while it holds the offer with items left, else another slot that
-    does (never for equipment: another slot is another copy), else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
-    fresh recording, no single shop opened, an item not known): the screen decides. newest: by the server's newest list
-    of the shop open now, sent at or after since (it sends it whole again after every change, a buy included), no
-    waiting."""
+    does (never for equipment: another slot is another copy), else the sold one (0 left); False: another seller's shop,
+    or no such offer in it; None: no server data (no fresh recording, no single shop opened, an item not known): the
+    screen decides. newest: by the server's newest list of the shop open now, sent at or after since (it sends it whole
+    again after every change, a buy included), no waiting."""
     if FEED is None or not FEED.fresh():
         return None
     try:
@@ -1461,8 +1404,7 @@ def order_slot(since, order, newest=False):
         return None
     its = [it for it in its if it["bundle_size"] == order["bundle_size"]]
     if any(slots[it["position"]]["kind"] == 1 for it in its):
-        # (equipment: each copy has its own stats, and the order is for the one in its slot: never another copy of the
-        #  item at that price; owner, 2026-11-25: equipment bought)
+        # (equipment: each copy has its own stats, and the order is for the one in its slot: never another at that price)
         its = [it for it in its if it["position"] == order["slot"] - 1]
         if order.get("serial"):   # (and that copy: another one put in its slot at its price is another copy)
             its = [it for it in its if it.get("serial") in (None, order["serial"])]
@@ -1502,9 +1444,10 @@ def opened_seller(since):
 
 def bought_since(since, item_id, wait_s=0.0):
     """Our buy in the open shop by the game's own messages (since: time.time() before the row's double-click): the
-    client's buy request and, after it, the server's inventory message with that item in it (2026-11-24, test orders
-    70 and 71: 50 ms after the request): the request's {"slot": index, "quantity", "price"}. None: not (yet), or
-    nothing recorded (no fresh recording, a build without these two numbers): the screen decides."""
+    client's buy request and, after it (~50 ms), the server's inventory message with that item in it: the request's
+    {"slot": index, "quantity", "price"}. None: not (yet), bought onto a stack we hold (its message has only the new
+    count), or nothing recorded (no fresh recording, a build without these two numbers): our mesos (buy_result_since)
+    or the screen decides."""
     if FEED is None or not FEED.fresh() or not item_id:
         return None
     end, key = time.time() + wait_s, struct.pack("<I", item_id)
@@ -1524,68 +1467,54 @@ def bought_since(since, item_id, wait_s=0.0):
 def room_shops(room=None):
     """The shops the server listed in the current room: {owner's account number: parse_shop}, or None when not known.
     room: only if the current map is Free Market room `room` (else None)."""
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
+    if not _polled():
         return None
     return None if FEED.room_at is None or (room is not None and not _here(room)) else dict(FEED.signs)
 
 
 def left_room_shops(room):
     """The shops the server listed in Free Market room `room` up to our leaving it, when that room is the map just left
-    (the newest map another), else None. (owner, 2026-11-26: shops whose players came while we walked out were missed:
-    "can you just update it as they come")"""
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
+    (the newest map another), else None: players still come in while we walk out (owner, 2026-11-26)."""
+    if not _polled():
         return None
     m, signs = FEED.left
     return dict(signs) if m == FM_MAP + room and not _here(room) else None
 
 
-def channel_now(since=0.0, wait_s=0.0):
-    """The channel the game is on by the recording's latest "set field" (every map load, a channel change and a login
-    included, sends one), when the recording is fresh and that set field came after `since` (time.time()); waits up to
-    wait_s for one. None if not known: the Change Channel window is read instead (owner, 2026-11-15: "from the packet
-    we should also know what channel we are on ... to speed up maplemarket")."""
-    global FEED
+def _by_set_field(what, since, wait_s):
+    """FEED's `what` ("channel" or "map") by the recording's latest "set field" (every map load sends one, a channel
+    change's and a login's included), when the recording is fresh and that set field came after `since` (time.time());
+    waits up to wait_s for one. None if not known."""
     if FEED is None:
         start(log=lambda *a: None)
     deadline = time.time() + wait_s
     while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
+        if not _polled():
             return None
-        if FEED.room_at is not None and FEED.room_at / 1e9 > since and FEED.channel is not None:
-            return FEED.channel
+        if FEED.room_at is not None and FEED.room_at / 1e9 > since and getattr(FEED, what) is not None:
+            return getattr(FEED, what)
         if time.time() >= deadline:
             return None
         time.sleep(0.05)
 
 
+def channel_now(since=0.0, wait_s=0.0):
+    """The channel the game is on (_by_set_field), or None: the Change Channel window is read instead."""
+    return _by_set_field("channel", since, wait_s)
+
+
 def channel_refused(since):
     """True when the game server refused a channel change after `since` (time.time()): its "can't change channel now"
-    (S 0x1b4, full or busy) comes ~5 ms after the request (owner, 2026-11-15: "you get immediate packet of channel fail
-    right. you can just try as soon as possible"). None when the recording isn't running (not known)."""
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
+    (change_channel_refused: full or busy) comes ~5 ms after the request, so the next try can go out at once. None when
+    the recording isn't running (not known)."""
+    if not _polled():
         return None
     return FEED.refused_at is not None and FEED.refused_at / 1e9 > since
 
 
 def portal_name(body):
-    """The portal a client "enter portal" (C 0xd3) names: 'in05' (room 5's door in the Entrance), 'out00' (a room's
-    exit), or None. Its u16 length at byte 22, the name after it (4,133 of 4,133 on 2026-11-17)."""
+    """The portal a client "enter portal" names: 'in05' (room 5's door in the Entrance), 'out00' (a room's exit), or
+    None. Its u16 length at byte 22, the name after it."""
     if len(body) < 24:
         return None
     n = struct.unpack_from("<H", body, 22)[0]
@@ -1594,17 +1523,12 @@ def portal_name(body):
 
 
 def portal_since(since):
-    """The portal the client entered after `since` (time.time()): its "enter portal" (C 0xd3) goes out the moment Up
-    takes one, ~0.17 s before the server's new map (1 s once: 2026-11-17 20:52, room 5) and before the screen fades.
-    None if none, or not known (no fresh recording, or a proxy that doesn't read the client's side)."""
-    global FEED
+    """The portal the client entered after `since` (time.time()): its "enter portal" goes out the moment Up takes one,
+    ~0.17 s (1 s once) before the server's new map and before the screen fades. None if none, or not known (no fresh
+    recording, or a proxy that doesn't read the client's side)."""
     if FEED is None:
         start(log=lambda *a: None)
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
+    if not _polled():
         return None
     return FEED.portal if FEED.portal_at is not None and FEED.portal_at / 1e9 > since else None
 
@@ -1612,13 +1536,11 @@ def portal_since(since):
 def portal_unanswered(wait_s=0.0):
     """The portal the client entered whose new map the server hasn't sent (no "set field" since its "enter portal")
     within wait_s of it (awaited till then), else None; None too when not known (no fresh recording). Till that map
-    comes the client takes no other portal: Up sends nothing (59 of 59 requests the server took 3 s+ to answer on
-    richard-linux-6, 2026-11-25..29: no 2nd request before the answer; 2026-11-29 20:41 on :6, in11 never answered over
-    a stalling VPN exit, Up at room 12's spot 7 times for nothing, then a restart)."""
+    comes the client takes no other portal: Up sends nothing (in11 never answered over a stalling VPN exit, :6
+    2026-11-29: Up at room 12's spot 7 times for nothing, then a restart)."""
+    if not _polled():
+        return None
     try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
         while FEED.portal_at is not None and FEED.portal_at > (FEED.room_at or 0):
             if time.time() >= FEED.portal_at / 1e9 + wait_s:
                 return FEED.portal
@@ -1633,11 +1555,7 @@ def back_at_login():
     """True when the game went back to the login server after its latest map load: its channel server cut it off and it
     shows "Unable to connect to the game server" (a channel change never goes through the login server). None when the
     recording isn't running (not known)."""
-    try:
-        if FEED is None or not FEED.fresh():
-            return None
-        FEED.poll()
-    except OSError:
+    if not _polled():
         return None
     return FEED.login_at is not None and (FEED.room_at is None or FEED.login_at > FEED.room_at)
 
@@ -1648,8 +1566,8 @@ LOGIN_RECENT_S = 180   # a login-server connection this recent, with no map load
 def at_login_server():
     """True when the recording shows the game's latest login-server connection under LOGIN_RECENT_S ago with no map load
     since: it's on its login screens, not in the game (login._login_try then skips the status-bar check, 4-6 s of OCR
-    a look on a busy PC; 2026-11-17 14:06-14:07: 13-15 s between two login steps). False after a map load since;
-    None when not known (no recording, or no login-server connection that recent)."""
+    a look on a busy PC). False after a map load since; None when not known (no recording, or no login-server
+    connection that recent)."""
     if FEED is None:
         start(log=lambda *a: None)
     try:
@@ -1667,10 +1585,9 @@ NO_FOOTHOLD = 65532   # a move fragment's foothold on a ladder or rope (or in th
 
 
 def own_move(b):
-    """(x, y, foothold) where our client's move message (C 0xdb, the wire opcode and all) ends: its last plain fragment
-    (command 0, 21 bytes: x, y, vx, vy, foothold, ...), else where its path starts (foothold None). Layout:
-    client-server docs/reference/fields/c-move.md; the foothold read on the owner's NPC trip, 2026-11-25 (65532 on
-    Henesys' ladder, 107-118 on its ground)."""
+    """(x, y, foothold) by our client's move message (C move, the wire opcode and all): its last plain fragment
+    (command 0, 21 bytes: x, y, vx, vy, foothold, ...) before any other kind, else where its path starts (foothold
+    None). Layout: client-server docs/reference/fields/c-move.md."""
     x, y = struct.unpack_from("<hh", b, 16)
     fh, off = None, 26
     for _ in range(struct.unpack_from("<H", b, 24)[0]):
@@ -1684,8 +1601,7 @@ def own_move(b):
 def position(wait_s=0.0, since=0.0):
     """(x, y, foothold) of our character on this map by its own last move message (the client sends one each ~0.5 s
     while it moves, one as it stops, and one on entering a map), or None: not moved on this map yet (since `since`,
-    time.time()), or the recording doesn't keep them (a recorder started before 2026-11-25's numbers)."""
-    global FEED
+    time.time()), or the recording doesn't keep them."""
     if FEED is None:
         start(log=lambda *a: None)
     deadline = time.time() + wait_s
@@ -1703,29 +1619,12 @@ def position(wait_s=0.0, since=0.0):
 
 
 def map_now(since=0.0, wait_s=0.0):
-    """The map the game is on by the recording's latest "set field", when the recording is fresh and that set field came
-    after `since` (time.time()); waits up to wait_s for one. None if not known (owner, 2026-11-15: the step back from a
-    room to the Free Market map was slow: the map's name was read twice off the screen)."""
-    global FEED
-    if FEED is None:
-        start(log=lambda *a: None)
-    deadline = time.time() + wait_s
-    while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
-            return None
-        if FEED.room_at is not None and FEED.room_at / 1e9 > since and FEED.map is not None:
-            return FEED.map
-        if time.time() >= deadline:
-            return None
-        time.sleep(0.05)
+    """The id of the map the game is on (_by_set_field), or None if not known."""
+    return _by_set_field("map", since, wait_s)
 
 
-VIEW_SETTLE_S = 1.2   # the room's players come in batches after its "set field": in one entry to room 3 on 2026-11-15,
-                      # 4 at once and 17 more 0.46-0.92 s later (code review): read the list this long after at least
+VIEW_SETTLE_S = 1.2   # the room's players come in batches after its "set field" (4 at once and 17 more 0.46-0.92 s later
+                      # in one entry, 2026-11-15): read the list this long after at least
 VIEW_QUIET_S = 0.4    # ... and this long after the last player came
 
 
@@ -1736,11 +1635,7 @@ def room_view(room, wait_s=2.5):
     not known)."""
     deadline = time.time() + wait_s
     while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
+        if not _polled():
             return None
         if _here(room) and _settled():
             return dict(FEED.signs)
@@ -1764,17 +1659,13 @@ TOP_ROW_Y = 1100   # the rock layout's rooms (7-12, 17-20): shop owners stand at
 
 def room_list_state(room, top_y=None, wait_s=2.5, needs=None):
     """On entering Free Market room `room`: "top" the moment the server lists a shop on its top row (an owner above
-    top_y; with top_y None, any shop) that needs(owner id, shop) accepts (all, without needs), "shops" once the list has
-    settled with shops but none such there, "empty" once it has settled with none, None when not known (no fresh
-    recording, or the latest map isn't this room's). (owner, 2026-11-15: "if there is no shops in the top most row,
-    don't jump. just scrape. or exit if empty")"""
+    top_y; with top_y None, any shop) and needs({owner id: shop} of those) says yes (or isn't given), "shops" once the
+    list has settled with shops but none such there, "empty" once it has settled with none, None when not known (no
+    fresh recording, or the latest map isn't this room's). (owner, 2026-11-15: no jump without a shop on the top row,
+    an empty room left at once)"""
     deadline = time.time() + wait_s
     while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
+        if not _polled():
             return None
         if _here(room):
             top = {o: s for o, s in FEED.signs.items() if top_y is None or (s.get("y") is not None and s["y"] < top_y)}
@@ -1782,28 +1673,6 @@ def room_list_state(room, top_y=None, wait_s=2.5, needs=None):
                 return "top"
             if _settled():
                 return "shops" if FEED.signs else "empty"
-        if time.time() >= deadline:
-            return None
-        time.sleep(0.03)
-
-
-def room_has_shops(room, wait_s=2.5):
-    """On entering Free Market room `room` (owner, 2026-11-15: "if no shops immediately leave"): True the moment the
-    server lists a shop there, False once its list has settled (room_view's rule) with none, None when not known (no
-    fresh recording, or the recording's latest map isn't this room's). A True or False also confirms the room."""
-    deadline = time.time() + wait_s
-    while True:
-        try:
-            if FEED is None or not FEED.fresh():
-                return None
-            FEED.poll()
-        except OSError:
-            return None
-        if _here(room):
-            if FEED.signs:
-                return True
-            if _settled():
-                return False
         if time.time() >= deadline:
             return None
         time.sleep(0.03)
@@ -1827,10 +1696,8 @@ _ITEMS_BUILT_FOR = [None]   # the game data's stamp game_items was last rebuilt 
 
 def refresh_items(item_id, log=print):
     """A shop holds an item game_items hasn't: rebuild game_items from the game's data files and read it again
-    everywhere (owner, 2026-11-18: "if there is a newer item that our game_items table didn't include that should
-    just trigger a scan of the build_game_items.py and update"; that day's patch added 220 items, and 13 of 495 shops
-    were read from the screen for 5 of them). Once per change of the data files: an item the data hasn't either isn't
-    rebuilt for again. True when the item is in it now."""
+    everywhere (owner, 2026-11-18: that day's patch added 220 items). Once per change of the data files: an item the
+    data hasn't either isn't rebuilt for again. True when the item is in it now."""
     import build_game_items
     stamp = build_game_items.data_stamp()
     if stamp is None or stamp == _ITEMS_BUILT_FOR[0]:
@@ -1854,18 +1721,16 @@ def listing(slot, position):
     name = item_name(slot["item_id"])
     if name is None:
         raise UnknownItem(slot["item_id"])
-    # (a star or bullet set is one item at its price, its charge (slot["qty"]) left out: owner, 2026-11-19, sales.one_set;
-    #  was its bundle, a Kumbi set at 600,000 read as 857 a star)
-    bundle = 1 if slot["item_id"] // 10000 in RECHARGEABLE else slot["per"]
+    # (a star or bullet set is one item at its price, its charge (slot["qty"]) left out: owner, 2026-11-19, sales.one_set)
+    one_set = slot["item_id"] // 10000 in RECHARGEABLE
+    bundle = 1 if one_set else slot["per"]
     it = {"position": position, "item_name": name, "item_id": slot["item_id"], "quantity": slot["bundles"] * bundle,
           "bundle_size": bundle, "price": slot["price"], "sold": slot["bundles"] == 0,
           "raw_price": f"{bundle} for {slot['price']} mesos (server data)", "name_checked": True,
           "price_checked": True, "item_id_checked": True, "stats": None, "stats_checked": None, "has_stats": False,
           # (what only the server's data has: schema.ensure explains each)
-          # (a star or bullet slot is one set, 1 put up, 0 or 1 left: exact; NULL before 2026-12-15 made every star sale
-          #  "quantity assumed": owner, "we have packet data. nothing should be assumed")
-          "listed_quantity": (1 if slot["item_id"] // 10000 in RECHARGEABLE else
-                              slot["qty"] if slot["kind"] == 2 else slot["per"]),
+          # (a star or bullet slot is one set, 1 put up, 0 or 1 left: exact; NULL would make its sale "quantity assumed")
+          "listed_quantity": 1 if one_set else slot["qty"] if slot["kind"] == 2 else slot["per"],
           "serial": slot["serial"], "upgrades": slot["upgrades"], "expires_at": slot["expires_at"], "tag": slot["tag"],
           "pet_name": slot["pet_name"], "pet_level": slot["pet_level"]}
     if sr.ITEM_IS_CASH.get(slot["item_id"]):   # (its record: whether it can be traded on, nx_trade.note_record)
@@ -1890,7 +1755,7 @@ def listing(slot, position):
 
 def _exact_form(text):
     """Text as the shop window's font draws it: a small L and a capital i look alike, as do ';' and ':', so an exact
-    reading can't tell them apart ('langbamsg' read as 'Iangbamsg', 'KnifeIssues' as 'Knifelssues', 2026-11-15)."""
+    reading can't tell them apart ('langbamsg' read as 'Iangbamsg')."""
     return (text or "").replace("I", "l").replace(";", ":")
 
 
@@ -1901,8 +1766,7 @@ def _loose_form(text):
 
 def _seller_slip(screen, server):
     """A seller "read exactly" that is the server's seller as the font reading slips: "W" for "V", or up to 2 letters cut
-    off its ends (2026-11-16/17, 11 of 11 sent to the screen, all the server's seller, the misspelt name saved:
-    'SnowWixen' for 'SnowVixen', 'LACKP4NTHE' for 'BLACKP4NTHER', 'NOZUONODIE' for 'iNOZUONODIEi')."""
+    off its ends ('SnowWixen' for 'SnowVixen', 'LACKP4NTHE' for 'BLACKP4NTHER')."""
     a, b = (_exact_form(t).replace("W", "V").replace("w", "v") for t in (screen or "", server or ""))
     return a == b or (len(a) >= 3 and a in b and len(b) - len(a) <= 2)
 
@@ -1916,8 +1780,7 @@ def same_shop(header, title, seller, title_checked, seller_checked):
     it already tie them; the screen only has to not contradict that. A seller read exactly decides (one shop per
     character). Else a seller read loosely must not be clearly another name, and a title read exactly must agree (when
     the window cuts it with "…", its visible end or start, at least 3 letters); with neither exact, the seller or the
-    title read loosely alike. 2026-11-15 15:48-16:10: 18 of 399 shops went to the screen on this check, every one a font
-    look-alike, a cut title or a half-read name; none was another shop."""
+    title read loosely alike."""
     if seller_checked:
         if _exact_form(seller) == _exact_form(header["seller"]):
             return True, ""
@@ -1945,10 +1808,9 @@ def same_shop(header, title, seller, title_checked, seller_checked):
 
 def scan(hwnd, room, since, log=print, shot=True):
     """The open shop from the server's messages (since: time.time() just before the click that opened it), as scan_live
-    returns it; None when it has to be read from the screen (the reason is printed). shot False (the crawl's packet-
-    driven visits, owner 2026-11-23: "minimize that to zero if possible"): no screenshot of the window, so no images
-    and no on-screen header check (the server's data wins anyway, owner 2026-11-17), unless the shop opened before the
-    click (late), which is checked on screen as before."""
+    returns it; None when it has to be read from the screen. shot False (the crawl's packet-driven visits; owner,
+    2026-11-23): no screenshot of the window, so no images and no on-screen header check (the server's data wins
+    anyway), unless the shop opened before the click (late): that one is checked on screen."""
     try:
         return _scan(hwnd, room, since, log, shot)
     except (OSError, *BAD_LINE) as e:   # (the recording gone, a message cut short: the screen, never a stopped crawl)
@@ -1961,9 +1823,8 @@ def _scan(hwnd, room, since, log, shot=True):
         return None
     import buyer
     if sr.BUY_HOOK is not None and (getattr(buyer, "TEST_ORDERS", None) or getattr(buyer, "ORDERS", None)):
-        return None   # (an order trip's careful way: the buyer clicks rows on the screen, page by page, as it reads them.
-        #  A scrape never buys since 9400317, so a buy-order runner's scraping reads the server's data too; owner,
-        #  2026-11-25: ":8 packet style")
+        return None   # (an order trip's careful way: the buyer clicks rows on the screen, page by page, as it reads them;
+        #  a buy-order runner's plain scraping, no order waiting, reads the server's data too)
     sr._check_interrupt()
     opens = FEED.opened_since(int(since * 1e9), WAIT_S)
     late = False
@@ -1980,19 +1841,16 @@ def _scan(hwnd, room, since, log, shot=True):
             header, slots = parse_header(head), parse_items(body)
             items = [listing(s, k) for k, s in enumerate(slots)]
             break
-        except UnknownItem as e:
-            if again or not refresh_items(e.item_id, log):
+        except Unknown as e:
+            if again or not isinstance(e, UnknownItem) or not refresh_items(e.item_id, log):
                 log(f"      server data not understood ({e}); reading the screen")
                 return None
-        except Unknown as e:
-            log(f"      server data not understood ({e}); reading the screen")
-            return None
     if not shot and not late:
         FEED.used.add(_t_ns)
         sr.CURRENT_TITLE = header["title"]
         sr.CURRENT_SELLER_ID = header["seller_id"]
         if sr.BUY_HOOK is not None:
-            # (a dry run: the buy check uses the window only for an offer that qualifies; the window opens where it
+            # (the buy check uses the window only for an offer that qualifies; the window opens where it
             #  always does, else one screenshot finds it)
             anchor = sr._LAST_ANCHOR[0]
             if anchor is None:
@@ -2006,7 +1864,6 @@ def _scan(hwnd, room, since, log, shot=True):
                 "rows_img": None, "complete": True, "source": "server", "seller_id": header["seller_id"],
                 "shop_id": header["object_id"], "started_at": datetime.fromtimestamp(since).astimezone().isoformat(
                     timespec="seconds"), "list_at_ns": _t_ns}
-    anchor = None
     for _ in range(45):   # (the window is open: wait_for_shop saw it)
         frame = sr.grab(hwnd)
         anchor = sr.find_anchor(frame)
@@ -2015,8 +1872,8 @@ def _scan(hwnd, room, since, log, shot=True):
         time.sleep(0.05)
     if anchor is None:
         return None
-    # One screenshot as evidence, as the window opened: nothing is read from its rows, so the cursor isn't moved off
-    # them (owner, 2026-11-15: no mouse move to the scrollbar). Its header checks the server's shop is the one on screen.
+    # One screenshot, as the window opened: nothing is read from its rows, so the cursor isn't moved off
+    # them (owner, 2026-11-15). Its header checks the server's shop is the one on screen.
     title, seller, title_checked, title_img, seller_checked, seller_img = sr.read_header(frame, anchor)
     same, why = same_shop(header, title, seller, title_checked, seller_checked)
     if late:
@@ -2027,9 +1884,8 @@ def _scan(hwnd, room, since, log, shot=True):
         log(f"      server data: {header['seller']!r}'s shop opened {(since * 1e9 - _t_ns) / 1e9:.1f} s before the click "
             "(an earlier click's window, late) and is the one on screen: used")
     elif not same:
-        # (the server's data always wins over the screen's reading, owner 2026-11-17: "we should trust packet
-        #  information vs ocr. always": the one shop opened right after the click is the one on screen; every such
-        #  disagreement checked was the screen's misreading, 11 of 11 on 2026-11-16/17)
+        # (the server's data always wins over the screen's reading (owner, 2026-11-17): the one shop opened right after
+        #  the click is the one on screen; every such disagreement checked was the screen's misreading)
         log(f"      note: server data is {header['seller']!r}'s shop {header['title']!r}, but {why}; the server's data "
             "is used")
     FEED.used.add(_t_ns)
@@ -2037,16 +1893,16 @@ def _scan(hwnd, room, since, log, shot=True):
     sr.CURRENT_SELLER_ID = header["seller_id"]   # (... by its owner's account number first: room_crawler.order_click)
     if sr.BUY_HOOK is not None:
         import nx_trade
-        # The dry-run buy check hovers an NX item whose tooltip isn't known yet, at its row: only the first page is on
-        # screen, so such an item further down is decided by its shop record (nx_trade.record_status), or left out of
-        # it when there's none (saved all the same; it's learnt on a first page).
+        # The buy check hovers an NX item at its row only when neither its shop record nor its tooltip is known
+        # (buyer.nx_ready): only the first page is on screen, so such an item further down is left out of it (saved all
+        # the same; it's learnt on a first page).
         hover_safe = [i for i in items if i["position"] < sr.VISIBLE_ROWS or i["sold"]
                       or not sr.ITEM_IS_CASH.get(i["item_id"]) or nx_trade.status(i["item_id"]) is not None
                       or nx_trade.record_status(i["item_id"]) is not None]
         if len(hover_safe) < len(items):
             log(f"      buy check: {len(items) - len(hover_safe)} NX item(s) past the first page not checked for "
                 "trading yet left out of it")
-        try:   # (a dry run: prices and records orders; nothing is clicked)
+        try:   # (prices and sends orders, nothing clicked; on the buyer's patrol it buys on the spot: buyer.spot_buy)
             sr.BUY_HOOK(hover_safe, 0, hwnd, anchor, header["seller"], room)
         except Exception as e:   # a failed check never stops the shop being saved
             log(f"  warning: buy check failed: {type(e).__name__}: {e}")

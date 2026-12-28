@@ -47,7 +47,7 @@ for cap in (math.inf, 1_000_000):
     f = 10 ** (w * med[0] + (1 - w) * (med[1] - math.log10(F.PREMIUM["scroll"])))
     print(f"Gloves Accuracy, cap {cap}: sales median {10 ** med[0]:,.0f} ({ns[0][1]} sales, N {ns[0][0]:.1f}), quote median "
           f"{10 ** med[1]:,.0f} ({ns[1][1]} quotes, N {ns[1][0]:.1f}), w {w:.2f}, fair {f:,.0f}")
-gl_fair, gl_sm, gl_qm = f, med[0], med[1]
+gl_sm, gl_qm = med
 
 # 2. every group: its fair, total sales mesos (all the data and the last 7 days)
 RE = "CASE WHEN item_id / 10000 IN (207, 233) THEN 1 ELSE COALESCE(NULLIF(bundle_size, 0), 1) END"

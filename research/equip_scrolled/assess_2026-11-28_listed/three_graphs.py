@@ -4,7 +4,7 @@ cheapest 2% at each fair (fit_bid_scurve.points), the buy curve capped at 0.80, 
   Equipment: the proposed rule (onegraph.py "list", 4 d, N+2): fair = base = min(our list fair, cheapest unsold) x N/(N+2),
   its refitted curve; the live rule's curve (on its value-based base) dashed for reference.
     python three_graphs.py <out.png>   (the scroll / NX lots cached at <S>/dev_lots.pkl: the first load takes ~4 GB)"""
-import json, math, os, pickle, sqlite3, sys, importlib.util
+import json, os, pickle, sqlite3, sys, importlib.util
 import numpy as np, pandas as pd
 H = "/home/bob/MapleMarket/research/equip_scrolled/assess_2026-11-28_listed"
 spec = importlib.util.spec_from_file_location("og", f"{H}/onegraph.py"); O = importlib.util.module_from_spec(spec); spec.loader.exec_module(O)

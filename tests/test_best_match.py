@@ -1,8 +1,9 @@
 """shop_reader.best_match against the plain whole-screen search it replaces (cv2.matchTemplate + minMaxLoc), offline:
-for each template it is used for (the shop window's buttons, CHARACTER INFO's title bar), on game screenshots as they are, with the template put in at random places (both pixel parities: a half-
-size search sees them differently), and put in partly covered (a medal or pet icon over a title bar). The two must
-agree on found / not found and on where. Frames: samples/ (1366 x 768 ones), and every PNG matching MM_FRAMES (a glob of
-live screenshots, e.g. a display's captures/*/failed). Prints each template's tally and ends with "FAILURES: n"."""
+for each template it is used for (the shop window's buttons, CHARACTER INFO's title bar), on game screenshots as they
+are, with the template put in at random places (both pixel parities: a half-size search sees them differently), and put
+in partly covered (a medal or pet icon over a title bar). The two must agree on found / not found and on where.
+Frames: samples/ (1366 x 768 ones), and every PNG matching MM_FRAMES (a glob of live screenshots, e.g. a display's
+captures/*/failed). Prints each template's tally and ends with "FAILURES: n"."""
 import glob
 import os
 import random
@@ -11,7 +12,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2  # noqa: E402
-import numpy as np  # noqa: E402
 
 import shop_reader as sr  # noqa: E402
 
@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = lambda n: cv2.imread(os.path.join(ROOT, "templates", n))   # noqa: E731
 CI = T("character_info_title.png")
 TEMPLATES = [("shop window buttons", sr.TEMPLATE, sr.ANCHOR_MIN_SCORE), ("CHARACTER INFO title", CI, 0.9)]   # (best_match's
-# users; the small templates, a message box's OK and CHARACTER INFO's X, keep the plain search: see shop_reader.best_match)
+# users; the small templates, a message box's OK and CHARACTER INFO's X, keep the plain search: see shop_reader.COARSE_MIN)
 
 paths = sorted(glob.glob(os.path.join(ROOT, "samples", "*.png")) + glob.glob(os.path.join(ROOT, "samples", "*.webp")))
 if os.environ.get("MM_FRAMES"):
@@ -80,3 +80,4 @@ for name, tpl, at_least in TEMPLATES:
           f"half-size score of a found place >= {lowest_coarse:.2f} (looked at from {sr.COARSE_MIN}); CPU "
           f"{1000 * t_plain / max(n, 1):.1f} -> {1000 * t_new / max(n, 1):.1f} ms a search")
 print(f"FAILURES: {fails}")
+sys.exit(1 if fails else 0)

@@ -1,6 +1,6 @@
-"""Let the market's new level in (owner, 2026-12-01, the Fondue Scepter at 12.37M: "fair is probably somewhere close to 18 to
-20mil where the lowest ask is roughly. so see what you can do to get it there"). Candidates against the champion on every
-sale (meso-weighted mean |miss| by kind), the scepter's fair now beside them:
+"""Let the market's new level in (owner, 2026-12-01: the Fondue Scepter's fair, 12.37M, should be 18-20M, about its lowest
+ask). Candidates against the champion on every sale (meso-weighted mean |miss| by kind), the scepter's fair now beside
+them:
     S: Sa (the champion), St4 / St2 / St1 (each sale also halving every 4 / 2 / 1 days of age)
     the ask's hold: S / 1.5 .. S x 1.5 (the champion's) or ANCHORED: within min(S, R) / 1.5 .. max(S, R) x 1.5, R the
     newest sale (L1) or the middle of the last 3 (L3): when the latest sales left the old range the asks may follow them

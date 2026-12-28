@@ -1,6 +1,5 @@
-"""No VPN, retried in time (owner, 2026-11-30: "fix this no vpn thing. make sure we are retrying in a timely manner say
-every 2 min if no vpn and sandbox can't be up", "maybe 15 seconds"; :6 at 00:04-00:10: Mysterium answered every connect
-with HTTP 429, no tunnel, no sandbox, then a 5 min wait):
+"""No VPN, retried in time (owner, 2026-11-30: on :6 Mysterium answered every connect with HTTP 429, no tunnel, no
+sandbox, then a 5 min wait):
 - linux/vpn_netns.sh myst_connect: a 429 is the same connect again every RATE_WAIT_S, RATE_TRIES in all, then exit 9;
   any other answer passed through at once.
 - login: a round whose sandbox was refused for want of its VPN (sandbox.sh's logs/sandbox-N.novpn) waits WAIT_NO_VPN_S.
@@ -14,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -84,9 +84,4 @@ sr.ROOT = saved
 checks.append(("sandbox.sh marks a start refused for want of its VPN",
                'touch "$MM/logs/sandbox-$N.novpn"' in open(os.path.join(ROOT, "linux", "sandbox.sh")).read(), True))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

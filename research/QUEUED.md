@@ -1,7 +1,7 @@
 # Queued work (owner requests not yet done)
 
 ## 1. DONE 2026-10-10 22:30 — ROI list for every item (research/optimize/roi_list.py -> roi_items.csv)
-Requested 2026-10-10 evening. Waits for the fix workflow (selling model with per-sale share by cheaper-offer
+Requested 2026-10-10 evening. Waited for the fix workflow (selling model with per-sale share by cheaper-offer
 count, cheapest ask fills first, fair fitted before each window, separate window runs, horizon_end).
 
 Steps, in order:

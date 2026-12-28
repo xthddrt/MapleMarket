@@ -53,25 +53,27 @@ Read this first if you are a Claude session picking up the trading work. Then: `
 
 ## Equipment pricing by copy (2026-11-16): research, not wired in
 `research/equip_scrolled/README.md`: a first-principles fair price for each equipment copy (scrolled copies, clean
-copies with unusual rolls), what was tried, the scores and what is left. The model is `research/equip_scrolled/ov.py`
-(a copy is worth what it can still become; the ladder's level solved from the scrolls' fair prices at the time).
-Scrolled copies: 28.5% price-weighted miss against 55% before; the equipment fair line misses clean typical copies
-by 51%, the median of the item's last 50 clean typical sales by 29%. Two days of data. Nothing changed in buying.
-**Evening:** identical copies first (`cells.py`, the README's last section): over every equipment sale the formula
-alone misses by 40.6%; earlier sales and live asks of the same item, stats and slots, the formula only for the gaps,
-20.9%. Also there: a tree fitted to real prices (`tree.py`: doesn't beat the ladder overall), the failed-slot rules.
-**Night, round two** (`round2.py`, the README's last section): the better-copy ceiling on the gap price only, a
-clean price from 1-2 earlier sales, slots-left copies as "what it is + half of what it could become" with the fitted
-tree: like for like 21.2% -> 20.4%, 93% -> 97% of the mesos priced (the added 4% at 37%: low confidence), slots
-left 44% -> 41%. The local tree from real next-cell prices lost: slots-left copies sell at ~x0.86 of the scroll bet.
-**Late night, round three** (`fundamental.py`, the README's last section): the owner's first-principles formulation (wearer's ladder, fair-bet tree, fair = W + lam (V - W), three chosen numbers), tested as written: 20.7% against round two's 20.9% (ratio 0.99; the bar was 0.9), lam comes out 1, location does nothing, "better is never cheaper" and the move to nearby sales earn a point each.
-**2026-11-17, the baseline** (owner: "Yes, make it baseline"): `fundamental.py`'s `baseline()`, the formulation with round
-two's weights for identical sales and asks and "better is never cheaper" on the gap price only: 20.4% (round two
-20.9%), three chosen numbers, the later half 19.4% against 20.3%. Research only; rerun as the data grows.
-**2026-11-17, on the website** (not in buying): `research/equip_scrolled/model.py` prices every equipment sale and listed
-copy; `research/optimize/export_equip_deviation.py` (run by `refresh_scalp.py --fair` before the Fair export) writes the
-Equipment deviation tab (`/equip-deviation`) and the factors behind the Fair tab's Stat-adjusted switch and the
-equipment fair lines. The repo README, "Equipment on the website".
+copies with unusual rolls), what was tried, the scores and what is left. The model is `research/equip_scrolled/ov.py` (a
+copy is worth what it can still become; the ladder's level solved from the scrolls' fair prices at the time). Scrolled
+copies: 28.5% price-weighted miss against 55% before; the equipment fair line misses clean typical copies by 51%, the
+median of the item's last 50 clean typical sales by 29%. Two days of data. Nothing changed in buying. **Evening:**
+identical copies first (`cells.py`, the README's "2026-11-16 evening"): over every equipment sale the formula alone
+misses by 40.6%; earlier sales and live asks of the same item, stats and slots, the formula only for the gaps, 20.9%.
+Also there: a tree fitted to real prices (`tree.py`: doesn't beat the ladder overall), the failed-slot rules. **Night,
+round two** (`round2.py`, the README's "round two"): the better-copy ceiling on the gap price only, a clean price from
+1-2 earlier sales, slots-left copies as "what it is + half of what it could become" with the fitted tree: like for like
+21.2% -> 20.4%, 93% -> 97% of the mesos priced (the added 4% at 37%: low confidence), slots left 44% -> 41%. The local
+tree from real next-cell prices lost: slots-left copies sell at ~x0.86 of the scroll bet. **Late night, round three**
+(`fundamental.py`, the README's "round three"): the owner's first-principles formulation (wearer's ladder, fair-bet
+tree, fair = W + lam (V - W), three chosen numbers), tested as written: 20.7% against round two's 20.9% (ratio 0.99; the
+bar was 0.9), lam comes out 1, location does nothing, "better is never cheaper" and the move to nearby sales earn a
+point each. **2026-11-17, the baseline** (owner: "Yes, make it baseline"): `fundamental.py`'s `baseline()`, the
+formulation with round two's weights for identical sales and asks and "better is never cheaper" on the gap price only:
+20.4% (round two 20.9%), three chosen numbers, the later half 19.4% against 20.3%. Research only; rerun as the data
+grows. **2026-11-17, on the website** (not in buying): `research/equip_scrolled/model.py` prices every equipment sale
+and listed copy; `research/optimize/export_equip_deviation.py` (run by `refresh_scalp.py --fair` before the Fair export)
+writes the Equipment deviation tab (`/equip-deviation`) and the factors behind the Fair tab's Stat-adjusted switch and
+the equipment fair lines. The repo README, "Equipment on the website".
 
 **2026-11-17, the next formula (research; the owner will build it into the website's model later):**
 `research/equip_scrolled/standalone/FORMULA.md` is the specification: a closed-form "ledger" for copies without

@@ -1,12 +1,14 @@
 """Pre-test validation for robust_ewma (never touches the test window).
 
-Data: events truncated at T_CUTOFF (= T_END - 0.5). fit() is called on events truncated at V_LO, so the
-fitted constants (SOFS offset, quote offset, m0, k_sig) never see the validation window either; then the
-validation window V = [V_LO, T_CUTOFF) is scored like the harness: every sale with >= 10 known
-non-fat-finger sales at seen_at - 1 s, and a 10-minute grid for smoothness.
+Data: events truncated at T_CUTOFF (= T_END - 0.5). fit() is called on events truncated at V_LO (VAL_DAYS,
+default 0.5, before T_CUTOFF), so the fitted constants (SOFS offset, quote offset, m0, k_sig) never see the
+validation window either; then the validation window V = [V_LO, V_LO + 0.5) is scored like the
+harness: every sale with >= 10 known non-fat-finger sales at seen_at - 1 s, and a 10-minute grid for smoothness.
 
-    $PY tune.py                 # default config
-    $PY tune.py sweep           # the sweeps reported in NOTES
+    $PY tune.py                         # default config
+    $PY tune.py one BASE_JSON           # one config
+    $PY tune.py GRID_JSON [BASE_JSON]   # a list of configs, each on top of BASE_JSON
+    $PY tune.py baselines               # the harness's baselines
 """
 import json
 import os
@@ -110,7 +112,7 @@ def sweep(base, grid, label):
         p = dict(base)
         p.update(kw)
         r = score(RobustEWMA(**p))
-        rows.append({**{k: v for k, v in kw.items()}, **r})
+        rows.append({**kw, **r})
         print(label, kw, {k: round(r[k], 4) for k in ('medAE%', 'medAE_seen%', 'meanAE', 'bias', 'cov1', 'cov2',
                                                      'IS80', 'nx_bias', 'step_p99', 'jumps12', 'tv12',
                                                      'sig_jumps12')}, flush=True)

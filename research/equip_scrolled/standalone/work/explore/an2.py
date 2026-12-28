@@ -6,9 +6,7 @@ while os.path.basename(_e) != "equip_scrolled":
 sys.path.insert(0, os.path.join(_e, "standalone"))
 _W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 import pickle, sys, collections
-import numpy as np
 sys.path.insert(0, _e)
-import cells, fundamental as fu
 S = _W
 D, X, L, F = pickle.load(open(S + "/dx.pkl", "rb"))
 d = D.d

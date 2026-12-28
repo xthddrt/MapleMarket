@@ -1,4 +1,4 @@
-import pandas as pd, numpy as np, sys
+import pandas as pd, sys
 D=sys.argv[1]
 d=pd.read_pickle(f'{D}/deals_mapped.pkl')
 x=d[(d.ts>='2026-10-11T06:00Z')&(d.ts<'2026-10-14T06:00Z')&d.elig]

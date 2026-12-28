@@ -1,10 +1,11 @@
-"""A listing past the tab's first page (owner, 2026-12-03: Brahma's Deco tab holds over 30 NX): store.show_slot scrolls
-the tab so the slot's row is the page's last, checks the page against the game server's slots, and scrolls again from
-the top if it doesn't match. And a stopped runner's keys: tools/stop_runner.py finds the runner's own display."""
+"""A listing past the tab's first page (owner, 2026-12-03: over 30 NX in the Deco tab): store.show_slot scrolls the tab so
+the slot's row is the page's last; store.wheel_to_top and a missed pick; the cursor's parking (store.park). And
+tools/stop_runner.py finds the runner's own display."""
 import os
 import subprocess
 import time
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import store  # noqa: E402
@@ -38,10 +39,8 @@ checks.append(("park: below the cursor, give or take 40 px (cursor at x 600)",
                all(560 <= x <= 640 for x, _ in moves[100:150]), True))
 checks.append(("park: not one spot", len(set(moves)) > 50, True))
 
-# wheel_to_top (owner, 2026-12-12: Counterfeits' Deco tab of 150+ NX left 23 rows down, the old 15-notch burst up left it 8
-# down, and every NX pick missed; "the scrolling in put has to be humanized. fast but humanized"): flicks up, a glance
-# at the scrollbar after each (here a scrollbar that can't tell 1-2 rows down from the top), till it's at the top
-import random  # noqa: E402
+# wheel_to_top (owner, 2026-12-12: fast but as a person does it; a Deco tab left 8 rows down made every NX pick miss):
+# flicks up, a glance at the scrollbar after each (here one that can't tell 1-2 rows down from the top), till it's at the top
 _tab = {"row": 0}
 _flicks = []
 _saved = (sr.gio.wheel_up, store.tab_at_top, store.time.sleep, sr.gio.WINE)
@@ -71,8 +70,8 @@ store.wheel_to_top(None, (0, 0), 12)
 checks.append(("... off Wine: one flick, the rows known and 4-7 more", (len(_flicks), 16 <= _flicks[0] <= 19, _tab["row"]), (1, True, 0)))
 sr.gio.wheel_up, store.tab_at_top, store.time.sleep, sr.gio.WINE = _saved
 
-# a missed pick forgets where the tabs are scrolled: the next one clicks its tab and wheels it to the top (until 12-12 one
-# slip spoiled every later pick: Counterfeits' 9 NX, 2 tries each)
+# a missed pick forgets where the tabs are scrolled: the next one clicks its tab and wheels it to the top (else one slip
+# spoils every later pick, 2026-12-12)
 _al = store._add_listing
 for result in ((False, "the TO SELL box didn't open"), (False, store.STOPPED), (True, "listed")):
     store._add_listing = lambda hwnd, e, r=result: r
@@ -103,10 +102,4 @@ try:
 finally:
     p.kill()
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"| got {got!r} want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

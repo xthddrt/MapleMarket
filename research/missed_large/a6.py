@@ -1,6 +1,6 @@
 # (1) Does the seller's earlier stock predict a 250k+ deal? top-slice capture. (2) The buyer's busy share. (3) Is a patrol
 # drawing jobs now? (4) Items that show up again and again among the large misses (a wrong fair?).
-import sys, json, collections, bisect
+import sys, json, collections
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 NOW = ts("2026-12-13T19:25:00Z")
 R = json.load(open(D + "instances.json")); stock = json.load(open(D + "stock.json")); deals = json.load(open(D + "deals.json"))

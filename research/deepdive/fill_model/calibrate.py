@@ -71,21 +71,6 @@ def run(include_first_sight=False):
     return iv
 
 
-def summary(iv):
-    rows = []
-    for k in ("A_any", "B_chan", "B_room", "C_any", "C_chan", "C_room"):
-        p = iv[k]
-        a = iv.event
-        rows.append({
-            "rule": k, "pred_fill_rate": p.mean(), "actual_fill_rate": a.mean(),
-            "precision P(sold|pred)": a[p].mean() if p.any() else np.nan,
-            "recall P(pred|sold)": p[a].mean() if a.any() else np.nan,
-            "pred_items": iv["q_" + k].sum(), "actual_items": iv.qty_sold.sum(),
-            "items_ratio": iv["q_" + k].sum() / iv.qty_sold.sum(),
-        })
-    return pd.DataFrame(rows)
-
-
 def queue_variant(iv, include_first_sight=False):
     """C2 (price-time queue): in each scope, other sellers' sales at >= L.pe inside [t1, t2] fill L only after the
     quantity offered by other sellers at <= L.pe in the as-of book at t1 (ties ahead of us: they were there first).

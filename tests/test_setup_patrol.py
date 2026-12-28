@@ -1,14 +1,13 @@
-"""The setup patrol (owner, 2026-12-07: "have all the scrapers we have save the stores that were being set up in the
-database (don't store forever just say 24h max)", "just one scraper going at scraper speed goes to revisit all the
-setting up shop channels/rooms"; OWNER_DECISIONS 96): every scraper's room report carries the room's shops being set
-up (store.report_room_spots), the server keeps them (central_server.setup_shops) and hands one scraper, with its
-channel claim, a channel with one due a look and every room of it with a shop being set up, young ones too (patrol_pick;
-the PC told to patrol, its config's "setup_patrol"; owner, 2026-12-07: "choose 1 channel. then scrape all the rooms in
-that channel that had a setting up shop"), and that scraper crawls only those rooms (room_mover.PATROL). Temp folder, no game, no network.
+"""The setup patrol (owner, 2026-12-07, OWNER_DECISIONS 96): every scraper's room report carries the room's shops being
+set up (store.report_room_spots), the server keeps them 24 h at most (its setup_shops table) and hands one scraper (the
+PC told to patrol, its config's "setup_patrol"), with its channel claim, a channel with one due a look and every room of
+it with a shop being set up, young ones too (patrol_pick); that scraper crawls only those rooms (room_mover.PATROL).
+Temp folder, no game, no network.
 Run: python tests/test_setup_patrol.py"""
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -47,8 +46,8 @@ aged(25 * 3600)
 cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 9, "room": 2, "free": 1, "shops": 5, "setup": [[15, 105]]}]})
 checks.append(("nothing kept past 24 hours", shops(), [(9, 2, 15, 105)]))
 
-# ---- the pick: shops due their look (1.5 to 2.5 min after the first sighting), the channel with the most of them per
-# second of the trip
+# ---- the pick: shops due their look (1.5 to 2.5 min after the first sighting), the channel with the most of them,
+# and of younger ones there, per second of the trip
 checks.append(("none due: too young (under 1.5 min) or too old (over 2.5 min)",
                cs.patrol_pick([(1, 1, 60), (2, 1, 151)]), None))
 checks.append(("three shops a channel change away beat one here (3 / 14.5 s vs 1 / 6.5 s)",
@@ -112,9 +111,9 @@ conf = {"machine": "pc1", "server": "http://127.0.0.1:9", "token": "t"}
 sync_client.load_config = lambda: conf
 sync_client.post = lambda cfg, path, data, **kw: sent.append((path, data)) or {"channel": 8, "rooms": [15, 4], "line": [8, 1], "n": 9}
 try:
-    store.report_room_spots(5, 12, [], wait=True, setup=[[13, 103]])
-    store.report_room_spots(5, 12, [], wait=True)
-    checks.append(("room 12 (no free-spot count): sent for its shops being set up, not without them",
+    store.report_room_spots(5, 13, [], wait=True, setup=[[13, 103]])
+    store.report_room_spots(5, 13, [], wait=True)
+    checks.append(("room 13 (no free-spot count): sent for its shops being set up, not without them",
                    [(p, d["rooms"][0]["free"], d["rooms"][0]["setup"]) for p, d in sent], [("/api/rooms/spots", None, [[13, 103]])]))
     del sent[:]
     store.report_room_spots(5, 7, [], wait=True, setup=[])
@@ -134,10 +133,4 @@ try:
 finally:
     sync_client.configured, sync_client.load_config, sync_client.post = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n       got  {got!r}\n       want {want!r}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -1,9 +1,10 @@
-"""Shops whose players came while we walked out of a room (owner, 2026-11-26: "can you just update it as they come"):
-the room's last complete crawl no longer complete, and the mover goes back in for them at once, at most twice a room.
+"""Shops whose players came while we walked out of a room (owner, 2026-11-26): the room's last complete crawl no longer
+complete, and the mover goes back in for them at once, at most twice a room.
 Offline, no game input. Run: python tests/test_left_behind.py      ends with FAILURES: n"""
 import os
 import sqlite3
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import channel  # noqa: E402
@@ -92,8 +93,4 @@ checks.append(("they keep coming: back in at most twice a room", sweep(lambda ro
                ([], [1, 1, 1, 2])))
 checks.append(("none came: each room once, as before", sweep(lambda room: 0), ([], [1, 2])))
 
-bad = [(n, got, want) for n, got, want in checks if got != want]
-for n, got, want in checks:
-    print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """The scroller's ledger, third version. One formula per kind of copy (B clean price, N slots, E the copy's points in
 Lesser steps, c / p / steps a scroll kind's price / success rate / steps):
 

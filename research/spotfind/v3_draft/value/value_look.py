@@ -1,4 +1,4 @@
-import sys, json, collections
+import sys, json
 import numpy as np, pandas as pd
 S = sys.argv[1]
 st = pd.read_pickle(S + "/fit.pkl")
@@ -28,7 +28,7 @@ f = both(["lay", "floor"]); print("by floor"); print(f.round(2).to_string())
 st["band"] = (st.dx // 150 * 150).astype(int)
 f = both(["lay", "floor", "band"]); f = f[f.stores >= 800]; print("by floor and distance from the door (px sideways), 800+ stores (corr %.2f)" % np.corrcoef(f["first"], f.later)[0, 1])
 print(f.round(2).to_string())
-# visitors: the people inside each store at each look
+# "visitors": really the shop's state (1 being set up, 2 open), not a visitor count (packet_shop.parse_shop)
 rows = []
 for line in open(S + "/looks2.jsonl"):
     l = json.loads(line)

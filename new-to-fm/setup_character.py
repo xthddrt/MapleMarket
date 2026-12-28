@@ -1,5 +1,5 @@
-"""A new character's first login, set up as the owner did on 2026-11-27 (owner: "first part is done. which is getting the
-set up to exactly what it needs to be. record it and code it"; segment 2a of new-to-fm/docs/LEVEL15_RECORDING.md):
+"""A new character's first login, set up as the owner did on 2026-11-27 (segment 2a of
+new-to-fm/docs/LEVEL15_RECORDING.md):
 
   1. at character select, the character (its slot), then "Select a character";
   2. the first-login key layout box ("... WASD for movement ..."): Classic Style as it comes, CONFIRM;
@@ -7,22 +7,15 @@ set up to exactly what it needs to be. record it and code it"; segment 2a of new
      hidden (the arrow at the end of the icon row);
   4. MENU > GAME OPTION > Graphics: Graphic Quality "Very Low (Faster Performance)", CONFIRM (C 0x2e5: option 0x2b = 5);
   5. \\ (Key Bindings): Jump from Alt to Shift, Attack from Ctrl to C; CONFIRM (C 0x199: Ctrl and Alt cleared, Shift =
-     5/0x35 jump, C = 5/0x34 attack).
+     5/0x35 jump, C = 5/0x34 attack). (Both C numbers are the 2026-11-24 build's; the 2026-12-09 update moved them.)
 
-Steps 2-5 read the screen and check what they did (owner, 2026-12-03: "after character creation you have to upgrade the
-code to account for closing the first information popup. then have an OCR style logic to update all the settings"): the
-words on it and where they stand (OCR: the key layout box, MENU, GAME OPTION, the options window, its Graphics tab, the
-Graphic Quality setting and its list, the actions on the keys, CONFIRM, the "Save changes before exit?" box), a box by
-its own button wherever it stands (the controls guide by its END CHAT, as maple_island's NPC boxes; Key Bindings by its
-title bar), the chat and the
-quick slots by their buttons' two looks (chat_box, quick_slots: the runner's own, after every login). A step acts only
-when its setting isn't so already, and checks the setting after: run again on a character set up, nothing changes.
-Was: each click when the screen around the owner's point looked like the owner's screen there. On mini-4 :8
-(2026-12-03 07:38) the controls guide stood 47 px higher than the owner's (MOVE_PX was 40): OK missed, and the chat, quick
-slots and MENU clicks fell on the guide; then the sky behind the options window failed 'Graphic tab' (0.73), and each Key
-Bindings click was checked against the owner's screen two clicks earlier (STEPS lost the owner's first Jump try on
-2026-11-28, data/ref/setup didn't): 'Shift' 0.57, 'Ctrl (Attack)' 0.58. Only character select (1) still compares with
-the owner's screens (data/ref/setup 00, 01): its signs and slots stand where they stood for the owner on every client.
+Steps 2-5 read the screen (owner, 2026-12-03): the words on it and where they stand by OCR, a box by its own button
+wherever it stands (the controls guide by its END CHAT, as maple_island's NPC boxes; Key Bindings by its title bar), the
+chat and the quick slots by their buttons' two looks (chat_box, quick_slots: the runner's own, after every login). Fixed
+points don't do: the controls guide stood 47 px higher on mini-4 :8 (2026-12-03) than on the owner's screen. A step acts
+only when its setting isn't so already, and checks the setting after: run again on a character set up, nothing changes.
+Only character select (1) compares with the owner's screens (data/ref/setup 00, 01): its signs and slots stand where they
+stood for the owner on every client.
 
 The runner's person-paced clicks and keys (shop_reader).
 
@@ -60,8 +53,8 @@ SELECT = [("the character", "slot", 10), ("Select a character", (958, 257), 10)]
 CHECK_AT = (958, 345)
 PATCH = (110, 70)   # half width, half height of the screen compared around a point
 HAND = (-6, -6, 34, 40)   # the game's hand cursor around its point (left, top, right, bottom)
-SAME = 0.65   # (0.75 until 2026-12-05: the clouds behind the signboards move; :7 passed at 0.76, :9 read 0.72-0.75 on the right screen;
-#               0.70 until 2026-12-06: mini-5 :11 read 0.68 at "Select a character" on the right screen, its new character's stats box up)
+SAME = 0.65   # (the right screen read 0.72 as the clouds behind the signboards move, and 0.68 with a new character's stats
+#               box up, mini-5 :11 2026-12-06)
 
 # --- the screen read (client coordinates) -----------------------------------------------------------------------------
 LIKE = 0.75          # a word read is the word looked for at this likeness (difflib), or when it holds it: "MENI" for MENU
@@ -69,13 +62,13 @@ LIKE = 0.75          # a word read is the word looked for at this likeness (diff
 LOOK_S = 0.5         # between two looks while waiting for something
 STRIP_PX = 120       # a crop this thin is read as it comes, not enlarged (words())
 IN_GAME_S = 60       # character select to the map: the first login's loading, at most
-# The first-login key layout box: its text, and CONFIRM / CANCEL under it (the owner's recording: "... layout using WASD
-# for movement and ... Quickslots."; Classic Style is the choice it comes with)
+# The first-login key layout box: words of its text ("... layout using WASD for movement and ... Quickslots."), CONFIRM and
+# CANCEL under it
 LAYOUT_WORDS = ("wasd", "quickslots", "classic", "layout")
 LAYOUT_AREA = (200, 150, 1166, 700)
 LAYOUT_WAIT_S = 10   # once the game is on the screen
 # The controls guide: an NPC box, found by its END CHAT (maple_island.NPC_BUTTONS: the template's top-left to OK's
-# centre; mini-4 :8 2026-12-03: END CHAT at (430, 489), OK clicked at (916, 494): the template 1.00 there, 0.57 once closed)
+# centre; mini-4 :8 2026-12-03: the template 1.00 with the box open, 0.57 once closed)
 NPC_ENDCHAT = "ui-npc-endchat.png"
 NPC_OK = (486, 6)
 NPC_FOUND = 0.8
@@ -169,25 +162,21 @@ def words(frame, box=None, scale=1):
         crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     pad = 12   # (a margin: words at the crop's edge are read too)
     crop = cv2.copyMakeBorder(crop, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
-    # (a strip under STRIP_PX high: sr.ocr_small, as it comes. sr.ocr enlarges any image to 736 px on its short side first:
-    #  MENU_AREA's 33 px strip 22 times, 5.4 s a read on mini-5 :11 with the game running, 0.47 s as it comes, the same
-    #  words, 2026-12-06: owner, "there is huge slowness in the press login to getting a new account into the game")
+    # (a thin crop: sr.ocr_small, as it comes. sr.ocr enlarges any image to 736 px on its short side first: 5.4 s a read for
+    #  MENU_AREA's 33 px strip with the game running, 0.47 s as it comes, the same words, mini-5 :11 2026-12-06)
     res, _ = (sr.ocr_small if scale != 1 or min(y1 - y0, x1 - x0) < STRIP_PX else sr.ocr)(crop)
     return [(t.strip(), int(((b[0][0] + b[2][0]) / 2 - pad) / scale) + x0,
              int(((b[0][1] + b[2][1]) / 2 - pad) / scale) + y0) for b, t, _ in res or [] if t.strip()]
 
 
-def template_at(frame, name, box=None):
-    """(score, (x, y)): TEMPLATES/name's best place in the client frame (its top-left), only within box."""
+def template_at(frame, name):
+    """(score, (x, y)): TEMPLATES/name's best place in the client frame (its top-left)."""
     t = cv2.imread(os.path.join(TEMPLATES, name), cv2.IMREAD_GRAYSCALE)
-    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-    x0, y0, x1, y1 = box or (0, 0, g.shape[1], g.shape[0])
-    x0, y0 = max(0, x0), max(0, y0)
-    area = g[y0:y1, x0:x1]
-    if area.shape[0] < t.shape[0] or area.shape[1] < t.shape[1]:
+    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    if g.shape[0] < t.shape[0] or g.shape[1] < t.shape[1]:
         return -1.0, (0, 0)
-    _, v, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, t, cv2.TM_CCOEFF_NORMED))
-    return float(v), (x + x0, y + y0)
+    _, v, _, at = cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))
+    return float(v), at
 
 
 def npc_ok(frame):
@@ -320,8 +309,8 @@ def character_select(g, step, slot):
 
 
 def key_layout_box(g):
-    """The first-login key layout box: CONFIRM (Classic Style, as it comes). Up to IN_GAME_S for the game, then up to
-    LAYOUT_WAIT_S more for the box; none (not a first login): skipped."""
+    """The first-login key layout box: CONFIRM (Classic Style, as it comes). Up to LAYOUT_WAIT_S for it once the game
+    is on the screen; none (not a first login): skipped. Both within IN_GAME_S, else it stops."""
     what = "key layout box"
     end, seen_game = time.time() + IN_GAME_S, None
     while True:
@@ -329,7 +318,7 @@ def key_layout_box(g):
         confirm = layout_box(words(f, LAYOUT_AREA))
         if confirm:
             g.click(confirm[1], confirm[2])
-            # (15 s, was 5: on a loaded PC the box went away after more than 5 s, work-1 :5 2026-12-03 14:42)
+            # (15 s: on a loaded PC the box took more than 5 s to go, work-1 :5 2026-12-03)
             if not g.wait(lambda f: not layout_box(words(f, LAYOUT_AREA)), 15):
                 stop(what, "CONFIRM clicked, the box is still there")
             log(f"  {what}: CONFIRM (Classic Style)")
@@ -437,8 +426,7 @@ def graphics(g):
         log(f"  {what}: Graphic Quality is {value!r} already")
     else:
         log(f"  {what}: Graphic Quality is {value!r}")
-        # (4 tries, 5 s each: a new account's first OPTIONS window can be slow to open its list; with 2 tries of 3 s mini-3
-        #  :10 stopped here 2026-12-25 and the same step went at once when run again)
+        # (4 tries of 5 s: a new account's first OPTIONS window can be slow to open its list, mini-3 :10 2026-12-25)
         for attempt in range(4):
             g.click(label[1] + 150, label[2])   # (the setting's list)
             item = g.wait(lambda f: find(words(f, (label[1] + 40, label[2] - 120, label[1] + 360, label[2] + 200)),

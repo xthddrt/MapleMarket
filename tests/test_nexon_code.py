@@ -1,15 +1,15 @@
-"""Nexon's emailed sign-in code ("Verify Your Account") in the launcher (account_recover_mac._code_page; owner, 2026-12-24:
-"add a section which is blue on PC tab when I get that verification code for sign in sent to Gmail as a different popup
-and when you see that say 3 times in a row you just stop and show that"): read off the launcher's words, counted in a row
-across the runner's restarts (logs/nexon_code.json); the 1st and 2nd go on with the usual fix (Stuck), the 3rd stops
-every retry and waits for the owner with ALERT nexon_code; PLAY starts the count again. Offline: the words as OCR read
-work-1 :7's launcher (2026-12-24 02:54), the files in a temp folder, the waits faked.
+"""Nexon's emailed sign-in code ("Verify Your Account") in the launcher (account_recover_mac._code_page; owner,
+2026-12-24): read off the launcher's words, counted in a row across the runner's restarts (logs/nexon_code.json); the 1st
+and 2nd go on with the usual fix (Stuck), the 3rd stops every retry and waits for the owner with ALERT nexon_code; PLAY
+starts the count again. Offline: the words as OCR read work-1 :7's launcher (2026-12-24 02:54), the files in a temp
+folder, the waits faked.
 
     python tests/test_nexon_code.py      ends with FAILURES: n
 """
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -41,7 +41,6 @@ def once():
         return "stuck"
 
 
-looks = iter([])
 ar.time = type("T", (), {"time": staticmethod(lambda: 0.0), "sleep": staticmethod(lambda s: None),
                          "strftime": staticmethod(lambda f: "2026-12-24 03:00:00")})
 ar.gio = type("G", (), {"find_window": staticmethod(lambda t: None)})
@@ -65,9 +64,4 @@ checks.append(("PLAY pressed: the count starts again (the next one is the 1st ag
 ar._account = lambda: "other@gmail.com"
 checks.append(("another account on the display: its own count", (ar._code_count("other@gmail.com"), once()), (0, "stuck")))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

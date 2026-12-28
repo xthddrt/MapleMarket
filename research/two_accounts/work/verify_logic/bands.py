@@ -1,5 +1,5 @@
 import sys; sys.dont_write_bytecode=True; sys.path.insert(0,'../evaluate')
-import numpy as np, pandas as pd
+import pandas as pd
 from sim import prep, store_price
 import rules as R
 P=prep(); d=P['deals']

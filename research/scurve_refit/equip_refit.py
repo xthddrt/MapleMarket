@@ -30,7 +30,6 @@ if os.environ.get("MM_DEMAND_K"):   # (the demand cut's K for this pass, equip_f
     EF.DEMAND_K = float(os.environ["MM_DEMAND_K"])
     print("demand cut K", EF.DEMAND_K, flush=True)
 A.S = EQ
-A.one_pass.__globals__["S"] = EQ
 if cmd == "pass":
     A.one_pass(4)
     sys.exit(0)
@@ -91,7 +90,7 @@ def replay(c, t_from):
     for z in sorted(D["rows"], key=lambda z: z["t"]):
         if z["t"] < t_from or z["copy"] in seen or z["sell"] is None or z["sell"] < EF.MIN_FAIR or z["list"] is None:
             continue
-        v, N = z["x"][0], z["x"][1]
+        N = z["x"][1]
         b = (min(z["sell"], z["sv"]) if z["sv"] else z["sell"]) * N / (N + 2)
         if b <= 0 or z["p"] > float(bid(np.log10(b), c)) * b:
             continue

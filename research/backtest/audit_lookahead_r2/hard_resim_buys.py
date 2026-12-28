@@ -54,7 +54,6 @@ for k, b in R.sort_values(["t", "listing_id"], kind="mergesort").groupby("key", 
     o = B()
     o.t, o.sup, o.pe, o.ch, o.items = b.t.values, b.sup.values, b.pe.values, b.channel.values, b["items"].values
     o.lin = b.lineage_id.values
-    o.df = b
     books[k] = o
 
 

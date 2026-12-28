@@ -1,21 +1,19 @@
 """Mobs, our attacks, drops and pick-ups from the game's messages (the owner's Maple Island run, 2026-11-27, segment
-2e of new-to-fm/docs/LEVEL15_RECORDING.md: captures/level15/seg2e-20261127-141154/packets-decoded.jsonl; findings
-in the side-session note logic2-fight.md). Numbers are build 2026-11-24's (packet_numbers.py: client-server decodes
-the client's wire opcodes to these). Every body here is the whole message: its 2-byte opcode first (the client's: its
-wire opcode), as the recordings hold it. Mob ids are object ids (per map visit), not template ids: the spawn's mob kind
-is a small per-map number (spawn byte 8), its template id wasn't found in plain.
+2e of new-to-fm/docs/LEVEL15_RECORDING.md; findings and how sure each is: new-to-fm/docs/logic2-fight.md). Numbers are
+build 2026-11-24's (a later build's: packet_numbers.py, by name); 2026-12-09's kept the layouts. Every body here is the
+whole message, as the recordings hold it: its 2-byte opcode first (the client's: its wire opcode, which differs per
+connection; the C numbers here are the decoded ones, a recorded line's "opcode"). Mob ids are object ids (per map visit),
+not template ids: the spawn's mob kind is a small per-map number (spawn byte 8), its template id wasn't found in plain.
 
   S 0x3c4 mob_enter / S 0x3d0 mob_control (313 bytes): u8 at 2 (0x3d0: 1 = we control it), u32 mob id at 3, u8 kind
           at 8, ... x, y (int16) at 206, u8 move action, u16 foothold. S 0x3d0 of 7 bytes: control taken away.
   S 0x3cf mob_leave (16): u32 mob id, u8 how: 1 killed, 0 gone (out of the map / we left).
   S 0x3ee mob_hp (11): u32 mob id, u8 HP left in percent (after our hit).
-  C 0x2fc mob_move (we control the mob, as the only player near it): u32 mob id at 2; its path as our own move's
+  C 0x2fc mob_control_move (we control the mob, as the only player near it): u32 mob id at 2; its path as our own move's
           (packet_shop.own_move): x, y at 53, u16 count at 61, 21-byte fragments from 63 (command 0: x, y at +1).
-          Each starts where the last one ended (15,736 of 15,736 within the run, 99% exactly).
-  C 0xe1  melee_attack: u8 at 3 mobs hit (0: a swing at nothing); u8 at 18 1 = facing left (276/277 by the mob's
-          side); x, y of us at 36; per mob (from 125): u32 mob id,
-          damage u32 at +11, the mob's x, y at +23. Holds the text "User Melee".
-  S 0x46c drop_enter (126 mesos / 134 items): u8 at 3 (1: dropping now), u32 drop id at 4, u8 at 8 1 = mesos, u32 at 21
+  C 0xe1  attack: u8 at 3 mobs hit (0: a swing at nothing); u8 at 18 1 = facing left; x, y of us at 36; per mob
+          (from 125; seen with 1 only): u32 mob id, damage u32 at +11, the mob's x, y at +23. Holds the text "User Melee".
+  S 0x46c drop_enter: u8 at 3 (1: dropping now), u32 drop id at 4, u8 at 8 1 = mesos, u32 at 21
           mesos or item id, u32 at 25 owner's character id, x, y at 30, u32 at 42 the mob it came from.
   S 0x46f drop_leave (11): u32 drop id, u8 how (2: picked up by the character id that follows; 7 bytes: gone).
   C 0x329 pick_up (36): x, y of us at 11, u32 drop id at 15.
@@ -59,8 +57,8 @@ def mob_move(b):
 def mob_move_other(b):
     """S 0x3d7, a mob moved by another player (its controller): (mob id, x, y, vx, foothold) where its path ends.
     Layout as our own C 0x2fc's path: start x, y, vx, vy at 30, u16 count at 38, 21-byte fragments from 40 (cmd 0:
-    x, y, vx, vy, foothold at +1); each starts where the last ended (356 of 363, 2026-11-27 18:07). Without these
-    another player's mobs stood still at their spawn for us, and we chased them (18:00)."""
+    x, y, vx, vy, foothold at +1). Without these another player's mobs stand still at their spawn for us, and we chase
+    them."""
     mob = struct.unpack_from("<I", b, 2)[0]
     x, y = struct.unpack_from("<hh", b, 30)
     vx, fh, off = 0, None, 40

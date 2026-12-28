@@ -50,11 +50,11 @@ class Pairs2(ov.Pairs):
         self.rule, self.bet = "tree", "tree"
         self.cap = np.full(len(self.ri), np.inf)
         self.failed = np.zeros(len(self.ri), bool)
-        if cap == "obs":      # the most points a sold copy has, per scroll family (over the whole data: a bound, not a fit)
+        if cap == "obs":
             top = {}
             self.value()
             for name, e, i in zip(self.names, self.E0, self.ri):
-                if cap_from is None or cap_from[i]:       # (cap_from: only these rows' copies count, for a held-out check)
+                if cap_from is None or cap_from[i]:
                     top[name] = max(top.get(name, 0.0), e)
             self.top = top
             self.cap = np.array([top.get(n, np.inf) for n in self.names])
@@ -145,6 +145,6 @@ if __name__ == "__main__":
     kept = Pairs2(d, rows, rule="stop", bet="tree").value()
     assert np.nanmax(np.abs(kept - a)[~f]) < 1e-9 and np.nanmax((kept - a)[f]) < 1e-9, "bet='tree' moved an unfailed copy"
     assert np.isfinite(Pairs2(d, rows, cap="obs").value()).sum() == np.isfinite(a).sum()
-    capped, free = Pairs2(d, rows, cap=1.0).value(), Pairs2(d, rows).value()
-    assert np.isfinite(capped).sum() == np.isfinite(free).sum(), "the cap changed which copies get a price"
+    capped = Pairs2(d, rows, cap=1.0).value()
+    assert np.isfinite(capped).sum() == np.isfinite(b).sum(), "the cap changed which copies get a price"
     print(f"ok: defaults = ov.py on {len(rows)} copies; {f.sum()} failed copies; rules and cap checked")

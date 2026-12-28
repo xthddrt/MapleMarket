@@ -1,5 +1,4 @@
-"""The runner's memory tightening (owner, 2026-12-11: "what is using all that memory [in the runner]. and what is actually
-needed vs we can cut or tighten" / "Yes, build them"):
+"""The runner's memory tightening (owner, 2026-12-11):
 
 - shop_reader: every OCR reader shares one set of loaded models (same_models), each with its own detector settings,
   and reads exactly as a reader with its own models did (ocr, ocr_small, the tooltip workers on their threads);
@@ -14,6 +13,7 @@ import os
 import sys
 import threading
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("OPENCV_FOR_THREADS_NUM", "1")
@@ -134,8 +134,4 @@ th = mem_trim.start(every_s=3600)
 check("start(): a daemon thread on Linux", (th is not None and th.daemon) if linux else th is None, True)
 check("start() again: the same thread (one a process)", mem_trim.start(every_s=3600) is th, True)
 
-bad = [(n, g, w) for n, g, w in checks if g != w]
-for n, g, w in checks:
-    print(("ok   " if g == w else "FAIL ") + n + ("" if g == w else f"\n       got  {g!r}\n       want {w!r}"))
-print(f"FAILURES: {len(bad)}")
-sys.exit(1 if bad else 0)
+conclude(checks)

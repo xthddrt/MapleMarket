@@ -1,7 +1,6 @@
 """The not-traded list (owner, 2026-12-06): every non-equipment item seen sold since 2026-11-09 that fails the owner's
 rules goes into not_traded.json; anything else not time-limited, untradable or untradable after a trade is traded, items
-never seen included ("by nature items we have never seen before if it is not in our not-trade list ... all are
-traded"). The rules:
+never seen included. The rules:
   1. NX: all traded.            2. Etc: fair 20,000+.          3. Stat scrolls: 7-day median price 10,000+ (Gloves
   Attack Scroll: Chaos always).  4. Setup: none (trade_items: never in the trade list, not listed here).
   5. Throwing stars (and bullets): fair 200,000+.             6. Use (not stat scrolls): fair 100,000+.
@@ -14,8 +13,8 @@ import json
 import sys
 from datetime import datetime
 
-ALWAYS = {2040803,   # Gloves Attack Scroll: Chaos (owner: "we trade that even though it hasn't traded in last 7 days")
-          4020008}   # Black Crystal Ore (owner, 2026-12-06: "add back black crystore ore from non-traded list")
+ALWAYS = {2040803,   # Gloves Attack Scroll: Chaos (owner: traded even with no sale in 7 days)
+          4020008}   # Black Crystal Ore (owner, 2026-12-06)
 FAIR_MIN = {"Etc": 20_000, "Use": 100_000, "Throwing Stars": 200_000, "Bullets": 200_000}
 MEDIAN_MIN = {"Scroll": 10_000}
 

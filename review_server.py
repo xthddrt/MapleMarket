@@ -1,4 +1,5 @@
-"""Local review app: check scraped data by eye.
+"""The website's pages and their data (central_server.py builds on this Handler), and by itself the local review
+app: check scraped data by eye.
 
   1. Rooms: each room's screenshot (latest sweep of a channel) with the shops the crawler found
      circled; click to mark a shop it missed.
@@ -7,10 +8,13 @@
   4. Quotes: everything for sale now (the offers database), sortable and filterable (e.g. only each
      item's cheapest offer), or what was offered before (previously quoted); click one to see its
      shop's screenshots.
+No such screenshots are saved since 2026-11-24 (shop_reader.SAVE_SHOP_IMAGES).
 
 Feedback is saved to review/feedback.json as you go, keyed by what was reviewed (see room_key).
 
     python review_server.py [--channel 1] [--port 8765]     then open http://localhost:8765
+
+Set MARKET_LISTS=on for it: without that (LISTS_ON) http://localhost:8765 opens the Fair price tab.
 """
 import argparse
 import base64
@@ -39,32 +43,28 @@ CAPTURES = os.path.join(ROOT, "captures")
 DB_PATH = os.environ.get("MARKET_DB", os.path.join(ROOT, "market.db"))
 FEEDBACK = os.path.join(ROOT, "review", "feedback.json")
 PAGE = os.path.join(CODE, "review", "review.html")
-PASSWORD = os.environ.get("REVIEW_PASSWORD")   # set: every page asks for it (HTTP basic auth, any user name)
-# The Backtest and Scalp tabs: the market-maker backtest's results and the store-scalping table, item by item
-# (research/backtest/export_web.py and research/optimize/export_scalp.py write them to MARKET_ROOT/backtest_web
-# and MARKET_ROOT/scalp_web; deploy/push_backtest.py copies them to the server).
-BACKTEST = os.path.join(ROOT, "backtest_web")
-CHART_JS = os.path.join(CODE, "review", "chart.js")   # the two tabs' shared chart code
+PASSWORD = os.environ.get("REVIEW_PASSWORD")   # set: every tab but PCs asks for it (HTTP basic auth, any user name)
+CHART_JS = os.path.join(CODE, "review", "chart.js")   # the chart code the tabs share
 COLFILTER_JS = os.path.join(CODE, "review", "colfilter.js")   # the tabs' Excel-style column filters
 TABSREFRESH_JS = os.path.join(CODE, "review", "tabsrefresh.js")   # the Deviation and Equipment tabs' Refresh button
-FAIR = os.path.join(ROOT, "fair_web")   # the Fair price tab (research/fairprice/export_fair.py)
+FAIR = os.path.join(ROOT, "fair_web")   # the Fair price tab (research/lean/sales_fair.py)
 FAIR_PAGE = os.path.join(CODE, "review", "fair.html")
 # The Store spots tab: the store search's room looks (deploy/export_spots.py -> MARKET_ROOT/spots_web) for the owner to
 # mark where a store could have opened; the marks in their own file (not feedback.json: each save replaces its file)
 SPOTS = os.path.join(ROOT, "spots_web")
 SPOTS_PAGE = os.path.join(CODE, "review", "spots.html")
 SPOT_FEEDBACK = os.path.join(ROOT, "review", "spot_feedback.json")
-# The Deviation tab: the last 24 h's offers by standard deviations below fair (research/optimize/export_deviation.py ->
-# MARKET_ROOT/deviation_web/quotes.json, with the pricing feed; deploy/push_backtest.py deviation; owner 2026-10-17)
+# The Deviation tab: the last 24 h's offers by standard deviations below fair (research/lean/deviation.py ->
+# MARKET_ROOT/deviation_web/quotes.json; owner, 2026-10-17)
 DEVIATION = os.path.join(ROOT, "deviation_web")
 DEVIATION_PAGE = os.path.join(CODE, "review", "deviation.html")
-# The Equipment deviation tab (owner, 2026-11-17): every equipment copy listed in the last 24 h against the equipment
-# model's fair price (research/optimize/export_equip_deviation.py -> MARKET_ROOT/equip_deviation_web/quotes.json)
+# The Equipment deviation tab: every equipment copy listed in the last 24 h against its fair price
+# (research/lean/sales_fair.py -> MARKET_ROOT/equip_deviation_web/quotes.json; owner, 2026-11-17)
 EQUIP_DEVIATION = os.path.join(ROOT, "equip_deviation_web")
 _ask_lock = threading.Lock()
 
 
-def _ask(path, stale, **more):
+def _ask(path, stale):
     """A request recorded in the state file at path (state "requested") unless one is waiting or running and not stale
     (stale: {state: seconds}); returns the state."""
     with _ask_lock:
@@ -80,7 +80,7 @@ def _ask(path, stale, **more):
                     return dict(cur, already=True)
             except ValueError:
                 pass
-        new = {"state": "requested", "requested_at": datetime.now().astimezone().isoformat(timespec="seconds"), **more,
+        new = {"state": "requested", "requested_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                "previous": {k: cur.get(k) for k in ("state", "finished_at", "machine") if cur.get(k)} or None}
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{threading.get_ident()}.tmp"
@@ -90,14 +90,13 @@ def _ask(path, stale, **more):
         return new
 
 
-# The Deviation and Equipment deviation tabs are made only when asked for from their pages (owner, 2026-12-06: "deviations
-# and equipments page we only refresh if i click it and request it"; the Deviation tab took ~200 s of every hourly
-# refresh on the server). The pages' button records the request here; writing the request file starts the job on this
-# machine (deploy/setup_refresh_server.py: mm-refresh-tabs.path watches it, research/lean/refresh.py --tabs runs under
-# the hourly refresh's lock and caps and sets "running", then "done" or "failed" in the state file).
+# The Deviation and Equipment deviation tabs are made only when asked for from their pages (owner, 2026-12-06; the
+# Deviation tab alone took ~200 s of every refresh). The pages' button records the request here; writing the request file
+# starts the job on this machine (deploy/setup_refresh_server.py: mm-refresh-tabs.path watches it, research/lean/refresh.py
+# --tabs runs under the refresh's lock and caps and sets "running", then "done" or "failed" in the state file).
 TABS_DIR = os.path.join(ROOT, "tabs_refresh")
 TABS_STATE, TABS_REQUEST = os.path.join(TABS_DIR, "state.json"), os.path.join(TABS_DIR, "request")
-TABS_STALE_S = {"requested": 3600, "running": 3600}   # (a request waits for a running hourly refresh; a run takes minutes)
+TABS_STALE_S = {"requested": 3600, "running": 3600}   # (a request waits for a running refresh; a run takes minutes)
 
 
 def ask_tabs():
@@ -110,7 +109,7 @@ def ask_tabs():
 EQUIP_DEVIATION_PAGE = os.path.join(CODE, "review", "equip_deviation.html")
 
 
-def backtest_file(key, folder=BACKTEST):
+def item_file(key, folder):
     """An item's series file for its key (an item_id, or a stat-bucketed '1442004|+'), as export_web.item_file
     names it; None for anything else (so no other path can be asked for)."""
     m = re.fullmatch(r"(\d{1,9})(?:\|([-0+]))?", key or "")
@@ -121,7 +120,7 @@ def backtest_file(key, folder=BACKTEST):
 
 def capture_roots():
     """Folders holding screenshots: this PC's captures/, and on the central server each scraping
-    machine's copy (images/<machine>/captures/)."""
+    machine's copy (images/<machine>/captures/; none new since 2026-11-24)."""
     return [os.path.abspath(p) for p in [CAPTURES] + sorted(glob.glob(os.path.join(ROOT, "images", "*", "captures")))]
 
 
@@ -139,10 +138,9 @@ def rel(path):
     return os.path.relpath(path, ROOT).replace("\\", "/") if path and os.path.exists(path) else None
 
 
-# Feedback is keyed by what was reviewed, named the same on every PC and on the central server: row ids
-# are each machine's own (desk1's crawl 15 is channel 1 room 1, desk2's is room 2) and sale ids change on
-# every sales rebuild, so notes keyed by them showed on the wrong room (2026-10-09). Older keys ("crawl12",
-# scan, sale and listing ids): review/migrate_feedback_keys.py.
+# Feedback is keyed by what was reviewed, named the same on every PC and on the central server: row ids are each
+# machine's own and sale ids change on every sales rebuild, so notes keyed by them showed on the wrong room
+# (2026-10-09). Older keys ("crawl12", scan, sale and listing ids): review/migrate_feedback_keys.py.
 def room_key(channel, room, started_at):
     return f"ch{channel}-fm{room}-{started_at}"
 
@@ -160,10 +158,10 @@ def sale_key(kind, channel, room, seen_at, seller, position):
     return f"{kind}-{listing_key(channel, room, seen_at, seller, position)}"
 
 
-def crawl_roots(db, crawl):
+def crawl_roots(crawl):
     """The screenshot folders a crawl's pictures can be in: on the central server only the copy of the
-    machine that ran it (the crawl's machine), else every machine's: with two PCs in the same room on the same day, the
-    other PC's room picture was shown (audit 2026-10-09)."""
+    machine that ran it (with two PCs in a room on the same day the other's picture was shown, 2026-10-09),
+    else every machine's."""
     if crawl is not None and "machine" in crawl.keys() and crawl["machine"]:
         return [os.path.abspath(os.path.join(ROOT, "images", crawl["machine"], "captures"))]
     return capture_roots()
@@ -190,7 +188,7 @@ def room_image(crawl, clean=False, roots=None):
 
 def latest_crawls(db, channel):
     """Each room's visit on this channel, in the order they ran: its latest complete crawl, as for the
-    offers (schema.py: the owner's decision of 2026-10-09; a crawl that found no shop doesn't count). By
+    offers (schema.py: the owner's decision of 2026-10-09; one that found no shop counts too). By
     visit time, not id (the central server numbers crawls as they arrive; julianday because each PC writes
     its own UTC offset). A room with no complete crawl: its latest one that stopped early, else one still
     running (or killed); one whose channel was shown wrong (channel_confirmed = 0) only if there's no other."""
@@ -205,12 +203,12 @@ def rooms(db, channel):
              "fb_key": room_key(c["channel"], c["room"], c["started_at"]),
              "shops_found": c["shops_found"], "shops_logged": c["shops_logged"],
              "shops_failed": c["shops_failed"], "finished_all": c["finished_all"],
-             # the shops the game server listed in the room (packet_shop, 2026-11-15; NULL without its recording):
-             # full ones the crawl couldn't open too, so more than shops_found means signs it didn't find
+             # the shops the game server listed in the room, full ones too (packet_shop; NULL without its recording):
+             # more than shops_found means signs the crawl didn't find
              "server_shop_count": c["server_shop_count"] if "server_shop_count" in c.keys() else None,
-             # shops not opened because the PC had read them before (owner, 2026-11-15)
+             # shops not opened because the PC or another one had read them before
              "shops_known": c["shops_known"] if "shops_known" in c.keys() else None,
-             "image": room_image(c, roots=crawl_roots(db, c))} for c in latest_crawls(db, channel)]
+             "image": room_image(c, roots=crawl_roots(c))} for c in latest_crawls(db, channel)]
 
 
 OFFER_COLUMNS = "slot, item_name, quantity, bundle_size, price, price_each, last_checked, last_visit_unopened, last_visit_outcome"
@@ -234,8 +232,8 @@ def scan_detail(db, scan_id, offers=None, history=True):
         "WHERE scan_id = ? ORDER BY position", (scan_id,))]
     for it in listings:
         it["stats"] = json.loads(it["stats"]) if it["stats"] else None
-    # The same physical copy elsewhere (2026-11-15: the game server's serial stays with a copy across shops): its other
-    # listings, oldest first, so the page can say where this copy was seen before (or after).
+    # The same physical copy elsewhere (the game server's serial stays with a copy across shops): its other listings,
+    # oldest first.
     serials = sorted({it["serial"] for it in listings if it.get("serial")}) if history else []
     seen = {}
     if serials:
@@ -265,12 +263,12 @@ def scan_detail(db, scan_id, offers=None, history=True):
             "seller": s["seller"], "seller_checked": s["seller_checked"],
             "shop_title": s["shop_title"], "title_checked": s["title_checked"], "room": s["room"],
             "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
-            # 'server': read from the game server's data (its one screenshot holds only the first rows), else NULL
+            # 'server': read from the game server's data, else NULL
             "source": s["source"] if "source" in s.keys() else None,
             "seller_id": s["seller_id"] if "seller_id" in s.keys() else None,
             "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
             "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
-            "room_image": room_image(crawl, clean=True, roots=crawl_roots(db, crawl)),   # only this shop circled (by the page)
+            "room_image": room_image(crawl, clean=True, roots=crawl_roots(crawl)),   # only this shop circled (by the page)
             "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
             "listings": listings, "sales": sales, "offers": offers}
 
@@ -316,16 +314,12 @@ def sale_flags(db, prefix):
     return ", ".join(f"{prefix}{c}" if c in have else f"NULL AS {c}" for c in ("seller_verified", "title_verified"))
 
 
-# What the game server's data adds to a listing (packet_shop, 2026-11-15; NULL for screen readings).
+# What the game server's data adds to a listing (packet_shop; NULL for screen readings).
 SERVER_LISTING_COLUMNS = ("listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name", "pet_level")
 
 
-def sales_list(db):
-    return list(sales_rows(db))
-
-
 def sales_rows(db):
-    """/api/sales's rows one at a time (lists_cache streams them: the whole list at once took ~1 GB)."""
+    """/api/sales's rows one at a time (the whole list at once took ~1 GB)."""
     return (dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"]))
             for r in db.execute(_sales_select(db)))
 
@@ -338,20 +332,16 @@ def _sales_select(db, where="", extra=""):
         "s.sold_after, s.seen_at, s.name_verified, s.price_verified, s.is_cash, s.category, s.stats, "
         f"s.stats_checked, s.item_id, s.item_id_verified, {sale_flags(db, 's.')}, "
         "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos, "
-        # the game server's data (2026-11-15), from the listing seen sold (sales.py copies most of it too; read here so
-        # sales of the older layout have it): the same copy, the same shop
+        # the game server's data, from the listing seen sold (sales.py copies most of it too; read here so sales of the
+        # older layout have it)
         + ", ".join(f"COALESCE(l.{c}, pl.{c}) AS {c}" for c in SERVER_LISTING_COLUMNS) + ", sc.source" + extra + " "
         "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
         "LEFT JOIN scans sc ON sc.id = s.scan_id " + where + " "
         "ORDER BY julianday(s.seen_at) DESC, s.id DESC")
 
 
-def quotes_list(db, previous=False):
-    """Current offers, or (previous) what sellers offered before where they're not current any more."""
-    return list(quotes_rows(db, previous))
-
-
 def quotes_rows(db, previous=False):
+    """Current offers, or (previous) what sellers offered before where they're not current any more."""
     rows = db.execute(
         "SELECT listing_id, scan_id, item_name, quantity, bundle_size, price, price_each, channel, room, seller, "
         "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked, "
@@ -362,35 +352,31 @@ def quotes_rows(db, previous=False):
     return (dict(r, fb_key=listing_key(r["channel"], r["room"], r["last_checked"], r["seller"], r["pos"])) for r in rows)
 
 
-# The Sales and Quotes tabs' lists, made ahead and kept gzipped (owner, 2026-11-17: "taking a while to load"). Made
-# on each request they took 11 s (sales), 38 s (quotes) and 55 s (previously quoted, which also ran the server out of
-# its 2 GB and got it killed). Now the lists are made ahead and a request gets the ready copy at once. Remade every 5 min
-# while in use (and for 6 h after every restart) they kept the server's disk ~90% busy (central.db is bigger than its
-# RAM) and the hourly refresh 2-3x slower (2026-11-29), so (owner, 2026-11-29: "lets do sales and quotes every 1 hour
-# and no 5 min mode ... prev-quoted list only built when someone opens it"): Sales and Quotes are remade once an hour in
-# the background; Previously quoted only when its tab asks for it. Each list also has a head: the rows its tab shows
-# first, a few hundred, so a tab opens at once; the whole list is fetched when the page needs more (owner, 2026-11-23:
-# "i mainly care about seeing the latest sales or highest sales when i go in ... when i click see more it takes longer"). The whole Sales list as
-# objects was 585 MB of JSON, over the 537 MB a string can be in Chrome: rows go as lists of values, under "cols".
-LISTS_ON = os.environ.get("MARKET_LISTS") == "on"   # the Sales and Quotes tabs (owner, 2026-12-06: "i want to phase out
-# sales and quotes tab. just hide those for now. so i can bring it back if i want them. but i don't see the need to
-# constantly re-update those"): off, their buttons are hidden on every page (data-lists), "/" opens the Fair price tab,
-# /sales and their data answer 404, nothing makes them ahead, and central.db keeps no change log for them
-# (central_server.ensure_web_changes). Back: MARKET_LISTS=on in market.service's environment, and the pages'
-# data-lists buttons un-hidden; the Sales store then fills itself from every sale once.
+# The Sales and Quotes tabs' lists, made ahead and kept gzipped: made on each request they took 11 s (sales), 38 s
+# (quotes) and 55 s (previously quoted, which also ran the server out of memory). Sales and Quotes are remade once an
+# hour in the background, no oftener: every 5 min kept the server's disk ~90% busy (central.db is bigger than its RAM).
+# Previously quoted is made only when its tab asks for it (owner, 2026-11-29). Each list also has a head: the rows its
+# tab shows first, so a tab opens at once; the page fetches the whole list when it needs more (owner,
+# 2026-11-23). Rows go as lists of values, under "cols": as objects the Sales list was 585 MB of JSON, over the 537 MB a
+# string can be in Chrome.
+# LISTS_ON, the switch of the two tabs (off: owner, 2026-12-06, "just hide those for now. so i can bring it back if i
+# want them"). Off, their buttons are hidden on every page (data-lists), "/" opens the Fair price tab, /sales and their
+# data answer 404, nothing makes them ahead, and central.db keeps no change log for them
+# (central_server.ensure_web_changes). Back: MARKET_LISTS=on in market.service's environment, and the pages' data-lists
+# buttons un-hidden; the Sales store then fills itself from every sale once.
+LISTS_ON = os.environ.get("MARKET_LISTS") == "on"
 WARM = ("sales", "quotes") if LISTS_ON else ()   # made ahead in the background
 LIST_WARM_S = 3600        # ... remade this often; a visit never waits for one (only for the first, after a start)
 LIST_MAX_AGE_S = 1800     # Previously quoted: made when asked for, if it has no copy or its copy is older than this
-# Each list is also saved as it's made, and a restart takes the saved copy while it's young enough: before, every restart
-# made Sales and Quotes again (~5 min of reading all of central.db; owner, 2026-11-29: "why are we doing alot of the
-# same work over again ... make sure that doesn't happen again")
+# Each list is also saved as it's made, and a restart takes the saved copy while it's young enough: before, each restart
+# made them again, ~5 min of reading all of central.db (owner, 2026-11-29)
 LIST_DIR = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "web_lists")
 HEAD_ROWS = 200           # = market.html's PAGE_ROWS
 # The Sales orders a head answers exactly (the page's own order: the column, then cheapest each, then the list's order):
 # when you come in (latest first) and the highest prices first
 HEAD_SORTS = ("seen_at", "price_each", "unit_price")
 _lists = {}               # "sales" / "quotes" / "previous" -> {"gz", "head", "at"}
-_lists_lock = threading.Lock()   # one build at a time: each takes up to a minute of the server's 2 CPUs
+_lists_lock = threading.Lock()   # one build at a time: each can take minutes on the server
 
 
 def _ms(iso):
@@ -478,16 +464,14 @@ def _list_gz_whole(db, key):
     return buf.getvalue(), gzip.compress(head.json(cols, n), 5, mtime=0)
 
 
-# The Sales list kept up to date by what changed, not made again from every sale each hour (owner, 2026-11-29: "you
-# should be building them smartly an only updating with the new information added since last rebuild"). Made whole, its
-# 1.2 million sales each looked up their two listings and scan: random reads of central.db, bigger than the server's
-# RAM, 5-10 min an hour. The central server's database logs every row that can change a sale's line (web_changes, filled
-# by triggers: central_server.WEB_CHANGES): a sale added, changed or deleted (a late scan works the ones after it out
-# again under new ids), a listing or scan added, deleted, or changed in a column the list shows. Each build reads the
-# log since the last, takes those sales out of the store (LIST_DIR/sales_rows.db, each sale's line as the list writes
-# it, in the list's order) and reads them again; a log too long (new sales rules worked everything out again), a log
-# started over or a list of other columns fills the store from every sale. Once a day the list is also made whole in the
-# same moment of the database and compared: a difference is printed and the store filled again from every sale.
+# The Sales list kept up to date by what changed (owner, 2026-11-29): made whole, its 1.2 million sales each look up
+# their two listings and scan, random reads of central.db, 5-10 min an hour. The central server's database logs every
+# row that can change a sale's line (web_changes, filled by triggers: central_server.WEB_CHANGES; a shop read again has
+# its earlier sales replaced under new ids). Each build reads the log since the last, takes the sales it touches out of
+# the store (LIST_DIR/sales_rows.db, each sale's line as the list writes it, in the list's order) and reads them again;
+# a rebuild's mark (every sale worked out again), a log too long or started over, or a list of other columns fills the
+# store from every sale. Once a day the list is also made whole in the same moment of the database and compared: a
+# difference is printed and the store filled again from every sale.
 SALES_TRIGGERS = ("web_sales_ins", "web_sales_upd", "web_sales_del", "web_listings_ins", "web_listings_upd",
                   "web_listings_del", "web_scans_ins", "web_scans_upd", "web_scans_del")
 STORE_FULL_CHANGES = 200_000   # more changes than this: the store filled from every sale (about as quick)
@@ -726,21 +710,18 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
         db.row_factory = sqlite3.Row
-        try:   # closed after each request: they were left open (audit 2026-10-09)
+        try:
             self.answer(url, query, db)
         finally:
             db.close()
 
     def answer(self, url, query, db):
-        if url.path in ("/", "/sales") and not LISTS_ON:
-            if url.path == "/sales":
-                return self.send({"error": "the Sales and Quotes tabs are off (review_server.LISTS_ON)"}, code=404)
-            self.send_response(302)   # (the site opens on the Fair price tab while Sales and Quotes are off)
+        if url.path in ("/backtest", "/scalp", "/factors") or (url.path == "/" and not LISTS_ON):
+            # (the first three: retired tabs, owner 2026-10-13 and 2026-11-21)
+            self.send_response(302)
             self.send_header("Location", "/fair")
             self.end_headers()
-        elif url.path in ("/", "/sales"):
-            self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
-        elif url.path in ("/api/sales", "/api/quotes") and not LISTS_ON:
+        elif url.path in ("/sales", "/api/sales", "/api/quotes") and not LISTS_ON:
             self.send({"error": "the Sales and Quotes tabs are off (review_server.LISTS_ON)"}, code=404)
         elif url.path == "/api/data":
             ch = int(query.get("channel", [self.channel])[0])
@@ -758,37 +739,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send(d)
         elif url.path == "/api/feedback":
             self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
-        elif url.path in ("/backtest", "/scalp", "/factors"):
-            # (retired, owner 2026-10-13: "i don't use that anymore only use fair price now"; the Factors tab, owner
-            # 2026-11-21: "remove the factors tab. we don't use that anymore")
-            self.send_response(302)
-            self.send_header("Location", "/fair")
-            self.end_headers()
-        elif url.path in ("/fair", "/spots", "/deviation", "/equip-deviation"):
+        elif url.path in ("/", "/sales", "/fair", "/spots", "/deviation", "/equip-deviation"):
             page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/deviation": DEVIATION_PAGE,
-                    "/equip-deviation": EQUIP_DEVIATION_PAGE}[url.path]
+                    "/equip-deviation": EQUIP_DEVIATION_PAGE}.get(url.path, PAGE)
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js", "/tabsrefresh.js"):
             path = {"/chart.js": CHART_JS, "/colfilter.js": COLFILTER_JS}.get(url.path, TABSREFRESH_JS)
             self.send(open(path, "rb").read(), "text/javascript; charset=utf-8")
         elif url.path in ("/api/fair/items", "/api/fair/item"):   # as exported (JSON)
-            folder = FAIR
-            path = os.path.join(folder, "items.json") if url.path.endswith("items") else backtest_file(query.get("key", [""])[0], folder)
+            path = os.path.join(FAIR, "items.json") if url.path.endswith("items") else item_file(query.get("key", [""])[0], FAIR)
             data = None
-            # (?days=N: only what a chart of the last N days needs, fair_item.trim; owner, 2026-12-02: the tab opens on 7
-            #  days "so less history is loaded each time")
-            try:
-                days = float(query.get("days", [""])[0] or 0) or None
+            try:   # (?days=N: only what a chart of the last N days needs, fair_item.trim; owner, 2026-12-02)
+                days = float(query.get("days", [""])[0])
             except ValueError:
                 days = None
-            if days is not None and not (math.isfinite(days) and days > 0):   # (nan, inf, negative: the whole item)
+            if days and not (math.isfinite(days) and days > 0):   # (nan, inf, negative: the whole item)
                 days = None
-            if path and url.path.endswith("item") and os.path.isdir(os.path.join(folder, "hist")):
-                # (the lean refresh's files, research/lean/fair.py: an item's history file and its recent rows, put
-                #  together here as the one file export_fair.py wrote)
-                got = fair_item.assemble(folder, os.path.basename(path)[:-5], asks=False)   # (sales only: the Fair tab)
+            if path and url.path.endswith("item") and os.path.isdir(os.path.join(FAIR, "hist")):
+                # (the lean refresh's files: an item's history file and its recent rows, put together here)
+                got = fair_item.assemble(FAIR, os.path.basename(path)[:-5], asks=False)   # (sales only: the Fair tab)
                 import level_store   # (the server's alone: a PC's Windows has no fcntl)
-                level_store.redrawn(os.path.join(os.path.dirname(os.path.abspath(folder)), "buy_level.db"), got)   # (OWNER_DECISIONS 331)
+                level_store.redrawn(os.path.join(os.path.dirname(os.path.abspath(FAIR)), "buy_level.db"), got)   # (OWNER_DECISIONS 331)
                 if got is not None and days:
                     fair_item.trim(got, fair_item.since_for(got, days))
                 data = json.dumps(got, separators=(",", ":"), ensure_ascii=False).encode() if got is not None else None
@@ -827,8 +798,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"(?:[a-z0-9]{1,16}_)?\d{4}-\d\d-\d\d_\d{6}_ch\d{1,2}_fm\d{1,2}", name) or not os.path.isfile(path):
                 self.send({"error": "not found"}, code=404)
             else:
-                # (a look's picture never changes: kept by the browser, so the ones fetched ahead show at once; with
-                # no-store each Next fetched it again, owner 2026-10-13: "laggy and doesnt pull up the image")
+                # (a look's picture never changes: kept by the browser, so the ones fetched ahead show at once)
                 self.send(open(path, "rb").read(), "image/jpeg", cache="private, max-age=604800, immutable")
         elif url.path == "/api/spots/feedback":
             self.send(json.load(open(SPOT_FEEDBACK, encoding="utf-8")) if os.path.exists(SPOT_FEEDBACK) else {})
@@ -868,9 +838,8 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
     Handler.channel = args.channel
-    # The page reads the offers views, which the scraper remakes only when it starts: after a code update
-    # while it runs, the old views lacked the columns read here and the Quotes and Shops tabs failed
-    # (2026-10-09). So remake them as this code has them (just the views: no table is touched).
+    # The page reads the offers views, which the scraper remakes only when it starts: after a code update while it runs
+    # the old ones lack columns read here (2026-10-09). So remake them as this code has them (no table is touched).
     if os.path.exists(DB_PATH):
         db = sqlite3.connect(DB_PATH, timeout=30)
         schema.ensure_views(db)

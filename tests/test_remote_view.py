@@ -1,7 +1,7 @@
 """linux/remote_view.sh: a display's view started on this PC's Tailscale address only, its link printed, and stopped by
-the pids it kept (owner, 2026-12-05: the owner at another PC typed chin's Nexon code on work-1 :5 through it); noVNC's
-page served with the paste module, linux/remote_view_paste.js (owner, 2026-12-25: copy paste into a display). Stand-in
-tailscale, x11vnc, websockify, ss and systemd-run on PATH; a temp copy of the script. No display, no network.
+the pids it kept (owner, 2026-12-05); noVNC's page served with the paste module, linux/remote_view_paste.js (owner,
+2026-12-25). Stand-in tailscale, x11vnc, websockify, ss and systemd-run on PATH; a temp copy of the script. No display, no
+network.
 
     python tests/test_remote_view.py      ends with FAILURES: n
 """
@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="mm_rview_")
@@ -98,11 +99,5 @@ checks.append(("a noVNC page without the ui.js line: served as it is, the view s
                (0, "<html>another noVNC</html>\n", True)))
 run("stop")
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
 shutil.rmtree(TMP, ignore_errors=True)
-print(f"FAILURES: {bad}")
-raise SystemExit(1 if bad else 0)
+conclude(checks)

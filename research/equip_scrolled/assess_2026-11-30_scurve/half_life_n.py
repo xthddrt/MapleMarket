@@ -5,7 +5,7 @@ from the sales up to that moment, as the item's share of its kind's N, times the
 following 24 hours, against the item's own sales in them. (Shares, not counts: the sales we see a day follow how many
 rooms were crawled that day, 500 to 40,000, which every item shares.) Score: the Poisson deviance a reading (lower better).
 
-    <repo>/.venv-research/bin/python half_life_n.py <repo> <cache dir> <lean state.db folder>
+    <repo>/.venv-research/bin/python half_life_n.py <repo> <cache dir> <lean state.db folder> [<equipment scratch: rows_now.pkl, state.db>]
 """
 import pickle, sqlite3, sys
 import numpy as np

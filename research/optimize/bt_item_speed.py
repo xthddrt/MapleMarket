@@ -1,9 +1,9 @@
 """Item popularity for the selling speed (owner, 2026-10-16: scroll stacks sell to their item's buyers; the pooled curve
 by fair band made a Hat Accuracy Scroll's stack ~80x too slow and dead items too fast). Per item, a multiplier on the
-pooled (banded) curve: m_i = (units sold of the item + K) / (units the curve predicts for the item's own listings + K)
-(its listings' exposure at their price/fair; K pseudo-units shrink thin items toward 1). The curve keeps the price
-response and the market's overall level; m_i adds the item's popularity. Steady window (from hour 48). Writes
-research/optimize/bt_item_speed.json. The pool weight is estimated (empirical Bayes) and checked on held-out hours.
+pooled (banded) curve: m_i = level x (units sold of the item + alpha) / (level x units the curve predicts for the item's
+own listings + alpha) (their exposure at their price/fair; level: all units sold / all predicted). alpha, the pool's
+weight, shrinks thin items toward the level: estimated (empirical Bayes) and checked on held-out hours. Steady window
+(from hour 48). Writes research/optimize/bt_item_speed.json.
 
     .venv-research/Scripts/python.exe research/optimize/bt_item_speed.py
 """
@@ -23,7 +23,6 @@ from data import load_events  # noqa: E402
 import or_lp as L  # noqa: E402
 
 FROM_H = 48
-K = 5.0
 LIQ = 'bt_liq_corrected_from48_bands.json'
 
 
@@ -42,7 +41,7 @@ def eb_alpha(y, pred):
     return float(np.exp(minimize_scalar(nll, bounds=(-5, 8), method='bounded').x))
 
 
-def frames(D, Q, h0, h1, liq):
+def frames(D, Q, h0, h1):
     S = D['sales']
     S = S[(S.h >= h0) & (S.h < h1)]
     q = Q[(Q.h >= h0) & (Q.h < h1)]
@@ -67,8 +66,8 @@ def main():
     end = len(hours) - 1
     mid = (FROM_H + end) // 2
     # out-of-sample check: fit on the first half, predict the second half's units per item
-    y1, p1 = frames(D, Q, FROM_H, mid, liq)
-    y2, p2 = frames(D, Q, mid, end, liq)
+    y1, p1 = frames(D, Q, FROM_H, mid)
+    y2, p2 = frames(D, Q, mid, end)
     keys = sorted(set(p1.index) & set(p2.index))
     Y1, P1 = np.array([y1.get(k, 0.0) for k in keys]), np.array([p1[k] for k in keys])
     Y2, P2 = np.array([y2.get(k, 0.0) for k in keys]), np.array([p2[k] for k in keys])
@@ -85,7 +84,7 @@ def main():
     for n, mu in tests.items():
         print(f'   {n:36} {dev(mu):12,.0f}')
     # the multipliers on the whole steady window
-    y, pr = frames(D, Q, FROM_H, end, liq)
+    y, pr = frames(D, Q, FROM_H, end)
     keys = sorted(set(y.index) | set(pr.index))
     Y, P = np.array([y.get(k, 0.0) for k in keys]), np.array([pr.get(k, 0.0) for k in keys])
     gl = Y.sum() / P.sum()
@@ -93,10 +92,9 @@ def main():
     m = (Y + a) / (gl * P + a) * gl                          # x the pooled curve (the overall level included)
     out = {'alpha': a, 'level': gl, 'mult': {str(k): float(v) for k, v in zip(keys, m)}}
     json.dump(out, open(os.path.join(HERE, 'bt_item_speed.json'), 'w'), indent=1)
-    v = m
     print(f'{len(keys)} items; pool weight alpha {a:.1f} (an item with alpha expected units is half its own, half the '
-          f'pool); multiplier (level {gl:.2f} included) median {np.median(v):.2f}, p10 {np.percentile(v, 10):.2f}, '
-          f'p90 {np.percentile(v, 90):.2f}')
+          f'pool); multiplier (level {gl:.2f} included) median {np.median(m):.2f}, p10 {np.percentile(m, 10):.2f}, '
+          f'p90 {np.percentile(m, 90):.2f}')
     names = D['sales'].groupby('key').name.last()
     for k in ('2040006', '2040002', '2040003', '2040305'):
         if k in out['mult']:

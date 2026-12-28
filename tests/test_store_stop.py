@@ -1,9 +1,10 @@
-"""A buy order while the store is being filled (owner, 2026-11-26: an order waited 11 s for the listing under way and
-the close; "it should be atmost 2 or 3"): store.add_listing asks store.STOP_SEARCH before it touches the item, once the
-TO SELL box is up and before OK, and stops with nothing listed and no box left (the box cancelled). Input stubbed, no
-game. Ends with "FAILURES: n"."""
+"""A buy order while the store is being filled waits 2-3 s at most (owner, 2026-11-26; one had waited 11 s):
+store.add_listing asks store.STOP_SEARCH before it touches the item, once the TO SELL box is up and before OK, and stops
+with nothing listed and no box left (the box cancelled). And the client's own put-in-store message in place of reading the
+box back (PUT_CHECK). Input stubbed, no game. Ends with "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shop_reader as sr  # noqa: E402
@@ -15,8 +16,9 @@ BOX, ANCHOR = (400, 300), (100, 100)
 clicks, asked, reads = [], [0], []
 
 
-def at(dx_dy):
-    return (BOX[0] + dx_dy[0], BOX[1] + dx_dy[1])
+def on(point, button):
+    """Whether a click at point is on this button of the TO SELL box."""
+    return abs(point[0] - BOX[0] - button[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(point[1] - BOX[1] - button[1]) <= 3
 
 
 def run(stop_on, count=None, put=None):
@@ -47,12 +49,12 @@ def run(stop_on, count=None, put=None):
 
     def click(h, x, y, **k):
         clicks.append((x, y))
-        if abs(x - at(store.TO_SELL_OK)[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(y - at(store.TO_SELL_OK)[1]) <= 3:
+        if on((x, y), store.TO_SELL_OK):
             units[0] = 0   # (OK: the units leave the inventory)
     sr.click = click
     got = store.add_listing(None, dict(E, **({"count": count} if count else {})))
-    cancel = any(abs(x - at(store.TO_SELL_CANCEL)[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(y - at(store.TO_SELL_CANCEL)[1]) <= 3 for x, y in clicks)
-    ok = any(abs(x - at(store.TO_SELL_OK)[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(y - at(store.TO_SELL_OK)[1]) <= 3 for x, y in clicks)
+    cancel = any(on(c, store.TO_SELL_CANCEL) for c in clicks)
+    ok = any(on(c, store.TO_SELL_OK) for c in clicks)
     return got, len(clicks), cancel, ok, store.MISS_MOVED[0]
 
 
@@ -90,10 +92,4 @@ checks.append(("the client's message names another slot (a scroll that missed): 
 store.PUT_CHECK[0] = True
 checks.append(("stop_now() without STOP_SEARCH", store.stop_now(), False))
 
-bad = 0
-for name, got_, want in checks:
-    good = got_ == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"| got {got_} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

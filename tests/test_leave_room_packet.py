@@ -1,12 +1,12 @@
 """room_mover.leave_room: back in the Entrance by the game server's "set field" (packet_shop.map_now) instead of reading
-the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from the room to the FM map.
-shorten that a little"); the name is read when the server's message isn't there or names another map.
-Offline: the screen and the recording are faked.
+the map's name twice off the screen (owner, 2026-11-15: that delay shortened); the name is read when the server's message
+isn't there or names another map. Offline: the screen and the recording are faked.
 
     python tests/test_leave_room_packet.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -33,8 +33,7 @@ try:
     ps.map_now = lambda since=0.0, wait_s=0.0: ps.FM_MAP + 7
     checks.append(("the server names another map: the name is read", calls == [] and
                    (rm.leave_room(None, log=lambda *a: None), calls[:]), (True, ["up", "name read", "minimap compact"])))
-    # (the minimap kept open, e.g. the buyer's way back: the server's map first too, no 1.5 s look for the minimap;
-    #  pinned it never shows "compact": 46 such waits and name reads on the buyer, 2026-11-26/27)
+    # (keep_minimap, e.g. the buyer's way back: no 1.5 s look for the minimap, which pinned open never shows "compact")
     calls.clear()
     rm.minimap_state = lambda frame, ocr=True: calls.append("minimap looked at") or "full"
     ps.map_now = lambda since=0.0, wait_s=0.0: ps.FM_MAP
@@ -44,9 +43,4 @@ try:
 finally:
     rm.up_into_new_map, rm.map_name_now, rm.set_minimap, ps.map_now, rm.minimap_state, rm.sr.grab = saved
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

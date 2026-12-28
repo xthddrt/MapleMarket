@@ -35,7 +35,7 @@ def run(old):
             known.append([price, seller, serial, t]); ns, nt = F.add_n(ns or 0.0, nt, t)
         else:
             q_lps.append(math.log10(quotes[i][1])); nq, nqt = F.add_n(nq, nqt, t)
-        if not known or t < 1796688000000:   # (kept from 12-07 on: the plot's week, the history before only warms it up)
+        if not known or t < 1796688000000:   # (kept from 12-08 00:00 UTC on: the plot's week; the history before only warms it up)
             continue
         q = 10 ** F.wmedian(q_lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if q_lps else None
         p = EF.price({"s": known[-F.keep(F.SALES):], "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt}, None, None, t, (), min_n=1)

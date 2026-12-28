@@ -145,7 +145,8 @@ J0 = float(db.execute("SELECT julianday('2026-10-09T18:00:00-06:00')").fetchone(
 
 
 def index(df, min_n=5):
-    """log10 price ~ item + 6-h bucket, fitted on item-bucket medians weighted by sqrt(n); returns {bucket: %}."""
+    """log10 price ~ item + 6-h bucket, fitted on item-bucket medians weighted by sqrt(n): (each bucket's log10
+    effect against the first, items, sales by bucket)."""
     df = df[(df.jd >= J0)].copy()
     df['b'] = ((df.jd - J0) * 4).astype(int)
     cell = df.groupby(['item_id', 'b']).lp.agg(['median', 'size']).reset_index()
@@ -196,7 +197,6 @@ for sg in ('weapon ATT', 'weapon MATT', 'main stat earring', 'main stat overall'
 for tr in ('Lesser', 'Intermediate', 'Greater', 'Chaos'):
     segs[f'scroll tier {tr}'] = pd.Series(seen.index.isin(scs[scs.tier == tr].index), index=seen.index)
 rows = []
-allb = None
 for name, m in segs.items():
     ser, nitems, nb = index(seen[m])
     if ser.empty:
@@ -287,9 +287,6 @@ for sg in ('scroll', 'NX'):
 
 # ---------------------------------------------------------------- weapon types: class popularity vs scroll demand
 print(chr(10) + '=== 8. Weapon types: equipment sales vs attack-scroll sales (dense days, per day) ===')
-wq = q("SELECT g.sub_category wt, COUNT(*) n FROM sales x JOIN game_items g ON g.item_id = x.item_id "
-       "WHERE g.category = 'Equip' AND g.sub_category = 'Weapon' AND g.is_cash = 0 AND substr(x.seen_at, 1, 10) IN (?, ?) "
-       "GROUP BY 1", *DENSE)
 wname = q("SELECT x.item_type wt, COUNT(*) n FROM sales x JOIN game_items g ON g.item_id = x.item_id "
           "WHERE g.category = 'Equip' AND g.sub_category = 'Weapon' AND g.is_cash = 0 AND substr(x.seen_at, 1, 10) IN (?, ?) "
           "GROUP BY 1 ORDER BY 2 DESC", *DENSE)

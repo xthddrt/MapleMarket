@@ -2,7 +2,7 @@
 fresh copy of the central data (deploy/fetch_central.py) and the uploaded screenshots, and sends the
 corrections to the server (POST /api/correct), which keeps them over later uploads of the same rows.
 
-    python deploy/fetch_central.py --images     # the data and the screenshots
+    python deploy/fetch_central.py              # the data (no shop screenshots on the server since 2026-11-24)
     python deploy/verify_central.py             # show what it would correct, and why
     python deploy/verify_central.py --apply     # send them (the token: config.local.json or ~/.maple-market-secrets.json)
     --machines desk1,desk2                       # only these PCs' rows. On the Mac (the website PC) the desks' Windows
@@ -13,21 +13,19 @@ Only proof counts (never a guess):
   - same listing: another visit of the shop within a day read this slot verified, and the shop was exactly
     the same in every slot both visits read (title; each slot's price and bundle, its quantity no higher later and not back from sold,
     and its name where both read it verified). The same listing, so the same item and the same copy (the scraper's own rule
-    for reusing an earlier reading). E.g. desk2's first visits read only page 1, so stats copied from them
-    were left unverified (2026-10-09).
+    for reusing an earlier reading).
   - the name's visible start: a name line the cursor or a tooltip covered the end of, read exactly up to
     there (shop_reader.name_from_visible_start), when only one game name starts that way.
   - saved tooltips: since 2026-10-10 a tooltip's file names its slot, so this listing's own, read again
     whole and checked by the game data, verifies it. Older files don't say which copy: then every copy of the
     item in the shop must have one, and the one left over after the copies already verified is this copy's.
   - the price line's "N for X mesos" read exactly left of the cursor or a tooltip over it (sr.price_from_visible).
-  - a hidden name's ending from the title of the tooltip saved when it was hovered (files found under the
-    seller's name as it was saved, even if corrected since).
+  - a hidden name's ending from the title of the tooltip saved when it was hovered.
   - the game item of a verified name, when the same-named items that fit are classified alike (NX or not,
-    category; the non-NX one first, the owner's rule of 2026-10-10).
+    category; the non-NX one first: owner, 2026-10-10).
   - OWNER_CONFIRMED: names the owner confirmed.
   - a shop title whose saved title screenshot reads exactly (sr.read_title, no guessing) as the title saved: the
-    scraper's own rule for a title (2026-10-11: shapes learned since, e.g. "ATT", "$", "//").
+    scraper's own rule for a title, with the shapes learned since.
   - a name saved verified that isn't a game item (cut off, before names were checked): un-verified.
 """
 import difflib
@@ -76,26 +74,22 @@ def image(machine, path):
 def captures_dir(machine, day, channel, room, sub):
     for base in (os.path.join(ROOT, "central", "images", machine, "captures"), os.path.join(ROOT, "captures")):
         d = os.path.join(base, day, f"ch{channel}-fm{room}", sub)
-        if os.path.isdir(d) and (base.startswith(os.path.join(ROOT, "central")) or machine == this_machine()):
+        if os.path.isdir(d) and (base.startswith(os.path.join(ROOT, "central")) or machine == local_config().get("machine")):
             return d
     return None
 
 
-def this_machine():
+def local_config():
     try:
-        return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("machine")
+        return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
     except FileNotFoundError:
-        return None
+        return {}
 
 
 def mac_look_machines():
     """The PCs whose screenshots are drawn the Mac's way (Wine): "mac", and those in config.local.json
     "mac_look_machines" (a Linux PC's name, unless its "look" is "win")."""
-    try:
-        extra = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("mac_look_machines", [])
-    except FileNotFoundError:
-        extra = []
-    return {"mac", *extra}
+    return {"mac", *local_config().get("mac_look_machines", [])}
 
 
 def row_image(l):
@@ -156,26 +150,36 @@ def saved_seller(l):
     return m.group(1) if m else re.sub(r"[^\w-]+", "_", str(l["seller"])).strip("_")[:60]
 
 
+def saved_tooltips(l):
+    """[(path, slot or None, item name as saved)] of the tooltips saved for this seller shortly before the scan.
+    Files are HHMMSS_mmmms_slotN_<seller>_<item>.png; those from before 2026-10-10 don't name the slot."""
+    folder = captures_dir(l["machine"], l["scanned_at"][:10], l["channel"], l["room"], "tooltips")
+    if folder is None:
+        return []
+    head = saved_seller(l) + "_"
+    t = datetime.fromisoformat(l["scanned_at"])
+    end = t.hour * 3600 + t.minute * 60 + t.second
+    found = []
+    for n in sorted(os.listdir(folder)):
+        m = re.match(r"(\d\d)(\d\d)(\d\d)_(?:\d{3}ms_)?(?:slot(\d+)_)?(.*?)(?:-\d+)?\.png$", n)
+        if (m and m[5].startswith(head)
+                and end - TOOLTIP_TIME_S <= int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) <= end):
+            found.append((os.path.join(folder, n), None if m[4] is None else int(m[4]), m[5][len(head):]))
+    return found
+
+
 def name_from_tooltips(l, start):
     """The full game name of a listing whose name's end was hidden, from the title of the tooltip saved when
     it was hovered (sr.complete_cut_name: the ending read at three sizes, all agreeing), when every such
     tooltip gives the same verified game name; else None."""
-    folder = captures_dir(l["machine"], l["scanned_at"][:10], l["channel"], l["room"], "tooltips")
-    if folder is None or len(start) < 4:
+    if len(start) < 4:
         return None
-    head, item = saved_seller(l) + "_", re.sub(r"[^\w-]+", "_", start).strip("_")
-    t = datetime.fromisoformat(l["scanned_at"])
-    end = t.hour * 3600 + t.minute * 60 + t.second
+    item = re.sub(r"[^\w-]+", "_", start).strip("_")
     names = set()
-    for n in sorted(os.listdir(folder)):
-        m = re.match(r"(\d\d)(\d\d)(\d\d)_(?:\d{3}ms_)?(?:slot(\d+)_)?(.*?)(?:-\d+)?\.png$", n)
-        if (not m or not m[5].startswith(head) or (m[4] is not None and int(m[4]) != l["position"])
-                or not end - TOOLTIP_TIME_S <= int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) <= end):
+    for path, slot, saved in saved_tooltips(l):
+        if slot not in (None, l["position"]) or not (saved.startswith(item) or item.startswith(saved)):
             continue
-        saved = m[5][len(head):]
-        if not (saved.startswith(item) or item.startswith(saved)):
-            continue
-        line = sr.tooltip_title_line(cv2.imread(os.path.join(folder, n)), (-100, -100))
+        line = sr.tooltip_title_line(cv2.imread(path), (-100, -100))
         if line is None:
             return None
         it = {"item_name": start + "...", "name_checked": True}
@@ -190,26 +194,16 @@ def name_from_tooltips(l, start):
 
 def tooltip_stats(l, name):
     """([stats], slot_named) read from the tooltips saved for this seller's item shortly before the scan; None
-    if any of them doesn't read whole and check against the game data. Files saved since 2026-10-10 name the
-    slot (HHMMSS_mmmms_slotN_<seller>_<item>.png): then only this listing's own (slot_named True)."""
-    folder = captures_dir(l["machine"], l["scanned_at"][:10], l["channel"], l["room"], "tooltips")
-    if folder is None:
-        return [], False
-    head = saved_seller(l) + "_" + re.sub(r"[^\w-]+", "_", name).strip("_")[:60]
-    t = datetime.fromisoformat(l["scanned_at"])
-    end = t.hour * 3600 + t.minute * 60 + t.second
-    found = []
-    for n in sorted(os.listdir(folder)):
-        m = re.match(r"(\d\d)(\d\d)(\d\d)_(?:\d{3}ms_)?(?:slot(\d+)_)?(.*?)(?:-\d+)?\.png$", n)
-        if not m or m[5] != head or not end - TOOLTIP_TIME_S <= int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) <= end:
-            continue
-        found.append((n, None if m[4] is None else int(m[4])))
+    if any of them doesn't read whole and check against the game data. When their files name the slot, only
+    this listing's own (slot_named True)."""
+    item = re.sub(r"[^\w-]+", "_", name).strip("_")[:60]
+    found = [(path, slot) for path, slot, saved in saved_tooltips(l) if saved == item]
     slot_named = any(slot is not None for _, slot in found)
     if slot_named:
-        found = [(n, slot) for n, slot in found if slot == l["position"]]
+        found = [(path, slot) for path, slot in found if slot == l["position"]]
     out = []
-    for n, _ in found:
-        is_eq, stats, _ = sr.read_tooltip_stats(cv2.imread(os.path.join(folder, n)))
+    for path, _ in found:
+        is_eq, stats, _ = sr.read_tooltip_stats(cv2.imread(path))
         if not is_eq:
             return None
         if sr.ITEM_TYPES.get(name):
@@ -299,7 +293,7 @@ def main(argv):
                 name, name_ok = full, True
                 fix(l, {"item_name": name, "name_checked": 1, **game_item(name, None, l["quantity"])},
                     f"saved tooltip: its title ends the name whose start {start!r} the row showed")
-        # the game item: settled when what fits is classified alike (sr.set_game_item: the non-NX one first)
+        # the game item
         if name_ok and l["name_checked"] and l["item_id_checked"] != 1:
             gi = game_item(name, json.loads(l["stats"]) if l["stats"] else None, l["quantity"])
             if gi["item_id_checked"]:
@@ -307,7 +301,7 @@ def main(argv):
         if not name_ok and l["name_checked"]:
             fix(l, {"name_checked": 0}, "not a game item name: saved verified before names were checked; un-verified")
             continue
-        # price: the whole "N for X mesos" read exactly left of the cursor or a tooltip over its line
+        # price
         if l["price_checked"] == 0:
             prow = row if row is not None else row_image(l)
             line = sr.price_from_visible(prow[21:38, sr.TEXT_X0 - sr.ROW_X0:sr.TEXT_END]) if prow is not None else None
@@ -357,7 +351,7 @@ def main(argv):
 
     # seller names and shop titles: confirmed where another visit of the same shop (same room, within a
     # day; the other field alike) read exactly the same text. (Not changed to another reading: a seller's
-    # name groups the sales history. Not shown on the public page anyway, owner 2026-10-10.)
+    # name groups the sales history. Not flagged on the public page anyway, owner 2026-10-10.)
     for field, chk in (("seller", "seller_checked"), ("shop_title", "title_checked")):
         for s in db.execute(f"SELECT id, seller, shop_title, channel, room, scanned_at, machine, title_image FROM scans s "
                             f"WHERE {chk} IS NOT 1" + only, machines).fetchall():

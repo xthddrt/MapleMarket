@@ -1,7 +1,8 @@
 # Free store spots from packets and the game's map (v3 draft, 2026-11-25)
 
 Live from 2026-11-26: room_space.py (the count and the door spot), store.door_places (the pick). The research
-scripts were run from a scratch folder; the two kept here: packet_looks.py (the looks), fm_maps.py (the map file).
+scripts: packet_looks.py (the looks) and fm_maps.py (the map file) here; eval/, value/ and traffic/ in v3_draft/.
+They ran from a scratch folder; of their output files only `fm_maps.json` is kept (results/).
 
 ## Data
 - 35,906 looks at rooms 1-20 (2026-11-18 to 11-25, all four PCs' packet recordings): 620,348 store sightings,
@@ -61,7 +62,7 @@ only (0.7-1.4 of the item's usual), with each day's or hour's level taken out, a
 - Crowding explains most of it: by the stores in the room when read, 10 or fewer 1.13-1.16, 13-16: 1.05-1.07,
   19-22: 0.98-0.99, over 22: 0.97. About 1% a store.
 - Stores don't close sooner in the "prime" places (ch 1-5 and room 1 stand a little longer), so nothing is hidden.
-- The packet's "users" field is a constant 2: not a visitor count, not used.
+- The packet's "users" field is the shop's state (1 being set up, 2 open), not a visitor count: not used.
 
 ## The formula (5 numbers; not used: the owner chose the door rule below)
 worth = (1.305 - 0.0084 x the channel's usual stores a room - 0.0080 x the stores in the room now) x floor

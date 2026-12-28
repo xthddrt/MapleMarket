@@ -3,7 +3,6 @@
  (2) clock hours with 1 vs 2 PCs, same hour-of-day only;
  (3) the same for deals the P2 rule would buy (M = 1M, k 0.175, A 9k / 2k)."""
 from common import *
-sys.path.insert(0, REPO)
 import buy_rule
 sc, nx, unt, lab = traded()
 T0 = pd.Timestamp('2026-10-10T06:00Z')
@@ -53,7 +52,7 @@ both = H[H.n.isin([1, 2])]
 hods = [h for h in range(24) if set(both[both.hod == h].n) >= {1, 2}]
 m = both[both.hod.isin(hods)]
 g = m.groupby(['hod', 'n'])[['all', 'p2', 'visits']].mean().unstack()
-r_all = (g['all'][2] / g['all'][1]); r_p2 = (g['p2'][2] / g['p2'][1].replace(0, np.nan))
+r_all = g['all'][2] / g['all'][1]
 print(f'  hours-of-day with both 1-PC and 2-PC hours: {len(hods)}; hours used: {len(m)}')
 print(f'  S, all traded deals, mean over matched hours-of-day of per-hour means: 2PC {g["all"][2].mean():.1f} / 1PC {g["all"][1].mean():.1f} = {g["all"][2].mean() / g["all"][1].mean():.2f}; median of per-hod ratios {r_all.median():.2f}')
 print(f'  S, P2-qualifying: 2PC {g["p2"][2].mean():.2f} / 1PC {g["p2"][1].mean():.2f} = {g["p2"][2].mean() / g["p2"][1].mean():.2f}')

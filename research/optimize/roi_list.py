@@ -14,7 +14,7 @@ import strategy as ST
 import engine
 OUT = os.path.join(HERE, "roi_items.csv")
 def run(data, kind, w0, w1, table):
-    rows, fl_all, b_all = [], [], []
+    rows = []
     for b in ST.B_VALUES:
         r = engine.run(data, ST.config(b, w0, w1, table, mark_rule="fair_fee", kind=kind))
         mine = ST.keys_of(kind, b)
@@ -28,7 +28,7 @@ def main():
     rec_table = ST.load_table("recent")
     try:
         prev_table, prev_label = ST.load_table("previous"), "out of sample"
-    except Exception as e:
+    except Exception:
         prev_table = dict(rec_table); prev_table["cutoff"] = T - 1.0; prev_table.pop("_path", None)
         prev_label = "fill shares measured on the following 12 h (in-sample)"
     out = {}

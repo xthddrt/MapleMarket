@@ -8,11 +8,10 @@ What the data shows (pair_ratio below; data.py's floors and camera shift first):
     point is not the sign: data.CUT_X.)
   - where: on each floor, stores stand only along stretches of x, some places taken almost every time they're free,
     others never.
-  - no-store zones (v2, owner 2026-10-13: "there is space that counts as can't overlap as well. where it is not just
-    the other store. it includes portals"): between the stretches, gaps ~139 px wide where no store has ever stood
-    although nothing blocked them in hundreds of crawls (Zones). Each is centred on a portal, the room's entrance or
-    a landing spot (the game's map file says which; it isn't used here). Booths and balloons keep out of the same
-    gaps.
+  - no-store zones (v2, owner 2026-10-13: "it includes portals"): between the stretches, gaps ~139 px wide where no
+    store has ever stood although nothing blocked them in hundreds of crawls (Zones). Each is centred on a portal,
+    the room's entrance or a landing spot (the game's map file says which; it isn't used here). Booths and balloons
+    keep out of the same gaps.
 
 The models, each `score(L, crawl stores, floor b, candidate x, room) -> score` (higher: more likely a store can open):
   Spacing   the learned exclusion (exclusion_dx(|dy|)) against every store seen now, times the place's take rate:
@@ -29,7 +28,6 @@ The models, each `score(L, crawl stores, floor b, candidate x, room) -> score` (
   Support   (a baseline) the take rate only, nothing about the stores seen now.
 """
 import numpy as np
-import pandas as pd
 
 BIN = 6          # px: a "place" on a floor (sign x within +-BIN)
 GRID = 5         # px between the candidate places scored along a floor
@@ -49,8 +47,9 @@ ZONE_CHANCES = 30  # a gap between stretches is a no-store zone when its places 
 
 # ---------------------------------------------------------------- the spacing, learned from pairs
 def pair_ratio(P, rng=0, dx_bin=5, dy_bin=10, max_d=300, kinds=None):
-    """{(dy bin, dx bin): pairs seen together / pairs by chance} over every crawl (chance: a crawl's stores against
-    another crawl's of the same layout). kinds=(k1, k2): only pairs of a k1 and a k2 store (P's `kind` column)."""
+    """(pairs seen together, pairs by chance: both by [dy bin, dx bin], dy_bin, dx_bin) over every crawl (chance: a
+    crawl's stores against another crawl's of the same layout). kinds=(k1, k2): only pairs of a k1 and a
+    k2 store (P's `kind` column)."""
     rng = np.random.default_rng(rng)
     O, E = [], []
     cols = ["x", "yc"] + (["kind"] if kinds else [])

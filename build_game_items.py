@@ -1,7 +1,8 @@
 """Build the game_items reference table in market.db from the MapleStory Classic World data files:
 every item's id, name, category, NX (cash) flag, requirements, upgrade slots, base stats, NPC price
-and description. Run again after a game patch (packet_shop does it by itself when a shop holds an item the table
-hasn't: refresh(), once per change of the game's data files; owner, 2026-11-18).
+and description. After a game patch the runners build it again by themselves (refresh(), once per change of the game's
+data files): shop_reader.game_items_current before a pass, packet_shop.refresh_items when a shop holds an item the
+table hasn't (owner, 2026-11-18).
 
     python build_game_items.py                      # into market.db
     python build_game_items.py --db other.db        # (e.g. to compare first)
@@ -70,10 +71,9 @@ def load_names():
             if isinstance(d, dict) and d.get("name"):
                 out[int(iid)] = (d["name"].strip(), d.get("desc"), "Equip", group)   # (some names end in spaces or a line break)
     etc = s.read_image("Etc.img")
-    sources = [("Consume.img", "Use", s.read_image("Consume.img")), ("Ins.img", "Setup", s.read_image("Ins.img")),
-               ("Cash.img", "Cash", s.read_image("Cash.img")), ("Pet.img", "Pet", s.read_image("Pet.img")),
-               ("Etc.img", "Etc", etc.get("Etc", etc))]
-    for _, category, items in sources:
+    sources = [("Use", s.read_image("Consume.img")), ("Setup", s.read_image("Ins.img")),
+               ("Cash", s.read_image("Cash.img")), ("Pet", s.read_image("Pet.img")), ("Etc", etc.get("Etc", etc))]
+    for category, items in sources:
         for iid, d in items.items():
             if isinstance(d, dict) and d.get("name") and iid.isdigit():
                 out[int(iid)] = (d["name"].strip(), d.get("desc"), category, None)
@@ -97,8 +97,8 @@ def load_info():
         for img in wz.images:
             tree = wz.read_image(img)
             # Item images hold many items: {"02000000": {"info": {...}}, ...}; pets are one per image, its info
-            # at the top. (Until 2026-10-11 an image of up to 3 items was taken for a pet, and those items lost
-            # all their data: Pet Food's stack limit and price, the EXP coupons, Safety Charm... 47 images.)
+            # at the top. (Never tell a pet by how few items its image has: 47 small images lost their items' data so,
+            # 2026-10-11.)
             items = [(img.rsplit("/", 1)[-1][:-4], tree)] if isinstance(tree.get("info"), dict) else tree.items()
             for iid, node in items:
                 if iid.isdigit() and isinstance(node, dict) and isinstance(node.get("info"), dict):
@@ -126,9 +126,8 @@ DEFAULT_STACK = 100   # the game's stack limit for an item whose data sets no sl
 
 
 def stack_limit(category, slot_max):
-    """(how many fit in one inventory slot, where that comes from). Checked 2026-10-11 against every verified shop
-    listing on the central server (956 items, desk1 + desk2 + mac): no stack ever above its limit; 56 of the 68 items
-    with their own slotMax and 42 of the 214 on the default seen at exactly the limit (a shop slot holds one stack)."""
+    """(how many fit in one inventory slot, where that comes from). tools/check_stack_limits.py checks it against the
+    shops' listings (2026-10-11: 956 items, no stack above its limit, 42 of the 214 on the default at exactly it)."""
     if category in ("Equip", "Pet"):
         return 1, "not stackable (equipment, pet)"
     if slot_max:
@@ -179,7 +178,7 @@ def main(argv):
     rows = []
     for iid, (name, desc, category, group) in names.items():
         i = info.get(iid, {})
-        stats = {col: None for col in set(STAT_FIELDS.values())}
+        stats = dict.fromkeys(STAT_FIELDS.values())
         for field, col in STAT_FIELDS.items():
             if field in i:
                 stats[col] = i[field]
@@ -224,8 +223,8 @@ def stamp_text(stamp=None):
 
 
 def built_stamp(db_path):
-    """The game data's stamp_text game_items in db_path was last built from (refresh), None if not known (a table built
-    before 2026-12-14, or by hand)."""
+    """The game data's stamp_text refresh last built game_items in db_path from, None if there is none (a build by hand
+    leaves the stamp as it is)."""
     try:
         db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
@@ -265,9 +264,7 @@ def refresh(db_path):
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
-            n = db.execute("SELECT COUNT(*) FROM main.game_items").fetchone()[0]
-            db.execute("DETACH DATABASE new")
-            return n
+            return db.execute("SELECT COUNT(*) FROM main.game_items").fetchone()[0]
         finally:
             db.close()
     finally:

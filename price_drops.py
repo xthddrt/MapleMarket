@@ -1,8 +1,6 @@
-"""Price drops asked for by hand (owner, 2026-12-14: "make it so i can manually request a price drop at any time for any
-items by fair price grouping. so in future you can easily implement it"; OWNER_DECISIONS 210). ONE-OFFS, AND ONLY THE
-OWNER'S (owner, 2026-12-14: "its not automatic. its a one off thing. and its something only i can decide"): a drop is
-written only when the owner asks for it, and it takes only the stock held when asked (bought at or before its
-"before"): what is bought after it lists as usual.
+"""Price drops asked for by hand, by groups of fair price (owner, 2026-12-14; OWNER_DECISIONS 210). ONE-OFFS, AND ONLY
+THE OWNER'S: a drop is written only when the owner asks for it, and it takes only the stock held when asked (bought at
+or before its "before"): what is bought after it lists as usual.
 
 A runner checkout's store_drops.json (written by tools/price_drop.py, never by hand) holds the drops asked. Each is a
 group of our store's listings and how far they come down:
@@ -20,8 +18,8 @@ group of our store's listings and how far they come down:
 
 store.plan reads them at every plan (a relist, a store set up): a listing in several groups takes the lowest price they
 give, under the timed cuts' price too (pricing.list_price). A drop file that can't be read is no drop: a store is never
-held up by it. A drop with only "down" (equipment's 3-hour price-down at once, asked on 2026-12-14) does nothing since that
-price-down went (OWNER_DECISIONS 227).
+held up by it. A drop with only "down" (equipment's 3-hour price-down at once) does nothing since that price-down went
+(OWNER_DECISIONS 227).
 """
 import json
 import os
@@ -42,9 +40,9 @@ def read(path=PATH):
         return []
 
 
-def active(path=PATH, now=None):
+def active(path=PATH):
     """The drops in force now."""
-    now = time.time() if now is None else now
+    now = time.time()
     return [d for d in read(path) if d.get("until") is None or d["until"] > now]
 
 

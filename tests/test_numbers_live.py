@@ -1,7 +1,6 @@
-"""New packet numbers reach a running display without a restart (owner, 2026-12-17: "it should be coordinately and then rolled
-out in a simple well planned way"): packet_numbers.refresh, put_new, follow, SCRAPERS_ONLY and "code"; and the real proxy,
-rehearsed: one game connection through it, opened on a build it doesn't know, gets its numbers midway and is read from then on,
-its bytes passed on unchanged and never cut.
+"""New packet numbers reach a running display without a restart (owner, 2026-12-17): packet_numbers.refresh, put_new, follow,
+SCRAPERS_ONLY and "code"; and the real proxy, rehearsed: one game connection through it, opened on a build it doesn't know, gets
+its numbers midway and is read from then on, its bytes passed on unchanged and never cut.
 Offline: a copy of the code in a temporary folder; the proxy in a network of its own (unshare, nft; said when not possible here).
 
     python tests/test_numbers_live.py      ends with FAILURES: n
@@ -249,7 +248,7 @@ else:
           [x["body_hex"][4:] for x in r["lines"] if x.get("opcode") == "0x180"], [struct.pack("<II", 2, 2).hex()])
     check("a long stay in the room after it: no false \"don't fit\"", [x for x in r["lines"] if x["kind"] == "numbers_unknown"], [])
     check("every byte passed on as it came, both ways", r["passed"], [True, True])
-    # the runner's side: the same recording, read by packet_shop
+    # the runner's side: lines like these, read by packet_shop
     import packet_numbers as pn   # noqa: E402
     import packet_shop as ps   # noqa: E402
     saved = [list(pn.SETS), pn.NEW, pn._used]

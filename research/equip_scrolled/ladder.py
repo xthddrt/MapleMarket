@@ -1,5 +1,5 @@
-"""Implied equipment pricing, second formulation: the ladder (owner, 2026-11-20: "brainstorm ... with first principles
-... see if we can improve this pricing methodology"; research, not on the website, not used by buying).
+"""Implied equipment pricing, second formulation: the ladder (owner, 2026-11-20; through model.py on the website until
+2026-11-24, not used by buying).
 
 A copy's price is two things multiplied:
 
@@ -30,8 +30,8 @@ STRUCTURE (first principles; nothing fitted):
                                   type raises: with 1, no value)
       clean, slots failed         its roll's clean price (the odd-roll rule) x V(0, L) / B of the best family (every slot
                                   failed: plain / B): the roll as clean copies sell it, the slots as the ladder values them
-                                  (owner, 2026-11-20: "the pricing logic should be consistent for all cases"; the roll as
-                                  points priced a Cutlus +5 with 6 of 7 slots 190k, a clean +5 sold for 11,111)
+                                  (owner, 2026-11-20; the roll as points priced a Cutlus +5 with 6 of 7 slots 190k, a
+                                  clean +5 sold for 11,111)
       scrolled, finished          W(E) of its main family + the other families' m (g^E - 1) + its other rolls' clean premium
       scrolled, slots left        V(E, L) + the same
 
@@ -45,11 +45,10 @@ LEVEL (the implied part: states nobody sold are backed out of the states that so
   points from the R_FROM-th on, delta its group's rate a point: the median of ln(sold / structure) / r over the group's
   earlier scrolled sales with that many points, once there are POOL_MIN of them (groups: armour; weapons; weapons LOW_GAP
   levels or more below their type's top traded tier). Armour's premium stops growing after ARM_RMAX points of it: flat
-  from 10 points (owner, 2026-11-20: "exponential discount is what makes the most sense"; the structure grows by the
-  point, so its correction does: at the end of the data weapons x0.985 a point, low-tier weapons x0.84, armour x1.13 to
-  10 points). Under R_FROM points: the structure itself (the groups' sold / structure there: 1.02, 0.97, 1.01). The level
-  shrinks to that start. An odd-roll base is in it: its roll in the scrolled stat in the points, its other rolls in the
-  premium.
+  from 10 points (owner, 2026-11-20; the structure grows by the point, so its correction does: at the end of the data
+  weapons x0.985 a point, low-tier weapons x0.84, armour x1.13 to 10 points). Under R_FROM points: the structure
+  itself (the groups' sold / structure there: 1.02, 0.97, 1.01). The level shrinks to that start. An odd-roll base is in
+  it: its roll in the scrolled stat in the points, its other rolls in the premium.
 
 No path search, no least squares (implied.py's first formulation had both). Every number is from sales strictly
 before the copy (but the typical clean copy and which stats' rolls count, as before); the types' roll growth and plain's
@@ -93,9 +92,10 @@ POOL_MIN, R_FROM, LOW_GAP = 8, 8.0, 15   # a scrolled copy's start (see the top)
 ARM_RMAX = 3.0       # armour's premium stops growing after this many points of it (its sold / structure by points: 1.18 at 8-10, 1.35, 1.29, 1.25 above)
 UNK_MARGIN = 2.0     # (prepare: a copy without a scroll count is a scrolled one from this many 100% scrolls above the best clean roll; 1: the same fit)
 MIN_B = 3
-THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as the website's formula had it (the median of
-                     # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before); the website's
-LIVE_H = 6           # run (prices) sets it, so every copy the formula priced gets a ladder price (owner, 2026-11-20)
+THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as ledger_price.py's formula had it (the median of
+                     # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before). On in
+                     # prices(), so every copy the formula priced gets a ladder price (owner, 2026-11-20)
+LIVE_H = 6
 FIRST, STEP = 6, 6   # hours
 
 
@@ -184,7 +184,7 @@ def structure(c, g, k):
     """ln of the structure of a scrolled copy or a clean one with failed slots at growth g and used-up share k (cached per pair)."""
     if (g, k) not in c["_s"]:
         c["plain"] = k * c["B"]
-        B, plain, N = c["B"], c["plain"], c["N"]
+        plain, N = c["plain"], c["N"]
         if c["kind"] == "fail":
             v = max([fam_value(c, s, 0.0, c["L"], g)[0] for s, _ in c["pts"]] or [plain])
             v = math.log(max(v, 1.0)) + c["rollprem"]
@@ -201,7 +201,8 @@ def structure(c, g, k):
 # ---- data ------------------------------------------------------------------------------------------------------------
 
 def prepare(db, sales, thin=None):
-    """Each copy's gains, kind, B (thin: THIN_B's), scroll kinds then; returns (the copies with B, {type: families})."""
+    """Each copy's gains, kind, B (thin: THIN_B's), scroll kinds then; returns (the copies with B, {type: families},
+    {type: the LOW stats that count as a roll there})."""
     typ = IM.typical([c for c in sales if not c.get("ask")])   # (a listed copy, c["ask"], is priced and teaches nothing)
     sales = [c for c in sales if c["item"] in typ]
     fam_all = DT.families(db)
@@ -229,7 +230,7 @@ def prepare(db, sales, thin=None):
     low_ok = collections.defaultdict(set)   # {type: the LOW stats that count as a roll there}
 
     def classify():
-        """roll, normal and B (the median of the item's last 50 earlier normal clean sales) of every copy."""
+        """roll, normal and ln B of every copy."""
         hist = collections.defaultdict(lambda: ([], []))
         arrs = {}   # item -> (n, ts, lp as arrays)
         clean_asks = collections.defaultdict(list)   # item -> its clean normal listed copies seen so far
@@ -245,7 +246,7 @@ def prepare(db, sales, thin=None):
                     a = arrs[c["item"]] = (len(ts), np.array(ts), np.array(lp))
                 x = a[2][:j]
                 c["logB"] = wmedian(x, 0.5 ** ((c["t"] - a[1][:j]) / (B_HL * H))) if B_HL else float(np.median(x))
-            if c["logB"] is None and (THIN_B if thin is None else thin):   # the website's own clean price (fundamental.clean_price): 1-2 sales, else live clean asks
+            if c["logB"] is None and (THIN_B if thin is None else thin):   # (as fundamental.clean_price: 1-2 sales, else live clean asks)
                 live = [x for x in clean_asks[c["item"]] if x["last"] >= c["t"] - LIVE_H * H] if not j else []
                 c["logB"] = (float(np.median(lp[:j])) if j else
                              float(np.percentile([math.log(x["price"]) for x in live], 25)) if len(live) >= MIN_B else None)
@@ -341,8 +342,7 @@ def walk(sales, cuts, every=False):
     fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
     scr_h = collections.defaultdict(list)             # (item, main stat) -> [copy]
     ci = 0
-    # Caches of what the loops below computed for the earlier copies, extended as their lists grow (the same numbers, each
-    # computed once instead of for every later copy; 2026-11-22: the walk 150 s):
+    # Caches of what the loops below computed for the earlier copies, extended as their lists grow:
     n_ref = [0]                                       # refreshes so far (they change every rho)
     cl_n = collections.defaultdict(int)               # item -> clean one-stat points added (they change its rho)
     odd_R = {}                                        # item -> ((refreshes, its normal sales, cl_n): rho unchanged since, [miss of each odd_h copy])
@@ -383,11 +383,9 @@ def walk(sales, cuts, every=False):
     def odd_struct(c, roll):
         return c["logB"] + sum(rho(c, st) * v / (c["fams"][st][0] if st in c["fams"] else 1.0) for st, v in roll)
 
-    def moved(s, lim, R=None, d=None):
+    def moved(s, lim, R, d):
         """The structure s moved by the level of the misses R at distances d; as far as they are not trusted, towards lim
         (a scrolled copy: its structure x its group's rate ^ its points from the R_FROM-th on)."""
-        if R is None:
-            return lim
         dm = d.min()
         w = np.exp(-(d - dm) / H_NEAR)
         T = w.sum() * math.exp(-dm / H_FAR)
@@ -493,7 +491,7 @@ def walk(sales, cuts, every=False):
             if live:
                 s = structure(c, g, k)
                 lim = s + float(np.median(rate[gk])) * (min(r, ARM_RMAX) if gk == "armour" else r) if r >= 1 and len(rate[gk]) >= POOL_MIN else s
-                p = moved(s, lim)
+                p = lim
                 if hh:
                     R, Ls, Es = hist(hh, k)
                     d = np.abs(Es - E0) + DL * np.abs(Ls - c["L"])
@@ -515,11 +513,10 @@ def cuts_of(copies):
 
 
 def prices(db_path, asks=(), last=None):
-    """For the website (model.py): {id: (ln price, ln structure, [ids of the earlier sales its level leaned on], ln of the
-    group's factor a scrolled copy started from, else 0)} of every sale
-    and of every listed copy in asks [(id, item, stats json, its ask, t ms, upgrades, ...)] (model.listed(); last: {id: its latest
-    reading ms}), each from the sales before it; every copy, the first hours' too, with the website's thin B. A listed copy
-    teaches nothing: its ask and its stats enter no price."""
+    """For model.py: {id: (ln price, ln structure, [ids of the earlier sales its level leaned on], ln of the group's factor
+    a scrolled copy started from, else 0)} of every sale and of every listed copy in asks [(id, item, stats json, its ask,
+    t ms, upgrades, ...)] (model.listed(); last: {id: its latest reading ms}), each from the sales before it; every copy,
+    the first hours' too, with THIN_B's B. A listed copy teaches nothing: its ask and its stats enter no price."""
     db, sales, _, _ = IM.load(db_path)
     gi = {r["item_id"]: r for r in db.execute("SELECT * FROM game_items WHERE category = 'Equip' AND is_cash = 0 AND upgrade_slots > 0")}
     for i, item, stats, ask, t, up, *_ in asks:

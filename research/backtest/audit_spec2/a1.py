@@ -1,4 +1,4 @@
-import sys, sqlite3, numpy as np, pandas as pd
+import sys, sqlite3, pandas as pd
 sys.path.insert(0,'/Users/sallyliu/MapleMarket/research/backtest')
 import engine
 d = engine.load_data()

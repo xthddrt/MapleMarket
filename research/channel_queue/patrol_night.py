@@ -18,7 +18,7 @@ sold = collections.Counter(r[0] for r in db.execute("SELECT scan_id FROM sales W
 rooms = collections.defaultdict(list)
 for v in V:
     rooms[(v[2], v[3])].append(v)
-rows, pv, nv, age_of = [], [], [], {}           # shop rows; patrol / normal room visits; (ch, shop, read t) -> age
+rows, pv, nv, age_of = [], [], [], {}           # shop rows; patrol / normal room visits; (ch, shop) -> age
 for (ch, room), vs in rooms.items():
     first = {}                                  # shop -> first sighting (None: there at the room's first visit)
     for i, (t, m, _, _, logged, ids) in enumerate(vs):

@@ -1,7 +1,7 @@
 """account_recover_mac: a game left running without its window is ended before PLAY, and a launch that fails every try
-restarts everything (the sandbox and the display) and tries once more (owner, 2026-11-17: "if it gets stuck like this to
-restart everything including wayland"; 12:36: the game closed its window after a login-server cut, left only its
-"disconnected from the login server" box, and the launcher's PLAY only spun). Offline: no game, display or sandbox.
+restarts everything (the sandbox and the display) and tries once more (owner, 2026-11-17: after a login-server cut the
+game had closed its window and left only a message box, and the launcher's PLAY only spun). Offline: no game, display or
+sandbox.
 
     python tests/test_restart_everything.py      ends with FAILURES: n
 """
@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as arm  # noqa: E402
@@ -69,7 +70,6 @@ try:
     #    a game that wouldn't close is ended with the sandbox
     calls.clear(); alerts.clear(); tries.clear()
     arm._launch = lambda account, log: calls.append("launch") or "new window"
-    arm.restart_everything = lambda log, new_exit=False: calls.append("restart_everything") or True
     got = arm.run(log=lambda m: None, why="test", fresh=True)
     checks.append(("fresh: close the game, the launcher, restart everything, then launch",
                    (got, list(calls)), ("new window", ["close_game", "close_launcher", "restart_everything", "launch"])))
@@ -86,7 +86,6 @@ try:
     got = arm.run(log=lambda m: None, why="test")
     checks.append(("not fresh, the game won't close: alerted as before, nothing launched", (got, "launch" in calls),
                    (None, False)))
-    arm.close_game = lambda log: calls.append("close_game")
 
     # -- restart_everything itself: the sandbox stopped, the display ended, waited until it's back
     arm.restart_everything = saved["restart_everything"]
@@ -100,8 +99,8 @@ try:
         rc = (0 if next(ups, True) else 1) if cmd[0] == "xdpyinfo" else 0
         return types.SimpleNamespace(stdout="", returncode=rc)
     subprocess.run = fake_run
-    # (its display started for real only through Popen: faked too, with the X reconnect; else every run of the suite
-    #  opened a real Xwayland :5 window on the PC's desktop, owner 2026-12-05: "why is wayland 5 constantly popping up")
+    # (Popen, which starts the display, is faked too, with the X reconnect: else every run of this test opens a real
+    #  Xwayland :5 window on the PC's desktop; owner, 2026-12-05)
     saved_popen, subprocess.Popen = subprocess.Popen, lambda *a, **k: ran.append(a[0][1] if a and len(a[0]) > 1 else None)
     saved_reconnect, gio.linux.reconnect = gio.linux.reconnect, lambda *a, **k: None
     saved_sleep, arm.time.sleep = arm.time.sleep, lambda s: None
@@ -113,7 +112,6 @@ try:
         gio.linux.NESTED = saved_nested
     checks.append(("restart_everything: the sandbox stopped, then the display ended, and back",
                    (ok, [c for c in ran if c][:2]), (True, ["/x/linux/sandbox.sh", "pkill"])))
-    subprocess.run = real_run
 finally:
     subprocess.run = real_run
     arm.LINUX = real_linux
@@ -178,17 +176,11 @@ finally:
 import login  # noqa: E402
 login._drops.update(n=0, last=0.0)
 t0 = 1_000_000.0
-row = [login.drop_in_a_row(t0 + 240 * k) for k in range(5)]   # (13:28, 13:32, 13:37, 13:41 ...: 4-5 min apart)
+row = [login.drop_in_a_row(t0 + 240 * k) for k in range(5)]
 checks.append(("drops 4 min apart: the 4th restarts, then counted afresh", row, [False, False, False, True, False]))
 login._drops.update(n=0, last=0.0)
 gap = [login.drop_in_a_row(t) for t in (t0, t0 + 300, t0 + 600, t0 + 600 + 11 * 60, t0 + 1600)]
 checks.append(("a drop 11 min after the last starts the count again", gap, [False, False, False, False, False]))
 login._drops.update(n=0, last=0.0)
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

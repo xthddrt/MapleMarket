@@ -2,7 +2,7 @@
 data (game_items.nx_price; crates priced from nx_boxes, cheapest per-draw price), fair_v3 at the snapshot end,
 sales and listings of the last 24 h. Mesos per NX = what one NX turns into: 0.97 x price / NX (after the 3% fee).
 Crates also get the expected fair value of their contents (nx_box_items rates x fair_v3). Read-only."""
-import json, os, sqlite3, sys
+import os, sqlite3, sys
 import numpy as np, pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "research", "fairprice"))

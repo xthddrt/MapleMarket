@@ -31,7 +31,6 @@ for r in C:
     out["3-4" if ns < 5 else "5-9" if ns < 10 else "10-19" if ns < 20 else "20"].append(
         (p, f, fu, float(np.median(nxt)) if nxt else np.nan, len(stood), D["names"][item], c))
 print("identical sales | buys | paid | no later sale to judge | of the judged: lost money | gain at 0.98 x later price | later price / fair (middle) | buys over 3x gain")
-tot = []
 for k in ("3-4", "5-9", "10-19", "20"):
     v = np.array([x[:5] for x in out[k]], float)
     if not len(v): continue

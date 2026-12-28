@@ -1,5 +1,5 @@
 """Equipment: how much of what is listed at each price / fair sells, and how fast, by the copy's identical sales (N) and
-fair (owner, 2026-12-01: "and what about table for etc and equips").
+fair (owner, 2026-12-01).
 
     <repo>/.venv-research/bin/python speed_equip.py <lean state.db folder>
 

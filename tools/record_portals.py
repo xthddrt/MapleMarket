@@ -1,8 +1,7 @@
-"""Records where the portals are while the owner walks the Free Market by hand (owner, 2026-11-12: "record me as i
-traverse the entire maps so you can log exactly where the portals of each map should be"), with the minimap where it
-is (pinned or not). For each Up pressed: the map and our dot then; when the map changes: where we came out (a room's
-arrival spot is its entrance, where leaving starts). Dots as room_mover reads them: the Entrance's (x, floor) as
-my_dot, a room's (x, y) as room_dot. Writes logs/portals.jsonl and prints each line. Run on the game's display:
+"""Records where the portals are while the owner walks the Free Market by hand (owner, 2026-11-12), with the
+minimap where it is (pinned or not). For each Up pressed: the map and our dot then; when the map changes: where we came
+out (a room's arrival spot is its entrance, where leaving starts). Dots as room_mover reads them: the Entrance's (x,
+floor) as my_dot, a room's (x, y) as room_dot. Writes logs/portals.jsonl and prints each line. Run on the game's display:
 
     DISPLAY=:5 .venv/bin/python tools/record_portals.py      (Ctrl-C to stop)
 """
@@ -74,7 +73,7 @@ def main():
                  "via": None if last_dot is None else {"map": last_dot[0], "dot": last_dot[1]}})
             where, last_dot = name, None
         now = dot(frame, where)
-        new = [t for t in presses[seen:]]
+        new = presses[seen:]
         seen = len(presses)
         if new and now is not None:
             say({"event": "up", "map": where, "dot": now})

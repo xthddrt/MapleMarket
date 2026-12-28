@@ -1,5 +1,5 @@
-"""The option-value formulation of an equipment copy's fair price (owner, 2026-11-16: "i do want you to do a first
-principles way to formulate the value"): a copy is worth what it can still become.
+"""The option-value formulation of an equipment copy's fair price (owner, 2026-11-16: value from first
+principles): a copy is worth what it can still become.
 
   State of a copy: its points E (stats above the item's typical clean copy, in units of the scroll family's Lesser
   gain) and its slots left L. Nothing else: not which scrolls took, not how many failed.
@@ -24,7 +24,7 @@ principles way to formulate the value"): a copy is worth what it can still becom
    inflate a copy. Also worse: a margin per scroll, d = 0.97 and under; anchoring on the Intermediate or the most
    sold scroll alone, 41-45%.)
 
-    python research/equip_scrolled/ov.py data.pkl            # grid over q and kappa, scores, examples
+    python research/equip_scrolled/ov.py data.pkl            # self-checks, scores (--grid: over q and kappa too)
 """
 import collections
 import gc
@@ -84,7 +84,7 @@ class Pairs:
         typ, fams = d["typ"], d["fams"]
         ri, N, L, B, own, delta = [], [], [], [], [], []
         P_, G_, C_, S_, ok = [], [], [], [], []
-        ppu, cross_i, cross_x, cross_r, names = [], [], [], [], []
+        cross_i, cross_x, cross_r, names = [], [], [], []
         self.B = np.array([bfun(r) for r in rows], float)
         for i, r in enumerate(rows):
             if not np.isfinite(self.B[i]) or self.B[i] <= 0:
@@ -120,7 +120,7 @@ class Pairs:
                     continue        # (valued in the family its points are in: by mesos, points x price per point)
                 k = len(ri)
                 ri.append(i), N.append(r["N"]), L.append(r["L"]), B.append(self.B[i]), own.append(x / f["unit"])
-                delta.append(f["step"] / f["unit"]), ppu.append(unit_price), names.append(f["fam"])
+                delta.append(f["step"] / f["unit"]), names.append(f["fam"])
                 row = [(p, int(round(g / f["step"])), c, 0.5 if ch else 1.0, True) for p, g, c, ch in tiers][:T]
                 row += [(0.0, 0, 0.0, 1.0, False)] * (T - len(row))
                 for arr, col in zip((P_, G_, C_, S_, ok), zip(*row)):

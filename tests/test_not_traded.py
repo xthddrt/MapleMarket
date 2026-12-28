@@ -1,8 +1,6 @@
 """The not-traded list (owner, 2026-12-06; trade_items.NOT_TRADED, not_traded.json): buy_ids leaves its items out and
-keeps every other Etc and Use item, one never seen included ("items we have never seen before if it is not in our
-not-trade list or is expiry or untradable all are traded"), never a Setup item; tradeable_ids keeps the cut ones. A held
-cut item stays, never listed; none goes to an NPC unless bought to sell there (owner, 2026-12-10, decision 177: "except
-selling what was designated as npc buys"; from 12-06 a held cut stat scroll, or a cut item we bought, went there)."""
+keeps every other Etc and Use item, one never seen included, never a Setup item; tradeable_ids keeps the cut ones. A held
+cut item stays, never listed; none goes to an NPC unless bought to sell there (owner, 2026-12-10, decision 177)."""
 import os
 import sqlite3
 import sys
@@ -34,7 +32,6 @@ store.bought_for = lambda: ({ore: set()}, set())
 assert store.npc_sell("etc", ore)   # (one bought to sell to an NPC: there, as ever)
 store.bought_for = lambda: ({}, set())
 store.traded_names = lambda: {"Iron Ore": ore, "Mushmom Spore": spore}
-store._live_factors = lambda: None
 got, notes = store.plan({"etc": [{"slot": 0, "name": "Iron Ore", "count": 5, "item_id": ore, "why": "ok"},
                                  {"slot": 1, "name": "Mushmom Spore", "count": 1, "item_id": spore, "why": "ok"}]},
                         {ore: {"item_id": ore, "fair": 3_000}, spore: {"item_id": spore, "fair": 400_000}}, [])
@@ -43,8 +40,7 @@ assert "Iron Ore: on the not-traded list (not_traded.json): not listed" in notes
 inv = {"use": [{"item_id": cut, "name": "cut", "count": 2, "slot": 3}, {"item_id": kept, "name": "kept", "count": 1, "slot": 4}]}
 assert store.npc_bound(inv) == [], store.npc_bound(inv)   # (nothing bought to sell to an NPC: no trip, decision 177)
 
-# The Buyers tab's "no order" rows leave the cut scrolls out (owner, 2026-12-06: "update the buyer tab so those ones cut
-# don't show up anymore either")
+# The Buyers tab's "no order" rows leave the cut items out (owner, 2026-12-06)
 import time  # noqa: E402
 import buyers  # noqa: E402
 edge, ops = sqlite3.connect(":memory:"), sqlite3.connect(":memory:")
@@ -55,7 +51,7 @@ ops.execute("CREATE TABLE buy_orders (seller, item_id, price, bundle_size, seria
 at = buyers.iso(time.time() - 60)
 edge.executemany("INSERT INTO offers VALUES (?, ?, 'x', 'stat scroll', 's', 1000, 1, 2000, 1, 1, ?, ?, NULL)",
                  [("a", kept, at, at), ("b", cut, at, at)])
-assert [r["item_id"] for r in buyers.edge_view(edge, ops, 1, None)["unordered"]] == [kept]
+assert [r["item_id"] for r in buyers.edge_view(edge, ops, 1)["unordered"]] == [kept]
 
 # The server refuses an order for one from a PC still on older code
 import tempfile  # noqa: E402

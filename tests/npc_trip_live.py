@@ -1,6 +1,5 @@
 """Live: the NPC trip (npc_trip.py) on this display, its runner stopped first. Every unit held of each item id given is
-sold; with none, just the route, the shop opened and closed (owner, 2026-11-25: "actually test the code for making the
-npc sell trip with this wayland to make sure it works before implementing it").
+sold; with none, just the route, the shop opened and closed.
 
     MM_DISPLAY=:6 linux/own_display.sh .venv/bin/python tests/npc_trip_live.py [item_id ...]
 """

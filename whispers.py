@@ -1,21 +1,18 @@
-"""The whispers other players send our buyer/sellers, kept for the website's Whispers tab (owner, 2026-12-22: "lets make a
-whispers tab and shows all 3 accounts and the whispers they get in chronological order that I can scroll from").
+"""The whispers other players send our buyer/sellers, and what is said in the shops they are in, for the website's Whispers tab
+(owner, 2026-12-22; OWNER_DECISIONS 311, 313).
 
-The game server's whisper message (packet_numbers "whisper", 0x1b6 on the 2026-12-09 numbers; read off client-server's full
-recordings of :8 :9 :11, 2026-12-15 to 12-22: 356 whispers, every one of this layout):
+A whisper (packet_numbers "whisper"; the layout of all 356 in recordings of 2026-12-15 to 12-22):
     u16 the number, u8 0x12 (0x0a: the answer to a whisper of ours, not kept), u32 the sender's account number (never kept),
     str the sender's name, u32 their character id, u8 their channel (from 0), u8 0, str the text as the game shows it (bad
     words as ***), str the name again, str the text as it was typed, 33 bytes (a number made from the sender and the text:
     the same again when they say the same again, so it is no id of the message)
-What is said in a shop we are in, our own store or one we visit, goes in the same list marked "shop" (owner, 2026-12-22: "are
-we also tracking all the messages sent to us while we are in a shop? and include those as well ... just bracket shop"): the
-shop's members message (packet_numbers "mini_room_member") with action 2, a chat line (client-server s-shops.md; all 148 in
-HOME-1's recordings of 12-22 laid out so):
+A line said in a shop we are in, our own store or one we visit, marked "shop": the shop's members message (packet_numbers
+"mini_room_member") with action 2 (client-server s-shops.md; the layout of all 148 in recordings of 12-22):
     u16 the number, u32 2, u32 the speaker's slot in the shop, u32 their character id, u32 their account number (never kept),
     str their name, str the text as it was typed, str the name again, str the text as the game shows it, then the rest
-Sender's side: collect() reads them out of a runner's own recordings (packet_proxy.py keeps the message from the first
-start on numbers that have it) and send() posts them, run by buyer_report.py every 2 minutes. Server's side: store() and
-view() (central_server.py: POST and GET /api/whispers, the page /whispers).
+Sender's side: collect() reads them out of a runner's own recordings (packet_proxy.py keeps a message only on numbers that have
+it) and send() posts them, run by buyer_report.py every 2 minutes. Server's side: store() and view() (central_server.py: POST
+and GET /api/whispers, the page /whispers).
 
     python whispers.py                  its self-check
 Read only: nothing here ever answers a whisper."""
@@ -120,8 +117,8 @@ def collect(files, since_ms):
 
 
 def send(cfg, root, machine, account, post=None, now=None):
-    """root's new whispers and shop chat (not what we said there ourselves) to the server; how many it had not. Where it got to is kept only once they are sent, so what a
-    server that is down misses goes with the next run."""
+    """root's new whispers and shop chat (not what we said there ourselves) to the server; how many it had not. Where it got to
+    is kept only once they are sent, so what a server that is down misses goes with the next run."""
     if post is None:
         import sync_client
         post = sync_client.post
@@ -173,7 +170,7 @@ def view(db, q, accounts=()):
     """The tab's rows, oldest first: {"accounts": [{"account", "n", "last_ms"}] (every buyer/seller, with a whisper or none),
     "rows": [{"id", "at_ms", "account", "sender", "channel", "text", "shop"}], "more": whether older ones are left, "top": the newest
     id}. q: {"account": one only, "q": words in the text or the name, "before": "at_ms,id" (the ones older than that row: the
-    page scrolled up), "after": an id (what came in since: the page's look every few seconds), "limit"}."""
+    page scrolled up), "after": an id (what came in since: the page's look every 20 s), "limit"}."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'whispers'").fetchone():
         return {"accounts": [{"account": a, "n": 0, "last_ms": None} for a in sorted(set(accounts))], "rows": [], "more": False, "top": 0}
     where, args = ["1"], []

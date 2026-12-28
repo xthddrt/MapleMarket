@@ -1,6 +1,6 @@
 # The standalone equipment formula: brief for every agent
 
-Work folder: the session's scratch folder (now `research/equip_scrolled/standalone`) (called HERE below).
+Work folder, HERE below: the session's scratch folder (now `research/equip_scrolled/standalone`).
 
 ## What the owner asked (2026-11-17, his words)
 

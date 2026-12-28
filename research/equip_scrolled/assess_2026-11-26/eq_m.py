@@ -1,6 +1,6 @@
 """Our equipment buys: our listed price vs the identical copies other stores had up in the 12 h before the sale (or now,
 for the held ones), from eq_l.json (the exact copies, eq_l.py)."""
-import json, sqlite3, sys, time
+import json, sqlite3, sys
 from datetime import datetime
 sys.path.insert(0, "/home/bob/MapleMarket")
 import equip_feed as EF
@@ -21,7 +21,7 @@ for r in json.load(open(SP + "eq_l.json")):
     last = {}
     for sel, p, st in db.execute("SELECT s.seller, l.price, l.stats FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.item_id = ? AND s.scanned_at BETWEEN ? AND ? "
                                  "AND l.stats IS NOT NULL ORDER BY s.scanned_at", (r["item"], lo, hi)):
-        if sel not in ("Brahma", b["seller"]) and key(st) == (r["L"], {k: v for k, v in r["final"].items()}): last[sel] = p
+        if sel not in ("Brahma", b["seller"]) and key(st) == (r["L"], r["final"]): last[sel] = p
     others = sorted(last.values())
     cheaper = sum(p < ours for p in others)
     print(f'{r["name"][:24]:24s} {r["fate"]:4s} {r["hours"]:5.1f} h  ours {ours:>9,}  fair {r["fair"]:>9,}  others up: {len(others):3d}, cheaper than ours: {cheaper:3d}, cheapest {others[0] if others else "-":>9}')

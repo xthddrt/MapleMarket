@@ -1,25 +1,20 @@
-"""An account Nexon has blocked: no more tries for it (owner, 2026-12-05: "why is it stuck ... and why didn't you restart
-sooner to get it back live. see if you can improve restart logic"; then "Stop on block box").
+"""An account Nexon has blocked gets no more tries (owner, 2026-12-05: "Stop on block box").
 
-mini-5 :8 (chunkyliu168), 2026-12-05 03:29: the game closed mid-crawl, and every login after it showed, over the login
-screen,
+Every login then shows this box over the login screen (mini-5 :8, 2026-12-05: Login clicked under it for 2.5 h, 7 keeper
+restarts, none of which could help):
 
     This account has been blocked for hacking or unauthorized use of third-party programs.
     This ID has been permanently blocked. You will no longer be able to use this account.
     The game will now close.                                                          [ OK ]
 
-The login read only "login" on that screen and clicked Login under the box every 10-15 s; the runner's own fixes signed
-in with Google and pressed PLAY again and again, and the keeper restarted everything 7 times in 2.5 h before giving up.
-None of it could help. Now:
-
-  - login._login_try looks for the box first on every look (says_blocked, on the words it reads anyway), saves the
-    screen (captures/<day>/failed/<time>_blocked_login.png, never uploaded: a login screen), writes MARK with the
-    display's account (note), alerts once (account_blocked) and raises login.AccountBlocked, which no retry catches
-    (a BaseException, as SystemExit is): the runner ends (task_runner.py). The box is left up: its OK closes the game.
+  - login._login_try looks for the box first on every look (says_blocked), saves the screen
+    (captures/<day>/failed/<time>_blocked_login.png, never uploaded: a login screen), writes MARK with the display's
+    account (note), alerts once (account_blocked) and raises login.AccountBlocked, a BaseException so that no retry
+    catches it: the runner ends (task_runner.py). The box is left up: its OK closes the game.
   - task_runner.py and linux/own_display.sh check at their start and run nothing for a blocked account (no display,
     sandbox, VPN or game); linux/keep_runner.sh looks at every round and ends.
-  - A display set to another account since (config.local.json's google_account) isn't held by an earlier account's
-    mark. To run the blocked account's display anyway: delete logs/account_blocked.json.
+  - A display set to another account since (config.local.json's google_account) isn't held by the old account's mark.
+    To run the blocked account's display anyway: delete logs/account_blocked.json.
 
 Plain Python, no imports of the game's code: the keeper and own_display.sh run it on its own.
 

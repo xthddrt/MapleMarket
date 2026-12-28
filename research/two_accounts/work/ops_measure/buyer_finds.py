@@ -28,6 +28,6 @@ for m,wins in (('desk2',[('2026-10-13T05:35Z','2026-10-13T05:58Z'),('2026-10-13T
             return tot
         sc=tl[(tl.a<b)&(tl.b>a)&(tl['mode'].isin(['scrape','trip']))]
         h=((sc.b.clip(upper=b)-sc.a.clip(lower=a)).dt.total_seconds().sum())/3600
-        print(f'{m} {a:%m-%d %H:%M}-{b:%H:%M}Z scrape+trip {h:.2f} h, rooms {len(rooms)} ({len(rooms)/max(h,1e-9):.0f}/h); own buys {len(own)} cost {cost(own):,} ; order buys {len(ordb)} cost {cost(ordb):,}; own finds skipped for mesos {len(skipped)} ({cost(skipped) if False else ""}); orders cant afford {len(cant)}')
+        print(f'{m} {a:%m-%d %H:%M}-{b:%H:%M}Z scrape+trip {h:.2f} h, rooms {len(rooms)} ({len(rooms)/max(h,1e-9):.0f}/h); own buys {len(own)} cost {cost(own):,} ; order buys {len(ordb)} cost {cost(ordb):,}; own finds skipped for mesos {len(skipped)} (); orders cant afford {len(cant)}')
         for s in own.s: print('     own:', s.strip()[:110])
         for s in skipped.s: print('     skipped:', s.strip()[:110])

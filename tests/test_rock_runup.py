@@ -1,19 +1,20 @@
 """room_mover._fast_floor_step: the running jump onto the rock (rooms 7-12, 17-20) starts from a run-up at
-ROCK_RUNUP_X or further left; from anywhere else on the bottom (where a login puts us in room 19, x 56.5; under
-the entrance, x 74.5) it walks back there first
-(owner, 2026-11-16: "jumped too early and hit the earlier ladder"); walk_to_x at a store spot and on a ladder.
-Offline: the moves are faked.
+ROCK_RUNUP_X or further left; from right of it (where a login puts us in room 19, x 56.5) it walks back there first, else
+the jump hits the earlier ladder (owner, 2026-11-16); from the rock's ladder or right of it (under the entrance, x 74.5)
+it's up that ladder instead. Also _jump_onto_rock, _ladder_to_rock and _drop themselves, leave_room from under the rock,
+and walk_to_x at a store spot and on a ladder. Offline: the moves are faked.
 
     python tests/test_rock_runup.py      ends with FAILURES: n
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm  # noqa: E402
 
 calls = []
-saved = (rm.fast_walk_to_x, rm._jump_onto_rock)
+saved = (rm.fast_walk_to_x, rm._jump_onto_rock, rm._ladder_to_rock, rm._still_dot)
 rm.fast_walk_to_x = lambda hwnd, x, log=print, timeout=8.0, tol=1.0: calls.append(("walk", x)) or (x, 78.5)
 rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or (64.5, 72.5)
 checks = []
@@ -28,7 +29,6 @@ try:
     checks.append(("from 57.5: the same", step(57.5), [("walk", rm.ROCK_RUNUP_X), ("jump",)]))
     checks.append(("from the run-up spot: the jump at once", step(rm.ROCK_RUNUP_X), [("jump",)]))
     checks.append(("from further left: the jump at once", step(45.5), [("jump",)]))
-    saved_ladder = rm._ladder_to_rock
     rm._ladder_to_rock = lambda hwnd, room, log=print: calls.append(("ladder",)) or (64.5, 72.5)
     checks.append(("right of the rock, under the entrance (74.5): up the ladder, no walk back to the run-up", step(74.5),
                    [("ladder",)]))
@@ -36,30 +36,25 @@ try:
     checks.append(("left of the earlier ladder (60.5): the run-up and the jump, as before", step(60.5),
                    [("walk", rm.ROCK_RUNUP_X), ("jump",)]))
     rm._ladder_to_rock = lambda hwnd, room, log=print: calls.append(("ladder",)) or None
-    saved_still0 = rm._still_dot
     rm._still_dot = lambda hwnd, timeout=0.8: (66.5, 78.5)
     checks.append(("the ladder missed, still on the bottom: the run-up and the jump", step(74.5),
                    [("ladder",), ("walk", rm.ROCK_RUNUP_X), ("jump",)]))
-    rm._still_dot, rm._ladder_to_rock = saved_still0, saved_ladder
+    rm._ladder_to_rock = saved[2]
 
     # a missed jump (2026-11-16 14:37): landed on the bottom -> back to the run-up and once more; not on the bottom ->
     # no more tries (the old way then)
-    saved_still = rm._still_dot
-    try:
-        tries = iter([None, (64.5, 72.5)])
-        rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or next(tries)
-        rm._still_dot = lambda hwnd, timeout=0.8: (60.5, 78.5)
-        checks.append(("a miss that lands on the bottom: back to the run-up, the jump again", step(56.5),
-                       [("walk", rm.ROCK_RUNUP_X), ("jump",), ("walk", rm.ROCK_RUNUP_X), ("jump",)]))
-        rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or None
-        rm._still_dot = lambda hwnd, timeout=0.8: (61.5, 70.5)
-        checks.append(("a miss that isn't on the bottom: no second try", step(rm.ROCK_RUNUP_X), [("jump",)]))
-        rm._still_dot = lambda hwnd, timeout=0.8: (50.5, 78.5)
-        checks.append(("two misses: two tries, then the old way", step(rm.ROCK_RUNUP_X), [("jump",), ("jump",)]))
-    finally:
-        rm._still_dot = saved_still
+    tries = iter([None, (64.5, 72.5)])
+    rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or next(tries)
+    rm._still_dot = lambda hwnd, timeout=0.8: (60.5, 78.5)
+    checks.append(("a miss that lands on the bottom: back to the run-up, the jump again", step(56.5),
+                   [("walk", rm.ROCK_RUNUP_X), ("jump",), ("walk", rm.ROCK_RUNUP_X), ("jump",)]))
+    rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or None
+    rm._still_dot = lambda hwnd, timeout=0.8: (61.5, 70.5)
+    checks.append(("a miss that isn't on the bottom: no second try", step(rm.ROCK_RUNUP_X), [("jump",)]))
+    rm._still_dot = lambda hwnd, timeout=0.8: (50.5, 78.5)
+    checks.append(("two misses: two tries, then the old way", step(rm.ROCK_RUNUP_X), [("jump",), ("jump",)]))
 finally:
-    rm.fast_walk_to_x, rm._jump_onto_rock = saved
+    rm.fast_walk_to_x, rm._jump_onto_rock, rm._ladder_to_rock, rm._still_dot = saved
 
 # _jump_onto_rock itself, with the keys and the minimap faked: Up only once past the earlier ladder
 saved_io = (rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm.sr.hold_key, rm._wait_dot, rm._still_dot)
@@ -91,8 +86,8 @@ try:
 finally:
     (rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm.sr.hold_key, rm._wait_dot, rm._still_dot) = saved_io
 
-# walk_to_x with a dot that never moves (2026-11-27 06:47 on :8, room 7's rock, 0.9 minimap px from the store spot): the
-# taps grew 1.4x each, unbounded, to one arrow held for hours. Now capped at TAP_MAX_S: 30 short taps, then given up.
+# walk_to_x with a dot that never moves (room 7's rock, :8 2026-11-27): the taps, 1.4x longer each time, are capped at
+# TAP_MAX_S (unbounded, one arrow was held for hours), and it gives up after 30 tries
 import time  # noqa: E402
 held = []
 saved_io2 = (rm.find_room_dot, rm.sr.hold_key, time.sleep)
@@ -135,7 +130,7 @@ finally:
     rm.find_room_dot, rm.sr.hold_key, time.sleep = saved_io2
     room_crawler.dismiss_popup, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm._wait_dot, rm._still_dot = saved_box
 
-# _ladder_to_rock: Up held, Left held onto the ladder's foot until the dot rises, both let go once on the rock's height
+# _ladder_to_rock: Up held, Left held onto the ladder's foot until the dot rises, Up let go once on the rock's height
 saved_l = rm.sr.key_down, rm.sr.key_up, rm._dot_now, rm._wait_dot, rm._still_dot
 keys = []
 rm.sr.key_down = lambda k: keys.append(("down", k))
@@ -172,10 +167,9 @@ finally:
 checks.append(("leave_room under room 7's rock: back onto the entrance first, then Up", order[:2], ["entrance", "up"]))
 
 
-# walk_to_x at a store spot (owner, 2026-11-29: "when you find a spot in a shop to open, you jump from that spot to portal
-# then walk back to it ... fix as well"; was tests/test_walk_spot.py): a dot that stops within a minimap pixel of its
-# target on a floor's height has arrived (the minimap shows half pixels; :8 read 109.5 for 108.9 and jumped off "a
-# ladder"); a dot 1-2 px over its floor that doesn't move is on a ladder and still jumps off (room 7's rock, :8 2026-11-27)
+# walk_to_x at a store spot (owner, 2026-11-29): a dot that stops within a minimap pixel of its target on a floor's height
+# has arrived (the minimap shows half pixels; :8 read 109.5 for 108.9 and jumped off "a ladder"); a dot 1-2 px over its
+# floor that doesn't move is on a ladder and still jumps off (room 7's rock, :8 2026-11-27)
 def walk_spot(pos, target, room):
     """The dot stays at pos whatever is pressed; (the walk's answer, whether it jumped)."""
     keys = []
@@ -204,9 +198,4 @@ checks.append(("3 px short and not moving, on a floor: still a ladder's jump (no
                walk_spot((100.0, 74.5), 103.0, 4)[1], True))
 checks.append(("the room not known: as before (a jump)", walk_spot((109.5, 74.5), 108.9, None)[1], True))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

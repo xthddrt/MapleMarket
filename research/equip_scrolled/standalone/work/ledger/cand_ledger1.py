@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """The scroller's ledger (closed form) with a wearer's bid for clean rolls.
 
 Scrolled copy (slots used):   W(E) = plain + m (g^E - 1);  price = W + lam x max(C - W, 0),  C = scrolling the open slots
@@ -38,10 +37,9 @@ def usage(T):
     p95 = np.concatenate([t.ITEM["roll_p95"][t.item_ix, np.maximum(t.dom, 0)] for t in tabs.values()])
     seg = np.concatenate([t.seg for t in tabs.values()])
     scr = np.isin(seg, (2, 3)) & (dom >= 0) & (fin > p95 + 0.5)
-    out = {}
     o = np.lexsort((tm, item))
     cut = np.flatnonzero(np.diff(item[o])) + 1
-    nb, ns, mainstat, nmain = (np.zeros(len(item)) for _ in range(4))
+    nb, ns, mainstat = (np.zeros(len(item)) for _ in range(3))
     mainstat -= 1
     for g in np.split(o, cut):
         t = tm[g]
@@ -52,12 +50,11 @@ def usage(T):
         cum[1:][s, d[g][s]] = 1
         cum = np.cumsum(cum, 0)[k]
         ns[g] = cum.sum(1)
-        nmain[g] = cum.max(1)
         mainstat[g] = np.where(cum.max(1) > 0, cum.argmax(1), -1)
     at = 0
     for kind, t in tabs.items():
         sl = slice(at, at + t.n)
-        _usage[kind] = (nb[sl], ns[sl], mainstat[sl], nmain[sl])
+        _usage[kind] = (nb[sl], ns[sl], mainstat[sl])
         at += t.n
     return _usage[T.kind]
 
@@ -72,7 +69,7 @@ def lad(A, y):
 
 def parts(T, g=G_):
     """Everything that needs no fitted number."""
-    nb, ns, mainstat, nmain = usage(T)
+    nb, ns, mainstat = usage(T)
     share = ns / (nb + 10)
     B, u0, N, L = 10 ** T.b, 10 ** T.u0_type, T.N.astype(float), T.L.astype(float)
     out = {"share": share, "B": B}

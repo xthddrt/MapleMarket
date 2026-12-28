@@ -1,5 +1,5 @@
 """The premise: do the no-order trades come from shops we saw being set up at the room's visit before? (Q/data.json)"""
-import json, collections
+import json
 Q = "/tmp/claude-1000/s/478660907750/scratchpad/q"
 D = json.load(open(f"{Q}/data.json"))
 deals = D["deals"]

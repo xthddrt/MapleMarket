@@ -15,7 +15,7 @@
 #        nexon-launcher --update   run Nexon's updater once, re-apply the patch, start
 # (the game's own display, set up by linux/own_display.sh: inside its sandbox, linux/sandbox.sh)
 # (this script from the sandbox's own checkout, which the sandbox binds: ~/.local/bin/nexon-launcher links to ~/MapleMarket's,
-#  not inside :6's sandbox from ~/MapleMarket-2, and the launcher never opened there, 2026-11-17 05:27)
+#  which another checkout's sandbox doesn't hold: the launcher never opened on :6, 2026-11-17)
 [ -n "${MM_SANDBOX:-}" ] && [ -z "${MM_IN_SANDBOX:-}" ] && exec "$MM_SANDBOX" "$(dirname "$MM_SANDBOX")/nexon-launcher" "$@"
 export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-nexon}"
 export WINEDEBUG="${WINEDEBUG:--all}"
@@ -35,21 +35,20 @@ if [ "${1:-}" = "--update" ]; then
   shift
 fi
 
-# --no-proxy-server: no proxy is set in the prefix, which Chromium takes as "detect it" (WPAD) under Wine; on linux-B
-# (2026-11-27 08:18:01-08:20:17) the launcher sat idle 2 min 16 s before its first HTTPS connection, its page white
+# --no-proxy-server: no proxy is set in the prefix, which Chromium takes as "detect it" (WPAD) under Wine: the launcher sat
+# idle over 2 min before its first HTTPS connection, its page white (linux-B, 2026-11-27)
 args=(--disable-blink-features=TextDecoratingBox --no-proxy-server)
-# On the game's own display (:5, linux/own_display.sh) the launcher's page is drawn without the GPU:
-# that display's window, when the desktop hides it, holds GPU drawing back and the page stayed white (2026-11-12 13:40).
-# (and Chromium's occlusion check off: under Wine with no window manager it took the page for hidden and never drew it
-# until a real click; 2026-11-12 13:58)
+# On a game's own display (:5-:19, linux/own_display.sh) the launcher's page is drawn without the GPU: when the desktop hides
+# that display's window, it holds GPU drawing back and the page stayed white (2026-11-12). Chromium's occlusion check is off
+# too: under Wine with no window manager it took the page for hidden and never drew it until a real click.
 # --ui-disable-partial-swap: each frame repaints the whole window. Without it a frame sends only what changed, and
-# after the sign-in the main page's first full frame got lost: PLAY, the carousel and the dock drew, everything else
-# stayed white for minutes (linux-B, 2026-11-27 21:34; captures/2026-11-27/account_fix/213506_play.png).
-[[ "${DISPLAY:-}" == :@([5-9]|1[0-9]) ]] && args+=(--disable-gpu --disable-features=CalculateNativeWinOcclusion
+# after the sign-in the main page's first full frame got lost: most of it stayed white for minutes (linux-B, 2026-11-27).
+if [[ "${DISPLAY:-}" == :@([5-9]|1[0-9]) ]]; then
+  args+=(--disable-gpu --disable-features=CalculateNativeWinOcclusion
     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --ui-disable-partial-swap)
-# (a display with no DRI3, Xephyr: the game's Vulkan presents through Mesa's software path; sudo dropped the variable)
-[[ "${DISPLAY:-}" == :@([5-9]|1[0-9]) ]] && ! xdpyinfo -display "$DISPLAY" -queryExtensions 2>/dev/null | grep -q DRI3 &&
-    export MESA_VK_WSI_DEBUG=sw
+  # (a display with no DRI3, Xephyr: the game's Vulkan presents through Mesa's software path; sudo dropped the variable)
+  xdpyinfo -display "$DISPLAY" -queryExtensions 2>/dev/null | grep -q DRI3 || export MESA_VK_WSI_DEBUG=sw
+fi
 for a in "$@"; do
   case "$a" in
     nxl://*) args+=("--nxl=$a") ;;

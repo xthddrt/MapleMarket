@@ -1,10 +1,6 @@
 # The simple, general LP for buying and selling, and the audit behind it (2026-10-16)
 
-
-> **The website's Factors tab** (https://maplestory-market.com/factors) is made by ONE command, which re-runs
-> everything (inputs, π re-derived, the simple LP, the smooth factors, every item's factors) and pushes it:
-> `.venv-research/Scripts/python.exe research/optimize/refresh_factors.py --push` (`--pi 0.08` pins π;
-> `--skip-inputs` reuses steps 1–3). Page: review/factors.html; data: central/factors_web/factors.json.
+> Everything below in one command, `refresh_factors.py`: the top of OR_PIPELINE.md.
 
 Owner request: critically assess every input, line, unit and factor of the model. Then make the LP as simple as
 possible so it generalises to future snapshots (different mesos, items, prices, numbers of shops and scrapers), while
@@ -93,9 +89,9 @@ About 15,000 variables and 9,000 rows; solves in seconds with HiGHS.
 | | Full model | Simple model |
 |---|---|---|
 | Model profit | 95.0k/h (total, incl. held value) | 78.2k/h (realized, net of π) |
-| Items traded | 95 | 86 (91% overlap, 95% of units) |
-| r per item | – | mean \|Δ\| 0.020, grid bias 0.000 |
-| b per item | – | mean \|Δ\| 0.043, grid bias −0.035 (more cautious) |
+| Items traded | 95 | 86 |
+
+r, b and the overlap: the result at the top.
 
 Variants tried (`or_simplify.py`):
 

@@ -1,19 +1,16 @@
-"""maple_island.Player.to_fm without Shanks's fare, an NPC box left open, and our name tag's picture checked
-(mini-9 :5, 2026-12-04). A reconnect put a new character in Southperry with ~0 mesos and the Maple Administrator's
-controls guide open: the walk to Shanks went nowhere three times (owner: "theres a popup? ... add that to new to fm logic
-for those popups"; "if it has too few mesos for shanks it should run back to the map in the portal to its left and keep
-going until it reaches snails map and gets the 150 mesos ... or you can just go 1 map back and attack those red and blue
-snails and shrooms"). Its name tag's picture was the minimap's edge, so the fight stood among snails it didn't see
-(owner: "make sure the screenvision works on the pcs going forward"). And to_fm after a death on the way (owner,
-2026-12-03: "it should never heal while in southperry. it should always go straight to shanks if it is in southperry"):
-revived in Southperry, Shanks at once and the rest to full HP in Lith Harbor; in Henesys, no rest (no mobs from there to the
-FM); revived anywhere else, the rest there first
-(owner, 2026-11-28: "when you die immediately press revive and wait for hp to heal up before going again"). The player's
-keys, clicks and the packets are stand-ins: no game. Prints each check and ends with "FAILURES: n"."""
+"""maple_island.Player.to_fm (stand-ins for the player's keys, clicks and the packets: no game):
+- An NPC box left open is closed first, and Southperry without Shanks's fare goes one map back for it, and on west to the
+  snails only if still short (owner, 2026-12-04; mini-9 :5: a reconnect put a new character there with ~0 mesos and a
+  popup open).
+- Our name tag's picture is checked: that character's was the minimap's edge, and it fought among snails it didn't see.
+- After a death on the way: revived in Southperry, Shanks at once and the rest in Lith Harbor (owner, 2026-12-03); in
+  Henesys, no rest (owner, 2026-12-11); anywhere else, the rest there first (owner, 2026-11-28).
+Prints each check and ends with "FAILURES: n"."""
 import os
 import sys
 
 import numpy as np
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "new-to-fm"))
@@ -26,7 +23,7 @@ PORTALS = {(60, "west00"): 50, (50, "west00"): 42, (42, "east00"): 50, (50, "eas
 def run(start_map, mesos, fare_on=(), shanks_takes=None, box_open=0):
     """to_fm from start_map with mesos (None: unknown, as after a reconnect's login). fare_on: the maps where a fight
     earns the fare. shanks_takes: whether Shanks's talk works (default: when the mesos are known and >= 150).
-    box_open: how many looks an NPC box stays open (closed by a click). What it did, its log, its result."""
+    box_open: how many clicks an NPC box takes to close. What it did, its log, its result."""
     class State:
         map, top_hp = start_map, 50
         stats = {"hp": 50, "max_hp": 50, "ap": 0}
@@ -128,7 +125,7 @@ checks.append(("all dark (a fading screen): not a tag", mi.tag_ok(tag(12, 45, te
 checks.append(("learn_tag reads a strip narrower than the shortest name's tag (~30 px)", 2 * mi.TAG_STRIP_PX < 30, True))
 
 
-# --- a death on the way (was tests/test_to_fm_revive.py)
+# --- a death on the way
 def revive(died_on, revived_on):
     """to_fm from a death on map died_on, revived on map revived_on: what it did, in order, its log and its result."""
     class State:
@@ -184,10 +181,4 @@ checks.append(("died on 10001030, revived in Henesys: no rest, straight in (no m
                (did, result), ([("portal", mi.HENESYS, "in00")], "fm")))
 checks.append(("... and it says so", any("revived in Henesys" in s and "no rest" in s for s in said), True))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n       got  {got}\n       want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

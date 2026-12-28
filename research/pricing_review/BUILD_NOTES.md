@@ -34,9 +34,6 @@ only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DE
   server judges every order by the new rule.
 - Research scripts outside research/lean are archives: not updated (they ran on the code of their day).
 
-## Status
-(see the commits on the branch; updated at each stage)
-
 ## 2026-12-14 evening: main 52b637c merged in (OWNER_DECISIONS 221)
 - Main's fair (215, 216) taken whole: the blend is the fair (Fair tab, refresh, misses, sigma), C 20, N halving every
   day, sales H 2-10, 60 / 300 points, the 3x ask cap, premiums 1.06 / 1.04 / 1.10 / 1.09 (fair_formula.PREMIUM; KINDS

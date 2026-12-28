@@ -1,5 +1,5 @@
-"""A log post turned away when write_lock stays busy (central_server.PC_LOG_WAIT_S; 2026-11-29 07:35-08:18 UTC about 1,000
-posts waited behind the lock and uploads timed out for 43 min): None (503), nothing written; written once the lock is free.
+"""A log post turned away when write_lock stays busy (central_server.PC_LOG_WAIT_S; 2026-11-29: about 1,000 posts
+waited behind the lock and uploads timed out for 43 min): None (503), nothing written; written once the lock is free.
 
     python tests/test_pclog_busy.py      ends with FAILURES: n
 """
@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import threading
+from conclude import conclude
 
 TMP = tempfile.mkdtemp()
 os.environ["MARKET_ROOT"] = TMP
@@ -32,9 +33,4 @@ try:
 except ValueError:
     checks.append(("a bad machine name is still refused", "ValueError", "ValueError"))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

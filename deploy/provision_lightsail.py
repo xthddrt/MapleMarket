@@ -4,7 +4,7 @@ IP, HTTPS open, and daily automatic snapshots (the backups). Uses the AWS profil
     python deploy/provision_lightsail.py
 
 Prints the server's IP and address. The SSH key is saved to ~/.ssh/maple-lightsail.pem (not in git).
-Then: python deploy/push_server.py --setup
+Then: the push_server.py --setup command it prints.
 """
 import os
 import sys

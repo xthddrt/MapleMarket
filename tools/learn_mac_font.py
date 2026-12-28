@@ -1,9 +1,9 @@
 """Learn the shapes the Mac draws differently from the shop font (templates/shop_font.json, learned on Windows),
-into templates/shop_font_mac.json, which shop_reader adds to the font on macOS only.
+into templates/shop_font_mac.json, which shop_reader adds to the font when it reads the Mac's way (READ_AS "mac").
 
-2026-10-11: on the Mac 29% of item-name lines in shop lists didn't read exactly (each one then costs an OCR pass
-and up to three fresh screenshots): the game draws "d" with a rounder bottom there, and a few letter pairs touch
-that don't on Windows ("st", "sy", "mw"). Prices all read.
+Without them 29% of the Mac's item-name lines didn't read exactly (2026-10-11), each costing an OCR pass and up to
+three fresh screenshots: the game draws "d" with a rounder bottom there, and a few letter pairs touch that don't on
+Windows ("st", "sy", "mw"). Prices all read.
 
 How: every name line in the Mac's saved shop lists (captures/*/*/*_rows.png) that doesn't read exactly is read
 with its unknown shapes as wildcards (1-4 letters each) and matched against the game's item names; a line is
@@ -15,7 +15,6 @@ checked: no line may read as a different name than its label.
     .venv/bin/python tools/learn_mac_font.py [--write]
 """
 import glob
-import json
 import os
 import re
 import sqlite3

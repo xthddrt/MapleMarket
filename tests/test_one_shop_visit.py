@@ -1,12 +1,12 @@
-"""One shop, one visit (owner, 2026-12-07: "if its in one shop you always complete buying in that one shop"): orders made
-for a shop after the buyer's claim are claimed while it's in that shop (central_server.claim_orders' "shop": that shop's
-orders only, by the same rules) and bought before it leaves (room_crawler.more_here, from buy_in_shop); what the visit
-doesn't take goes to orders.LATER for the next trip. The case: Illusionists in TwilySpark's shop at 00:35, 6 of 12
-listings claimed, the other 6's orders made a second later; it walked out and back in for them. Offline: a temp server
-database, the game stubbed. Prints each check and ends with "FAILURES: n"."""
+"""One shop, one visit (owner, 2026-12-07): orders made for a shop after the buyer's claim are claimed while it's in that
+shop (central_server.claim_orders' "shop": that shop's orders only, by the same rules) and bought before it leaves
+(room_crawler.more_here, from buy_in_shop); what the visit doesn't take goes to orders.LATER for the next trip. The case:
+TwilySpark's shop, 6 of 12 listings claimed, the other 6's orders made a second later: the buyer walked out and back in
+for them. Offline: a temp server database, the game stubbed. Ends with "FAILURES: n"."""
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -58,13 +58,6 @@ import room_crawler as rc  # noqa: E402
 import shop_reader as sr  # noqa: E402
 import traders  # noqa: E402
 
-saved = [(m, n, getattr(m, n)) for m, names in (
-    (sr, ("grab", "find_anchor", "row_images", "row_is_sold", "read_quantity", "click", "park_cursor", "parked_screen")),
-    (rc, ("wait_for_shop", "leave_shop", "close_character_info", "on_minimap_bar", "dismiss_popup")),
-    (buyer, ("row_matches", "buy_order_now", "clear_box", "is_test_order", "order_units", "mesos_from_server",
-             "mesos_confirmed", "after_buy_pause")),
-    (packet_shop, ("start", "order_slot")), (orders, ("claim", "pending")), (traders, ("split_whole",)))
-    for n in names]
 sr.grab = lambda hwnd: "frame"
 sr.find_anchor = lambda f: (10, 10)
 sr.row_images = lambda f, a: ["row"] * 6
@@ -137,7 +130,6 @@ orders.LATER.clear()
 # in an upstairs room without the jump (the order's shop below the top row), the sign point missed, no "-low" view
 # here: the jump now, then the shop placed by the server's list in the raised view (owner, 2026-12-07)
 import room_mover  # noqa: E402
-keep = (rc.shop_answer, rc.order_click, rc.view_offset, sr.press_key, room_mover.JUMP_SETTLE_S)
 answers, keys, placed_in = [None, (10, 10)], [], []
 rc.shop_answer = lambda hwnd, t0, timeout=None: answers.pop(0)
 rc.order_click = lambda hwnd, room, o: placed_in.append(room_mover.JUMPED.get(room)) or (450, 200, 3, 0)
@@ -149,17 +141,9 @@ room_mover.JUMPED[8] = False
 rc.fast_order_visit(None, 8, [o(4000, 1, room=8, sign_y=205)])
 checks.append(("upstairs, no jump, the sign point missed: jumped, placed in the raised view, bought",
                (keys, placed_in, list(bought), room_mover.JUMPED[8]), (["shift"], [True], [4000], True)))
-rc.shop_answer, rc.order_click, rc.view_offset, sr.press_key, room_mover.JUMP_SETTLE_S = keep
 
 src = open(os.path.join(ROOT, "room_mover.py"), encoding="utf-8").read()
-checks.append(("_serve_orders takes orders.LATER before a new claim",
+checks.append(("serve_orders takes orders.LATER before a new claim",
                "queue.append(orders.LATER.pop(0))" in src and "trip=batch" in src, True))
 
-for m, n, v in saved:
-    setattr(m, n, v)
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

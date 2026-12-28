@@ -1,6 +1,5 @@
 """How often a complete crawl misses a shop that is there: for each continuing shop session (2+ usable scans in one
 room), the complete crawls of that room within its span, and how many of them read the seller (usable or not)."""
-import numpy as np, pandas as pd
 from q import q
 c = q("""select id, channel, room, julianday(started_at) t0, julianday(finished_at) t1, shops_failed from crawls
          where finished_all = 1 and channel_confirmed is not 0""")

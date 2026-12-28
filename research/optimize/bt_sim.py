@@ -241,17 +241,15 @@ def run(pol, h0, h1, cash0, stock0, fixed_shops=None, fixed_scrapers=None, stats
                 tot['spent'] += spend
     if final is not None:   # (the state at the window's end, before any wind-down: a warm start for the next window)
         final.update(cash=cash, stock={int(i): (float(units[i]), float(cost[i])) for i in np.nonzero(units > 1e-9)[0]})
-    # wind-down (owner, 2026-10-16: liquidation takes time): after the window all three keep stores and nothing is
-    # bought until the stock is sold (under WIND_LEFT of the start's stock cost left, or WIND_MAX hours); those hours
-    # count, so a rule pays for the time its stock takes to turn back into mesos. Stock left after: at cost (no gain).
+    # wind-down (owner, 2026-10-16: liquidation takes time; the docstring's "score"), until under WIND_LEFT of the start's
+    # stock cost is left, WIND_MAX hours, or nothing sells. Stock left after: at cost (no gain).
     wind, start_cost = 0, max(sum(c for _, c in stock0.values()), 1.0)
     if winddown:
         fair_end = FAIR_H[:, h1 - 1]
-        prev = prev_shops
         while cost.sum() > WIND_LEFT * start_cost and wind < WIND_MAX:
             before = tot['sold_units']
-            cash, profit = _sell(pol, units, cost, fair_end, 3, OPEN * 3 - SETUP_H * max(0, 3 - prev), cash, profit, tot)
-            prev = 3
+            cash, profit = _sell(pol, units, cost, fair_end, 3, OPEN * 3 - SETUP_H * max(0, 3 - prev_shops), cash, profit, tot)
+            prev_shops = 3
             wind += 1
             if tot['sold_units'] - before < 1e-6:
                 break

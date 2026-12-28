@@ -1,6 +1,6 @@
-"""Live test (scheduled task): from wherever the game is (its login screens, or already in the game), get
-into the game with login.ensure_in_game (Login with the saved ID, Windia, a channel, Select a character),
-then say where we are (a Free Market room or the Entrance)."""
+"""Live test (task_runner.py --script): from wherever the game is (its login screens, or already in the
+game), get into the game with login.ensure_in_game (Login with the saved ID, Windia, a channel, Select a
+character), then say where we are (a Free Market room or the Entrance)."""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import login

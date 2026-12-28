@@ -6,8 +6,8 @@ The fair at any moment: fair_formula's live rule replayed refresh by refresh (ev
 research/smooth_medians/replay.py's "live" (the smoothed blend, k = 1, never under the lower median). Each offer and sale
 is judged against the fair as the refresh before it left it.
   offers  every listing of a shop session's first read, unsold, price over 0 (market_tape.quotes plus where/who)
-  deals   offers in the window whose expected profit (pricing.profit: our store's price at that fair, after the fee, less
-          the price; times the units listed) is DEAL_MIN or more, items we trade only (not_traded.json out)
+  deals   offers in the window whose expected profit (pricing.profit: our store's price at the lower, fair_min, after the fee,
+          less the price; times the units listed) is DEAL_MIN or more, items we trade only (not_traded.json out)
   high    sales in the window at HIGH_X x fair or more and HIGH_OVER or more over it
 Our side from the server: buy_orders (ops.db) and the no-order offers (edge.db), fetched to <out>/orders.json and
 <out>/offers.json (see README in the out folder).
@@ -18,7 +18,6 @@ readable slots (no group) are left out.
 """
 import argparse
 import json
-import math
 import os
 import sys
 import time

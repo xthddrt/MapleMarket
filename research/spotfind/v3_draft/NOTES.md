@@ -60,7 +60,7 @@ only (0.7-1.4 of the item's usual), with each day's or hour's level taken out, a
 - Crowding explains most of it: by the stores in the room when read, 10 or fewer 1.13-1.16, 13-16: 1.05-1.07,
   19-22: 0.98-0.99, over 22: 0.97. About 1% a store.
 - Stores don't close sooner in the "prime" places (ch 1-5 and room 1 stand a little longer), so nothing is hidden.
-- The packet's "users" field is a constant 2: not a visitor count, not used.
+- The packet's "users" field is the shop's state (1 being set up, 2 open), not a visitor count: not used.
 
 ## The formula (5 numbers; `room_space.value`)
 worth = (1.305 - 0.0084 x the channel's usual stores a room - 0.0080 x the stores in the room now) x floor

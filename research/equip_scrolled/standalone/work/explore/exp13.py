@@ -1,10 +1,4 @@
 # Archived working script (2026-11-17): paths made relative to the repo; see work/README.md. Not maintained.
-import os, sys
-_e = os.path.abspath(__file__)
-while os.path.basename(_e) != "equip_scrolled":
-    _e = os.path.dirname(_e)
-sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 from roll import *
 G = pickle.load(open(S + "/rgrid.pkl", "rb")); G.update(pickle.load(open(S + "/rgrid2.pkl", "rb")))
 RS = sorted(r for r, top in G if top == "linear")
@@ -36,7 +30,6 @@ def compose(pick):
 def line(name, Fn, n0=1):
     P = final(Fn, n0)
     print(f"{name:52s} all {D.score(P)[1]:5.1f}% | formula-priced {D.score(P, gap)[1]:5.1f}% (typical {cells.pct(np.median(np.abs(D.y - P)[gap & np.isfinite(P)])):5.1f}%) | finished {D.score(P, D.seg == 2)[1]:5.1f}% (f-p {D.score(P, gap & (D.seg == 2))[1]:5.1f}%) | slots left {D.score(P, D.seg == 3)[1]:5.1f}% (f-p {D.score(P, gap & (D.seg == 3))[1]:5.1f}%) | clean unusual {D.score(P, D.seg == 1)[1]:5.1f}% | later half {D.score(P, late)[1]:5.1f}% | folds " + " ".join(f"{D.score(P, D.fold == f)[1]:.1f}" for f in range(5)))
-    return P
 pts = np.isin(D.seg, (2, 3)); cl = np.isin(D.seg, (0, 1)); nb0 = X.nb
 print()
 line("KEPT", F)

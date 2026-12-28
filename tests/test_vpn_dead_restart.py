@@ -1,7 +1,7 @@
-"""The client restart when the display's VPN exit died (2026-11-27 15:27:52 on :6: the game server went silent, "Up in
-the room didn't take us anywhere", and the launcher's 3 tries and a second round ran out before the sandbox, connecting
-the VPN again, was up: 8 minutes out): account_recover_mac.vpn_dead looks first, a dead exit restarts everything before
-the launcher, and restart_everything brings the sandbox up before it returns. Offline: nothing is run or killed.
+"""The client restart when the display's VPN exit died (:6, 2026-11-27: the launcher's tries ran out before the sandbox,
+connecting the VPN again, was up: 8 minutes out): account_recover_mac.vpn_dead looks first, a dead exit restarts
+everything before the launcher, and restart_everything brings the sandbox up before it returns. Offline: nothing is run
+or killed.
 
     python tests/test_vpn_dead_restart.py      ends with FAILURES: n
 """
@@ -10,12 +10,15 @@ import subprocess
 import sys
 import tempfile
 import types
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as arm  # noqa: E402
+import vpn_quality  # noqa: E402
 
 checks = []
 quiet = lambda *a, **k: None   # noqa: E731
+vpn_quality.note_drop = quiet   # (else the made-up drops go into this PC's record of :6's exits)
 saved_env, saved_run = dict(os.environ), subprocess.run
 saved = {n: getattr(arm, n) for n in ("LINUX", "_cfg", "close_game", "close_launcher", "restart_everything", "_launch",
                                       "close_signin_browser", "_alert", "GUARD_FILE", "vpn_dead")}
@@ -54,8 +57,8 @@ try:
     arm._launch = lambda account, log: steps.append("launch") or "hwnd"
     arm.close_signin_browser = quiet
     arm._alert = lambda msg, log: steps.append("alert")
-    # (a dead exit: its tunnel taken down on the way, so the sandbox's start connects afresh and vpn_quality's list of
-    #  unreliable exits applies; left up, Mini-1 :5 got the same dead Quebec exit back 5 times, 2026-12-04)
+    # (on a new exit: the dead one's tunnel taken down on the way; left up, Mini-1 :5 got the same dead exit back 5 times,
+    #  2026-12-04)
     for dead, want in ((True, ["close game", "close launcher", "restart everything on a new exit", "launch"]),
                        (False, ["close game", "close launcher", "launch"])):
         steps.clear()
@@ -63,9 +66,8 @@ try:
         got = arm.run(log=quiet, why="couldn't get to the Entrance after repeated portal tries")
         checks.append((f"run, the VPN exit {'dead' if dead else 'fine'}: " + ", ".join(want), (got, steps[:]), ("hwnd", want)))
 
-    # run within the guard, the game open: a dead exit restarts it all the same (a known cause, not a restart loop), at
-    # most DEAD_PAST_GUARD times in DEAD_PAST_GUARD_S; a live one is stopped for the owner as before (Mini-1 :5,
-    # 2026-12-04 17:07: 2 min of channel changes on a dead connection till the 5-min guard ran out)
+    # run within the guard, the game open: a dead exit restarts it all the same (a known cause, not a restart loop; Mini-1
+    # :5, 2026-12-04), at most DEAD_PAST_GUARD times in DEAD_PAST_GUARD_S; with a live one it stops for the owner
     arm.gio.find_window = lambda *a, **k: "game"
     saved_guard, saved_last = arm.GUARD_S, dict(arm._state)
     arm.GUARD_S = 300
@@ -128,9 +130,4 @@ finally:
     os.environ.clear()
     os.environ.update(saved_env)
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

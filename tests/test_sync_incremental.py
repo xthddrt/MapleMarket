@@ -1,12 +1,8 @@
-"""The incremental upload (sync_client's change log, owner 2026-10-18: "correctness needs to not be lowered at all")
-sends exactly what the full one does. Two identical made-up PC databases get the same changes, round after round: one
-uploads with every row compared (full=True, as before the change log), the other by its change log. After every round
-both must have posted the same rows (table, key, fingerprint) and deletions, hold the same "sent" records, and the
-central server (its real handlers, in this process) must hold the same rows for both. Covered: new scans and listings,
-an old listing corrected (reverify), an old scan's field, a mass update that changes no fingerprint (sales' rebuild),
-deletions, a row waiting for another (_arrived), crawl_shops / crawls / channel_log / item_kinds changes, the log pruned
-when the scraper opens market.db again, a gap in the log and a missing trigger (both: a full round). Prints each case and
-ends with "FAILURES: n"."""
+"""The incremental upload (sync_client's change log; owner, 2026-10-18) sends exactly what the full one does. Two
+identical made-up PC databases get the same changes, round after round: one uploads with every row compared (full=True),
+the other by its change log. After every round both must have posted the same rows (table, key, fingerprint) and
+deletions, hold the same "sent" records, and the central server (its real handlers, in this process) must hold the same
+rows for both. Prints each case and ends with "FAILURES: n"."""
 import json, os, sqlite3, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -44,8 +40,6 @@ def fake_post(cfg, path, data, ctype="application/json", extra=None):
 
 
 sync_client.post = fake_post
-if cs.DB is not None:
-    cs.DB.close()
 cs.DB = cs.open_db()
 cs.start_state(cs.DB)
 
@@ -190,7 +184,7 @@ round_("4 an old listing corrected, an old scan's field changed", expect_full_b=
 both("UPDATE scans SET session_id = NULL, session_note = 'rebuilt'")   # (sales' rebuild: no fingerprint changes)
 round_("5 a mass update that changes no fingerprint", expect_full_b=False)
 check("5: nothing posted", posted["B"], [])
-both("DELETE FROM crawl_shops WHERE scan_id = ?", (s2,))   # (an older scan: deleting the newest is refused, as before)
+both("DELETE FROM crawl_shops WHERE scan_id = ?", (s2,))   # (an older scan: deleting the newest is refused)
 both("DELETE FROM listings WHERE scan_id = ?", (s2,))
 both("DELETE FROM scans WHERE id = ?", (s2,))
 round_("6 a scan, its listings and crawl_shops row deleted", expect_full_b=False)
@@ -217,7 +211,7 @@ round_("10 after the log was cleared: a new scan", expect_full_b=False)
 s6 = scan("2026-10-18T07:13:05-06:00", [("Iron Ore", 1, 999)], seller="Gale", crawl_id=c2)
 last = int(sqlite3.connect(B.state).execute("SELECT v FROM meta WHERE k = 'last_seq'").fetchone()[0])
 B.db.execute("DELETE FROM sync_changes WHERE seq = (SELECT MAX(seq) FROM sync_changes WHERE seq > ?) "
-             "AND (SELECT COUNT(*) FROM sync_changes WHERE seq > ?) > 1", (last, last))   # (a gap inside: an entry gone unseen)
+             "AND (SELECT COUNT(*) FROM sync_changes WHERE seq > ?) > 1", (last, last))   # (the newest entry gone unseen)
 B.db.commit()
 check("11: an unhandled entry was removed", B.db.total_changes > 0, True)
 round_("11 a gap in the change log: a full round", expect_full_b=True)
@@ -234,3 +228,4 @@ st.execute("UPDATE meta SET v = '0' WHERE k = 'full_at'")   # (a day since the l
 st.commit(), st.close()
 round_("15 a day since the last full round: a full round", expect_full_b=True)
 print(f"FAILURES: {len(fails)}")
+sys.exit(1 if fails else 0)

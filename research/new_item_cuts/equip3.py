@@ -1,7 +1,7 @@
 """Equipment's cut, smooth and gone by 5 days without a step: a fast part plus a slow part that ends at 0 at 120 h
     B: a x 0.5^(h/h1) + b x (1 - h/120)            (the slow part fades in a straight line)
     D: a x 0.5^(h/h1) + b x (1 - (h/120)^k)        (the slow part holds, then eases to 0 by 5 days)
-nearest the step medians (weighted by items), against the steps and last turn's fits."""
+nearest the step medians (weighted by items), against the steps (zero.json) and no cut."""
 import json, numpy as np
 import fit2 as F
 import zero as Z

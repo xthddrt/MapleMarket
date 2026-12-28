@@ -1,7 +1,7 @@
-"""The stalled fair (owner, 2026-12-01, Soft Chocolate Fondue Scepter: fair 12.37M while it sold at 19M and its 16 asks start
-at 17.5M: "i think its fair is stalling as no recent sales has happened ... the fix ... that generalizes to the formula for
-all items that improves or stays same for all items"). The champion against a shortlist, on every sale of every item
-(items_hook.py's and equip_points.py's parts, the champion's own Fair tab as live), meso-weighted mean |miss| by kind:
+"""The stalled fair (owner, 2026-12-01, Soft Chocolate Fondue Scepter: fair 12.37M while it sold at 19M and its 16 asks
+start at 17.5M: a fix for a fair that stalls without recent sales, that improves every item or leaves it the same). The
+champion against a shortlist, on every sale of every item (items_hook.py's and equip_points.py's parts, the champion's own
+Fair tab as live), meso-weighted mean |miss| by kind:
     S: Sa (the champion's: half weight every H sales back), St2 / St4 (the same, each sale also halving every 2 / 4 days
        of age), Sr7 (only the window's sales of the last 7 days, when 3+; else Sa)
     the ask's hold: S / 1.5 .. S x 1.5 (the champion's), S / 2 .. S x 2, S / 1.5 .. S x 2.5

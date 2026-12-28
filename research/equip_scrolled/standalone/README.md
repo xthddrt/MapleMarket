@@ -193,9 +193,8 @@ mesos are priced by identical copies and its nearby sales do part of what the it
 
 ## What is left
 
-Price-weighted the formula with the item's numbers is still at 1.6 times the target (20.4% against 12.7%): clean
-rolls 26.6% against 15.7%, finished 13.4% against 8.3%, slots left 36.8% against 26.2%. Not built into the model:
-`anchor.py` is a test over the sales, not a pricing function for a listed copy.
+Price-weighted the formula with the item's numbers is still at 1.6 times the target, the widest gap on clean rolls (26.6%
+against 15.7%). Not built into the model: `anchor.py` is a test over the sales, not a pricing function for a listed copy.
 
 ## Running it
 

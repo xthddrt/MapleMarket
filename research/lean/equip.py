@@ -1,13 +1,13 @@
 """The equipment step, kept up from where the last refresh left it: what research/optimize/export_equip_deviation.py
 makes in one pass over the whole snapshot (the Equipment deviation tab, the buyer's price table, the Fair price tab's
-equipment factors and labels), from the rows of the last day and what is kept of the ones before.
+equipment factors and labels), from the rows of the last REPRICE_H hours and what is kept of the ones before.
+The model before: sales_fair.py makes these files since 2026-12-06 (refresh.py); only fair.py's run(eq="lean") runs this.
 
 The rule is that file's (its docstring): a copy's group is its item, stats and slots left; its fair price at a time is
 half the weighted median of the group's last LAST_N sales before it (less its own seller's and copy's; 3 or more) and
 half the 10th percentile of the group's live asks by other sellers (3 or more; an ask over EF.ASK_MAX x those sales'
-median left out), in logs. Each row of the tab also carries the buy cap equip_feed.price takes (its "w": the cheapest
-copy of the group another seller had listed in the STOOD_D days before it, not seen sold before it), so the tab's BUY is
-the rule's.
+median left out), in logs. Each row of the tab also carries equip_feed.price's "stood" (its "w": the cheapest copy of the
+group another seller had listed in the STOOD_D days before it, not seen sold before it).
 
 Kept in state.db, up to the cut E (the newest scan less REPRICE_H; every row after it is priced again at each run):
   e_item   each item's type, its clean sales' stats (for its normal copy) and the normal copy its kept rows were made with
@@ -16,16 +16,16 @@ Kept in state.db, up to the cut E (the newest scan less REPRICE_H; every row aft
            price then and kind
   e_copy   every listed copy at its first reading (its id: that listing's), the same
   e_ask    each seller's listing of a copy (item, serial, seller, stats and slots left): from when (t0) to its latest
-           reading (t), at its latest price; kept STOOD_D + 1 days. A copy's newest one is who lists it now: the buy
-           cap's asks
+           reading (t), at its latest price; kept STOOD_D + 1 days. A copy's newest one is who lists it now
+  e_tab    each row of the Equipment deviation tab as priced
 An item whose normal copy changes (the middle of its clean sales' stats moved) has its kept rows' kinds, clean normal
 prices and labels made again from these tables; the Fair tab then draws that item's line again (fair.py, from its own
 history file). An item that gets its normal copy now (its third clean sale) is read whole from the database.
 
-Not as the whole pass (tools/lean_compare.py --equip says how far apart): a kept row's live asks are as they were when
+Not as the whole pass (tools/lean_compare.py --all says how far apart): a kept row's live asks are as they were when
 it was priced (the whole pass ends an ask when the copy's LAST reading's shop is next read, a later reading than the
 row may know of); a changed item's rows from before its first clean normal sale keep no clean normal price unless they
-had the asks' one; the groups', sellers' and copies' numbers in the tab's file are this run's own.
+had the asks' one; the groups' numbers in the tab's file are e_cell's, the sellers' and copies' this run's own.
 """
 import bisect
 import hashlib
@@ -51,11 +51,10 @@ IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's u
 import trade_items  # noqa: E402  (OUR_SELLERS)
 
 WINDOW_H = 24      # the Equipment deviation tab's hours
-REPRICE_H = 4      # every row of the last REPRICE_H hours priced again at each run (owner, 2026-11-29: "Equipment window 4 h";
-                   #  24 h before: a row older than this keeps the price it had then. What could still move it: a late upload
-                   #  (99.9% of scans arrive within 30 min) or a copy back in its shop after a read without it (0.27% of the
-                   #  copies of 3 days to 11-29 came back more than 4 h later; the whole pass counts those as listed between).
-                   #  The tab's older rows are kept as priced (e_tab) and shown from there.)
+REPRICE_H = 4      # every row of the last REPRICE_H hours priced again at each run (owner, 2026-11-29); an older one keeps
+                   #  its price (e_tab: the tab shows it from there). What could still move it: a late upload (99.9% of scans
+                   #  arrive within 30 min) or a copy back in its shop after a read without it (0.27% come back more than
+                   #  4 h later; the whole pass counts those as listed between).
 LAST_N = 20
 LIVE_H = 6
 H = 3600 * 1000
@@ -68,16 +67,15 @@ KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
         "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "N"]   # (fair: our list fair, equip_feed.price's sell; N its weights)
 SHOP = "s.seller || '|' || s.channel || '|' || s.room"
-# The game's placeholder serial (some starter equipment: Sword, Blue Jean Shorts, Leather Sandals...; 1,735 listings and 19
-# sales to 2026-11-29, in both forms EF.serial_key reads): not a copy. Taken as no serial (owner, 2026-11-29: "Fix
-# placeholder serials"): every copy of it was one copy, linked to whichever reading of it a run met first, so a reading's
-# copy hung on how far back the run started.
+# The game's placeholder serial (some starter equipment: Sword, Blue Jean Shorts, Leather Sandals..., in both forms
+# EF.serial_key reads): taken as no serial (owner, 2026-11-29), else all of them count as one copy, known by whichever
+# reading a run met first, so a reading's copy hangs on how far back the run started.
 NO_SERIAL = "ffffffffff"
 NOT_PLACEHOLDER = "NOT (l.serial GLOB 'ffffffffff*' OR l.serial = '000000ffffffffff')"   # (every serial copy_key reads as it)
 
 
 def _cluster(st):
-    """A state kept before e_sale and e_ask held an item's rows together: both made again in that order, the same rows, in
+    """A state kept before e_sale and e_ask held an item's rows together: each made again in that order, the same rows, in
     one transaction."""
     sql = dict(st.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('e_sale', 'e_ask')"))
     for name, cols in (("e_sale", "sid, item, cell, t, price, seller, serial, fair, ns, base, fb, seg, shop, ch, rm, after"),
@@ -115,7 +113,7 @@ CREATE TABLE IF NOT EXISTS e_tab (real INTEGER, id INTEGER, t INTEGER, item INTE
 CREATE INDEX IF NOT EXISTS e_tab_t ON e_tab(t);
 """
 # e_sale and e_ask hold an item's rows together (WITHOUT ROWID, by item first): each run reads them an item at a time
-# (owner, 2026-11-29: "keep improving": as rowid tables every row was a page of its own, 4.7 GB a run)
+# (as rowid tables every row was a page of its own, 4.7 GB read a run)
 CLUSTERED = {
     "e_sale": ["CREATE TABLE IF NOT EXISTS e_sale (sid INTEGER NOT NULL, item INTEGER NOT NULL, cell INTEGER, t INTEGER NOT NULL, "
                "price REAL, seller TEXT, serial TEXT, fair REAL, ns INTEGER, base REAL, fb INTEGER, seg INTEGER, shop TEXT, ch INTEGER, "
@@ -610,16 +608,16 @@ def _price(self, lo, hi, sales, fresh):
         o = np.lexsort((np.arange(len(rd["t"])), rd["t"], rd["serial"], rd["item"]))
         end = np.r_[np.flatnonzero((np.diff(rd["item"][o]) != 0) | (np.diff(rd["serial"][o]) != 0)), len(o) - 1]
         last = o[end]
-        # each seller's listing of a copy kept (e_ask), first to latest reading: the buy cap's asks, a relisted or
-        # marked-down copy at what it asks now
+        # each seller's listing of a copy kept (e_ask), first to latest reading, a relisted or marked-down
+        # copy at what it asks now
         s0 = np.flatnonzero(np.r_[True, (np.diff(rd["item"][o]) != 0) | (np.diff(rd["serial"][o]) != 0)
                                   | (np.diff(rd["seller"][o]) != 0) | (np.diff(rd["cell"][o]) != 0)])
         s1 = o[np.r_[s0[1:] - 1, len(o) - 1]]
         s0 = o[s0]
         who, ser = {v: k_ for k_, v in sellers.items()}, {v: k_ for k_, v in serials.items()}
         if lo is not None and not st.execute("SELECT 1 FROM e_ask LIMIT 1").fetchone():
-            # (the first run with this table, 2026-11-26: the copies of the days before this run's readings from their first
-            #  listings, what the cap was taken from until now, so it is no weaker while the table fills)
+            # (the table empty: the copies of the days before this run's readings from their first listings, so the tab's "w"
+            #  doesn't miss them while it fills)
             st.execute("INSERT OR IGNORE INTO e_ask SELECT item, serial, COALESCE(seller, ''), cell, t, t, price FROM e_copy "
                        "WHERE t >= ? AND serial IS NOT NULL", (hi - (EF.STOOD_D + 1) * 24 * H,))
         st.executemany(
@@ -753,9 +751,9 @@ def _write(self, out, hours=WINDOW_H):
     until = int(max(int(t[mine].max()) if mine.any() else 0, w["last_ms"]))
     since = w["hi"] - hours * H   # (the tab's hours to the newest scan: a build from the start slices up to there too)
     win = np.flatnonzero(mine & (t >= since))
-    # each item's sales of the last `hours` (the kept ones: this run prices only the last REPRICE_H)
+    # each item's sales of the last `hours` (from the table: this run prices only the last REPRICE_H)
     s24 = dict(st.execute("SELECT item, COUNT(*) FROM e_sale WHERE t >= ? GROUP BY item", (since,)))
-    fresh = {}      # this run's sales not kept yet (seen after the cut), by item, in time order
+    fresh = {}      # this run's sales seen after `keep` (the newest scan, so none is expected), by item, in time order
     for i in sorted((i for i in np.flatnonzero(mine & real).tolist() if t[i] > keep), key=lambda i: (int(t[i]), i)):
         fresh.setdefault(int(R["item"][i]), []).append(i)
     n_fresh = sum(len(v) for v in fresh.values())
@@ -773,7 +771,7 @@ def _write(self, out, hours=WINDOW_H):
     stood_of, D_ = {}, EF.STOOD_D * 24 * H
 
     def stood(item, c, ti, seller, serial):
-        """equip_feed.price's buy cap as of ti: the cheapest copy of the group another seller had listed then (listed so
+        """equip_feed.price's "stood" as of ti: the cheapest copy of the group another seller had listed then (listed so
         since before ti, last read in the STOOD_D days before it or later), not seen sold between that reading and ti;
         at its latest price (a copy marked down after ti: that price). None: none."""
         if item not in stood_of:
@@ -796,8 +794,8 @@ def _write(self, out, hours=WINDOW_H):
                         continue
                 best = p
         return None if best is None else round(best)
-    # the buy rule (equip_feed.price, owner 2026-11-28): the group's last LAST_N sales before the offer, its live asks by
-    # other sellers and its cheapest unsold copy, as the buyer has them; our list fair ("sell") and N
+    # equip_feed.price of an offer, on what the buyer had then: the group's last LAST_N sales before it, its live asks by
+    # other sellers and its cheapest unsold copy ("sell": our list fair)
     sales_at = {}
 
     def buy_price(i, item, c, ti, seller, serial):
@@ -853,7 +851,7 @@ def _write(self, out, hours=WINDOW_H):
         elif what == 2:
             unpriced += 1
         else:
-            g, sg = self.seg(item, c)[0], None
+            g = self.seg(item, c)[0]
             sg = sig[g]
             out_rows.append([local(ti), machine, ch, rm, gi[item][0], self.label(item, c), KINDS[g], round(price), round(F),
                              round(float(np.log10(price / F) / sg), 2), round(100 * (10 ** float(sg) - 1), 1), "sales", ns_,
@@ -891,7 +889,7 @@ def _write(self, out, hours=WINDOW_H):
     t_cut = int(t[mine].max()) + 1 if mine.any() else w["hi"] + 1
 
     def groups_of(item, last, count):
-        """An item's groups with enough sales, this run's sales not kept yet added: '"<item>":{...}' or None."""
+        """An item's groups with enough sales, the sales in fresh added: '"<item>":{...}' or None."""
         for i in fresh.get(item, ()):
             c = int(R["cell"][i])
             count[c] = count.get(c, 0) + 1
@@ -922,8 +920,7 @@ def _write(self, out, hours=WINDOW_H):
                 _, k = np.unique(S[idx][::-1], return_index=True)
                 for j in idx[len(idx) - 1 - k]:
                     if C[j] in groups:   # (our own stores' listings too: a real offer buyers pick from, as the tab counts it
-                        #  (owner, 2026-11-28: "it should be included right. it is a real offer"); store.equip_fair
-                        #  leaves out the copies we hold, by serial, pricing one of ours)
+                        #  (owner, 2026-11-28); store.equip_fair leaves out the copies we hold, by serial, pricing one of ours)
                         groups[C[j]][1]["a"].append([round(10 ** float(P[j])), names[int(W[j])], skeys[int(S[j])]])
         return f'"{item}":' + js(dict(groups.values())) if groups else None
     tmp = os.path.join(out, "equip_feed.json.tmp")

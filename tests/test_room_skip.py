@@ -1,22 +1,18 @@
-"""The skip rule (owner, 2026-12-07: "if we have a skip rule by new shops, how would you construct it. we'll use the
-30min ... zero new shop and zero shops period you might visit it once every N (large number) pass", then on the points
-rule: "yes build this and push and merge and deploy it"; OWNER_DECISIONS 97): a room's points are its shops standing
-+ 2 x its new shops of the last 30 min; 9+ comes every pass, 4-8 every 2nd, 2-3 every 4th, 0-1 every 16th (owner,
-2026-12-11: "every 2nd 4th and 16th. not 12th"; every 3rd, 6th and 24th from 2026-12-09, owner:
-"yes make stricter room tier"; every 2nd, 3rd and 12th before). Every
-scraper's room report carries the room's shop numbers (store.report_room_spots), the server keeps each room's state
-(central_server.room_seen) and hands a PC following the rule (every Wayland scraper unless its config says "skip_rooms":
-false, another PC with "skip_rooms": true; OWNER_DECISIONS 98) the rooms to leave out
-with its channel claim (skip_rooms), and that scraper leaves them out of the pass (room_mover.SKIP), all but the
-one visited longest ago when that would be every room (owner, 2026-12-09: "fix 4 as well which is full channel
-skipping"). Without the game server's list a room the screen shows empty still counts (room_crawler.skip_ids:
-"skipping when packets are off for fully empty rooms"), and a channel with one busy room or none is handed out every
-2nd or 3rd turn (central_server.channel_turns: "weight channel claims as well by their importance").
+"""The skip rule (owner, 2026-12-07; OWNER_DECISIONS 97): a room's points are its shops standing + 2 x its new shops of
+the last 30 min; 5+ comes every pass, 3-4 every 2nd, 1-2 every 4th, 0 every 16th (central_server.SKIP_PASSES;
+OWNER_DECISIONS 186, 192). Every scraper's room report carries the room's shop numbers (store.report_room_spots), the
+server keeps each room's state (central_server.room_seen) and hands a PC following the rule (every Wayland scraper
+unless its config says "skip_rooms": false, another PC with "skip_rooms": true; OWNER_DECISIONS 98) the rooms to leave
+out with its channel claim (skip_rooms), and that scraper leaves them out of the pass (room_mover.SKIP), all but the one
+visited longest ago when that would be every room (owner, 2026-12-09). Without the game server's list a room the screen
+shows empty still counts (room_crawler.skip_ids), and a channel with one busy room or none is handed out every 2nd or
+3rd turn (central_server.channel_turns).
 Temp folder, no game, no network. Run: python tests/test_room_skip.py"""
 import json
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -34,7 +30,6 @@ cs.DB = cs.open_db()
 db = cs.ops()
 
 # ---- the points
-# (OWNER_DECISIONS 192, 2026-12-11: 5+ points every pass, 3-4 every 2nd, 1-2 every 4th, 0 every 16th)
 checks.append(("5 shops: every pass; 4: every 2nd; 3 and a new one (5 points): every pass",
                (cs.skip_passes(5, 0), cs.skip_passes(4, 0), cs.skip_passes(3, 1)), (1, 2, 1)))
 checks.append(("3 shops: every 2nd; 2: every 4th; an empty room with one new shop (2 points): every 4th",
@@ -110,7 +105,7 @@ cs.put_room_spots({"machine": "pc3", "rooms": [
     {"channel": 20, "room": 2, "setup": [], "ids": list(range(11, 21))},
     {"channel": 21, "room": 1, "setup": [], "ids": list(range(21, 33))},         # 1 busy room (12 shops): every 2nd
     {"channel": 21, "room": 2, "setup": [], "ids": [33, 34, 35]},
-    {"channel": 22, "room": 1, "setup": [], "ids": [36, 37]},                    # none: every 3rd
+    {"channel": 22, "room": 1, "setup": [], "ids": [36, 37]},                    # 1 busy room (room 2): every 2nd
     {"channel": 22, "room": 2, "free": 20, "shops": 9}]})                        # (9 on the screen: busy all the same)
 turns = cs.channel_turns(db)
 checks.append(("2 busy rooms: every turn; 1: every 2nd; 9 shops seen on the screen count too (channel 22's room 2)",
@@ -158,7 +153,6 @@ try:
                    [d["rooms"][0].get("ids") for _, d in sent], [[101, 102], None]))
     del sent[:]
     import sqlite3
-    import room_crawler
     import shop_reader
     local = sqlite3.connect(":memory:")
     local.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at, finished_at, channel, room, shops_found, shops_logged, "
@@ -206,10 +200,4 @@ try:
 finally:
     sync_client.configured, sync_client.load_config, sync_client.post = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n       got  {got!r}\n       want {want!r}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

@@ -1,9 +1,9 @@
-"""The lowest offers of the last hour and the buy line on them (low_offers.py; owner, 2026-12-10: 60 minutes, 12.5% under
-the lowest other offer (20% for an hour that evening; 30 minutes and 12.5% from 12-09, 15% before), every item and equipment, nothing to compare
-against: bought as now).
+"""The lowest offers of the last hour and the buy line on them (low_offers.py: 10% under the lowest other offer of 60 minutes,
+every kind, nothing to compare against: not refused; pricing.BUY_LINE, OWNER_DECISIONS 308).
 Made-up scans, and the star crash of 2026-12-08 as it was read. Prints each case and ends with "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -100,7 +100,7 @@ checks.append(("equipment is never under its bare item id", s.lows(str(EQ), T)["
 
 # the star crash as it was read: every Steely offer of 2026-12-08 23:25 to 2026-12-09 01:21 UTC (the evening of 12-08
 # in Regina): (seconds after 00:00 UTC, seller, the set's price, sets), sellers numbered in order. WANTED: the 17 of them
-# today's buy rule ordered that night (research/offer_filter/market.py's replay), in order.
+# the buy rule of 2026-12-09 ordered in a replay of that night, in order.
 READS = [(-877, 1, 21900000, 1), (-646, 2, 21999998, 1), (529, 3, 20999999, 1), (603, 4, 21000000, 5), (660, 5, 21000000, 3),
          (763, 6, 20500000, 1), (831, 7, 20800000, 2), (860, 4, 20399999, 5), (933, 8, 22000000, 1), (999, 3, 19999999, 1),
          (1140, 5, 20999999, 3), (1155, 9, 20499999, 1), (1332, 10, 18999999, 1), (1378, 11, 20000000, 7),
@@ -147,13 +147,13 @@ checks.append(("the crash night's Steely orders, as read: at 12.5% only the 14.5
 checks.append(("... at 10% (the line as it stands) the 17.0M ones and the 15.0M too",
                crash(), [16999999] * 5 + [14499999, 13999999, 15000000]))
 
-# the credible low (owner, 2026-12-10: the fair is the lower of the formula's and it): each other seller's cheapest offer
-# of the hour, not read sold since, over our buy limit, the cheapest with another within 10% over it
+# the credible low (owner, 2026-12-10: the fair is the lower of the formula's and it): each seller's cheapest offer of
+# the hour, not read sold since, over our buy limit, the cheapest with another within 15% over it (pricing.CL_BAND)
 s = L.Store()
 s.add_scan(T - 50 * MIN, 1, "A", [li(5, 5_000)])                       # (a bargain: under our limit)
 s.add_scan(T - 40 * MIN, 2, "B", [li(5, 70_000), li(5, 99_000)])        # (B's cheapest only)
 s.add_scan(T - 30 * MIN, 3, "C", [li(5, 75_000)])
-s.add_scan(T - 20 * MIN, 4, "D", [li(5, 60_000)])                       # (alone: 70,000 is over 10% above it)
+s.add_scan(T - 20 * MIN, 4, "D", [li(5, 60_000)])                       # (alone: 70,000 is over 15% above it)
 checks.append(("credible low: the bargain and the lone 60,000 left out; 70,000 with 75,000 within 10%",
                s.credible("5", T, 54_191), 70_000.0))
 checks.append(("... none over the limit in pairs: none", s.credible("5", T, 72_000), None))
@@ -177,10 +177,4 @@ for i in range(L.SWEEP_EVERY):
     s.add_scan(T + 61 * MIN + i, 2, "B", [li(6, 100)])
 checks.append(("what is older than the hour is dropped from memory", ("5" in s.by, s.size()[0]), (False, 1)))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n       got  {got!r}\n       want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

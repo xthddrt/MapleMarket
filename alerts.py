@@ -1,14 +1,13 @@
-"""Urgent problems flagged at once (owner, 2026-10-12: a double-counted sale stopped the pricing feed for 1.5 hours and
-nothing was bought: "top level most urgent category of issues ... flagged ... ASAP").
+"""Urgent problems flagged at once (owner, 2026-10-12, after a stopped pricing feed: nothing was bought for 1.5 hours).
 
     record(kind, message)   append it to logs/alerts.jsonl, and show a desktop notification (Windows: a toast, which
-                            doesn't take the focus from the game; macOS: a notification) at most once per kind every
-                            REPEAT_MIN minutes. Never raises: an alert can't stop what it reports on.
+                            doesn't take the focus from the game) at most once per kind every REPEAT_MIN minutes.
+                            Never raises: an alert can't stop what it reports on.
 
-Kinds in use: feed_failed (refresh_scalp.py: a feed run failed), feed_stale (buyer.py: the feed is too old to buy
-with, on any PC), double_count (the feed dropped a sale counted twice and carried on: sales.py needs a fix),
-events_end_early (the fair events end before the snapshot's last scan: the feed carried on),
-patch_check (a game update needs new packet numbers and the PC's Claude session couldn't be told: patch_check.py).
+Each caller names its own kind. Some that need explaining: feed_stale (buyer.py: the feed is too old to buy with, on any
+PC), patch_check (a game update needs new packet numbers and the PC's Claude session couldn't be told: patch_check.py),
+feed_failed and double_count (refresh_scalp.py, the refresh before research/lean's: a run failed; it dropped a sale
+counted twice and carried on).
 """
 import collections
 import json
@@ -50,7 +49,7 @@ def _notify(title, text):
 
 
 def _shown_recently(kind):
-    """True if this kind was shown in the last REPEAT_MIN minutes (by this process, or by any on this PC: the log)."""
+    """True if this kind was shown in the last REPEAT_MIN minutes (by this process or any of its checkout: the log)."""
     now = time.time()
     if now - _last.get(kind, 0) < REPEAT_MIN * 60:
         return True

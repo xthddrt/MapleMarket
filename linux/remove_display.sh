@@ -1,7 +1,6 @@
 #!/bin/bash
-# Deletes a game display the owner no longer uses, or what a rebuild set aside, for the space (owner, 2026-12-02: "all mini-pcs and
-# work-pc can have at most 2 full sandbox displays. and home- can have atmost 4. so anything that is not used needs to be deleted for
-# storage purposes. so building a new one if you are at limit inform owner and they can decide what to delete").
+# Deletes a game display the owner no longer uses, or what a rebuild set aside, for the space (owner, 2026-12-02; the limit of
+# displays per PC: linux/display_walls.py).
 #
 #   linux/remove_display.sh N [--checkout DIR]                 what deleting display :N removes, and the space it frees: nothing deleted
 #   linux/remove_display.sh N [--checkout DIR] --yes           deletes it fully: its Wine prefix and anything set aside from it, its
@@ -16,9 +15,10 @@
 # Only on the owner's word: what to delete is the owner's call, display by display (linux/display_walls.py space lists what each
 # takes). It refuses a display that is running, and deletes only folders named the way displays name them (~/.wine-nexon*,
 # ~/.config/google-chrome-maple*, ~/.config/maple-sandbox-N, a worktree ~/MapleMarket-*). The VPN's Mysterium sign-in
-# (/root/mystvpn-mmN) is kept: a new display takes it (sudo linux/vpn_netns.sh take NEW N; linux/new_display.sh does it itself).
+# (/root/mystvpn-mmN) is kept: a new display takes it (sudo linux/vpn_netns.sh take NEW N; linux/new_display.sh does it itself
+# for one it deletes).
 set -u
-usage() { sed -n '7,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
 case "$N" in [5-9]|1[0-9]) ;; *) usage ;; esac
 CHECKOUT= YES= ASIDES=
@@ -32,9 +32,8 @@ while [ $# -gt 0 ]; do
 done
 MAIN=${MM_MAIN:-$HOME/MapleMarket}
 WALLS=$(dirname "$(readlink -f "$0")")/display_walls.py
-# (the display's checkout: the one whose config names its prefix, not one found by its number: on HOME-2 ~/MapleMarket-5 is :9's,
-#  so ":5" would have taken :9's prefix and set-asides (found 2026-12-03, before any harm); every display's own ~/MapleMarket-N since 2026-12-03, and :5 of
-#  before then ran in the main checkout)
+# (the display's checkout: the one whose config names its prefix, not one found by its number: on HOME-2 ~/MapleMarket-5 was
+#  :9's (2026-12-03). None found: ~/MapleMarket-N, or for a :5 from before then the main checkout)
 if [ -z "$CHECKOUT" ]; then
     CHECKOUT=$(python3 "$WALLS" checkout "$N" 2>/dev/null)
     [ -n "$CHECKOUT" ] || { CHECKOUT=$HOME/MapleMarket-$N; [ "$N" = 5 ] && [ ! -e "$CHECKOUT" ] && CHECKOUT=$MAIN; }
@@ -105,8 +104,8 @@ for i in "${items[@]}"; do
     rm -rf -- "$i" && echo "deleted $i"
 done
 if [ -z "$ASIDES" ] && [ "$CHECKOUT" = "$(realpath -m "$MAIN")" ] && [ -f "$MAIN/config.local.json" ] && [ ! -L "$MAIN/config.local.json" ]; then
-    # (a display that ran in the PC's own checkout: its keys out of the PC's config, which keeps the PC's only; mini-4's still
-    #  named the deleted z561 display's machine, account and prefix a day after, 2026-12-03)
+    # (a display that ran in the PC's own checkout: its keys (machine, account, prefix) out of the PC's config, which keeps
+    #  the PC's only)
     python3 - "$MAIN/config.local.json" <<'EOF'
 import json, os, sys
 p = sys.argv[1]

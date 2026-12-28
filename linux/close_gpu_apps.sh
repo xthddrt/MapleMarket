@@ -1,9 +1,7 @@
 #!/bin/bash
-# Closes the Claude desktop app and the owner's Google Chrome on a Mini or the WORK PC while 2 or more game displays run.
-#
-# Owner, 2026-12-20: "if Claude desktop app or any Google chrome browsers are active on any mini-pc or any work-pc and
-# there's 2 scrapers, you close them within 5minutes. and quit them." Why: the HD 530 Minis' GPU hangs (all in Xwayland)
-# were worst on the two Minis that ran the Claude desktop app with 2 games (Mini-2 up to 335 a day, Mini-8 up to 71).
+# Closes the Claude desktop app and the owner's Google Chrome on a Mini or the WORK PC while 2 or more game displays run,
+# within 5 minutes (owner, 2026-12-20). Why: the HD 530 Minis' GPU hangs (all in Xwayland) were worst on the two Minis that
+# ran the Claude desktop app with 2 games (Mini-2 up to 335 a day).
 #
 # Never closed:
 #   - a display's own Chrome (its --user-data-dir is ~/.config/google-chrome-maple*, or it runs inside the display's
@@ -53,7 +51,7 @@ DRY=0; [ "${1:-}" = --dry ] && DRY=1
 
 log() { mkdir -p "$(dirname "$LOG")"; echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 ns() { readlink "$PROC/$1/ns/$2" 2>/dev/null; }
-# One look at every process (pid, parent, command line); the checks below read only this.
+# One look at every process (pid, parent, command line) for all the checks below.
 PS=$(ps -eo pid=,ppid=,args= 2>/dev/null)
 ppid_of() { awk -v p="$1" '$1==p{print $2; exit}' <<< "$PS"; }
 

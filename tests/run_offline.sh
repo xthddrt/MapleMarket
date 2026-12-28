@@ -1,13 +1,11 @@
 #!/bin/bash
-# Every offline test (tests/test_*.py), several at a time (owner, 2026-12-03: "i feel like the entire suite is too bloated
-# if it takes this long to test everything"): one after another they took 6 min 15 s; 10 at a time 63 s, each test's
-# result the same. Only tests/test_*.py: the other scripts in tests/ drive the game live. DISPLAY and WAYLAND_DISPLAY
-# unset, so nothing reaches a screen (the few tests that need one say "Can't open the X display"). Never from a runner's
-# own checkout (its logs and market.db are the runner's): it refuses while this checkout's task_runner.py runs.
+# Every offline test, several at a time (one after another they take 6 times as long). Only tests/test_*.py: the other
+# scripts in tests/ drive the game live (all but conclude.py, how the tests end). DISPLAY and WAYLAND_DISPLAY unset, so
+# nothing reaches a screen (no test needs one). Never from a runner's own checkout (its logs and market.db are the
+# runner's): it refuses while this checkout's task_runner.py runs.
 #   tests/run_offline.sh [jobs]        jobs: tests at a time (default: half the CPU threads, at most 10)
 # A test that doesn't pass (its last line ending "FAILURES: 0", or "OK") is run once more alone: one that measures real
-# time can miss under load. Prints each that still doesn't pass with its last line,
-# then a count and the time taken.
+# time can miss under load. Prints each that still doesn't pass with its last line, then a count and the time taken.
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 2
 ROOT=$PWD
 for p in $(pgrep -f "task_runner\.py" 2>/dev/null); do

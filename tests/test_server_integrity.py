@@ -2,15 +2,15 @@
 2026-10-09): rows deleted on a PC are deleted on the server; a restored or new market.db is refused; columns
 the server lacks are added, not dropped; a game_items upload is atomic and, when it changes anything, every
 sale is worked out again; offers and sales carry every verification flag; scans whose sales failed are tried
-again; a row sent again is overwritten by its own key, never stored twice. A made-up PC database in a temp folder is synced through sync_client's own functions, its uploads
-handed to central_server's handlers in this process (no network; the review page's JSON is fetched from a
-server on 127.0.0.1). Prints each case and ends with "FAILURES: n"."""
-import os as _os
-_os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
+again; a row sent again is overwritten by its own key, never stored twice. A made-up PC database in a temp folder
+is synced through sync_client's own functions, its uploads handed to central_server's handlers in this process (no
+network; the review page's JSON is fetched from a server on 127.0.0.1). Prints each case and ends with "FAILURES: n"."""
 import json, os, shutil, sqlite3, sys, tempfile, threading, urllib.error, urllib.request
+from conclude import conclude
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="mm_integrity_")
+os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 os.environ.pop("REVIEW_PASSWORD", None)
@@ -126,8 +126,9 @@ def own_ids(db):
     return o
 
 
-def origin(db):
-    return own_ids(db)
+def central_id(own):
+    """The server's id of a row by its (machine, its own id)."""
+    return {v: k for k, v in own_ids(cs.DB).items()}[own][1]
 
 
 def pc_ids(db):
@@ -152,24 +153,29 @@ def sales_as_ids(db, o=None):
     return sorted(out, key=repr)
 
 
-def equals_rebuild(pc, fix=None):
-    """The server's sales are the PC's scans worked out from scratch (sales.rebuild on a copy; fix: SQL run on
-    the copy first, for what the server holds differently on purpose)."""
+def equals_rebuild(pc):
+    """The server's sales are the PC's scans worked out from scratch (sales.rebuild on a copy)."""
     cs.record_sales()
     copy = pc.path + ".rebuilt"
     shutil.copy(pc.path, copy)
     reb = sqlite3.connect(copy)
-    if fix:
-        reb.execute(fix)
     sales.rebuild(reb)
     want = sales_as_ids(reb)
     reb.close()
-    got = sales_as_ids(cs.DB, origin(cs.DB))
+    got = sales_as_ids(cs.DB, own_ids(cs.DB))
     return got == want or (len(got), len(want))
 
 
 def count(sql, args=()):
     return cs.DB.execute(sql, args).fetchone()[0]
+
+
+def sync_result(pc):
+    try:
+        pc.sync()
+        return "sent"
+    except sync_client.Refused:
+        return "refused"
 
 
 # ---- L1: screenshot paths cut at their captures folder ----
@@ -193,8 +199,7 @@ checks.append(("image path from another folder stored (not NULL)",
                cs.DB.execute("SELECT image_path FROM scans").fetchone()[0].endswith("captures/2026-10-09/ch1-fm1/101010_baggie_rows.png"), True))
 checks.append(("sales = rebuild", equals_rebuild(pc), True))
 ore = pc.db.execute("SELECT id FROM listings WHERE scan_id = ? AND item_name = 'Iron Ore'", (s2,)).fetchone()[0]
-o = {v: k for k, v in origin(cs.DB).items()}
-c_ore = o[("desk1", tuple(pc.db.execute("SELECT scan_id, position FROM listings WHERE id = ?", (ore,)).fetchone()))][1]
+c_ore = central_id(("desk1", tuple(pc.db.execute("SELECT scan_id, position FROM listings WHERE id = ?", (ore,)).fetchone())))
 before = count("SELECT COUNT(*) FROM current_offers WHERE listing_id = ?", (c_ore,))
 pc.db.execute("DELETE FROM listings WHERE id = ?", (ore,))
 pc.db.commit()
@@ -212,9 +217,9 @@ pc.sync()
 cs.record_sales()
 # a listing whose stats were reused from s3's arrows (reused_from): sent later, after s3 is deleted
 arrows3 = pc.db.execute("SELECT id FROM listings WHERE scan_id = ? AND position = 0", (s3,)).fetchone()[0]
-c_s3 = {v: k for k, v in origin(cs.DB).items()}[("desk1", s3)][1]
+c_s3 = central_id(("desk1", s3))
 had = count("SELECT COUNT(*) FROM sales WHERE scan_id = ?", (c_s3,))
-c_s4 = {v: k for k, v in origin(cs.DB).items()}[("desk1", s4)][1]
+c_s4 = central_id(("desk1", s4))
 had4 = sorted(cs.DB.execute("SELECT kind, item_name, quantity FROM sales WHERE scan_id = ?", (c_s4,)).fetchall())
 pc.db.execute("DELETE FROM listings WHERE scan_id = ?", (s3,))
 pc.db.execute("DELETE FROM scans WHERE id = ?", (s3,))
@@ -240,14 +245,14 @@ except ValueError as e:
     res = f"refused: {e}"
 checks.append(("a row pointing at a deleted row arrives (points at nothing), not refused for good", res, 0))
 # a crawl deleted: its crawl_shops go, its scans point at no crawl; its crawl_shops row sent again is let go
-c_c1 = {v: k for k, v in origin(cs.DB).items()}[("desk1", c1)][1]
-before_sales = sales_as_ids(cs.DB, origin(cs.DB))
+c_c1 = central_id(("desk1", c1))
+before_sales = sales_as_ids(cs.DB, own_ids(cs.DB))
 pc.db.execute("DELETE FROM crawls WHERE id = ?", (c1,))
 pc.db.commit()
 r = pc.sync()
 checks.append(("crawl deleted: deleted, its crawl_shops too, its scan points at no crawl",
                (r[2], count("SELECT COUNT(*) FROM crawls WHERE id = ?", (c_c1,)), count("SELECT COUNT(*) FROM crawl_shops WHERE crawl_id = ?", (c_c1,)),
-                cs.DB.execute("SELECT crawl_id FROM scans WHERE id = ?", ({v: k for k, v in origin(cs.DB).items()}[("desk1", s1)][1],)).fetchone()[0]),
+                cs.DB.execute("SELECT crawl_id FROM scans WHERE id = ?", (central_id(("desk1", s1)),)).fetchone()[0]),
                (1, 0, 0, None)))
 pc.db.execute("UPDATE crawl_shops SET outcome = 'full' WHERE crawl_id = ?", (c1,))   # still on the PC, pointing at the deleted crawl
 pc.db.commit()
@@ -258,7 +263,7 @@ except ValueError as e:
 checks.append(("its crawl_shops row changed on the PC and sent again: let go, not refused", res, (0, 1, 0)))
 # (the PC's scan still points at the deleted crawl, the server's at none: so do its sales)
 cs.record_sales()
-checks.append(("the sales unchanged by the crawl's deletion", sales_as_ids(cs.DB, origin(cs.DB)) == before_sales, True))
+checks.append(("the sales unchanged by the crawl's deletion", sales_as_ids(cs.DB, own_ids(cs.DB)) == before_sales, True))
 
 # ---- M1(b): a restored backup or a new market.db is refused; deletions of the newest rows need --accept-deletions ----
 shutil.copy(pc.path, pc.path + ".now")
@@ -266,13 +271,8 @@ pc.db.execute("DELETE FROM listings WHERE scan_id = ?", (s4,))
 pc.db.execute("DELETE FROM scans WHERE id = ?", (s4,))   # as in a backup from before s4
 pc.db.commit()
 sent, n_posted = pc.sent(), len(posted)
-try:
-    pc.sync()
-    res = "sent"
-except sync_client.Refused as e:
-    res = "refused"
 checks.append(("highest scans id below what was sent: refused, nothing sent, nothing marked",
-               (res, pc.sent() == sent, len(posted) == n_posted), ("refused", True, True)))
+               (sync_result(pc), pc.sent() == sent, len(posted) == n_posted), ("refused", True, True)))
 r = pc.sync(accept=True)
 checks.append(("--accept-deletions: the newest scan deleted on the server too", (r[2], count("SELECT COUNT(*) FROM scans WHERE machine = 'desk1' AND local_id = ?", (s4,))), (1, 0)))
 pc.db.close()
@@ -286,33 +286,19 @@ extra = [pc.scan(f"2026-10-09T14:0{i}:00-06:00", [("Arrows", 4, 100, 0)], seller
 pc.sync()
 pc.db.executemany("DELETE FROM scans WHERE id = ?", [(i,) for i in extra[:2]])   # 2 deleted, the newest kept
 pc.db.commit()
-try:
-    pc.sync()
-    res = "sent"
-except sync_client.Refused:
-    res = "refused"
+res = sync_result(pc)
 sync_client.MAX_DELETIONS = old
 checks.append(("more rows gone than MAX_DELETIONS: refused", res, "refused"))
-try:
-    pc.sync()
-    res = "sent"
-except sync_client.Refused:
-    res = "refused"
-checks.append(("...the refusal sticks (the limit back as it was, nothing changed here): still refused", res, "refused"))
+checks.append(("...the refusal sticks (the limit back as it was, nothing changed here): still refused", sync_result(pc), "refused"))
 checks.append(("...a few deleted (the newest kept), with --accept-deletions: sent", pc.sync(accept=True)[2], 2))
 pc.db.execute("DELETE FROM scans")
 pc.db.commit()
-try:
-    pc.sync()
-    res = "sent"
-except sync_client.Refused:
-    res = "refused"
-checks.append(("an empty (new) market.db with the old sync state: refused", res, "refused"))
+checks.append(("an empty (new) market.db with the old sync state: refused", sync_result(pc), "refused"))
 pc.db.close()
 shutil.copy(pc.path + ".now", pc.path)
 pc.db = sqlite3.connect(pc.path)
 
-# A restored backup refused, then its new scans reuse the lost ids (code review 2026-10-11, sync_client.py:175): both
+# A restored backup refused, then its new scans reuse the lost ids (code review 2026-10-11): both
 # checks would pass again, and the new rows would overwrite the server's; the refusal sticks until --accept-deletions.
 pc = PC("pc_restore")
 server()
@@ -325,22 +311,13 @@ res = []
 for step in ("restored", "new scans reuse the lost ids"):
     if step != "restored":
         [pc.scan(f"2026-10-09T2{i}:00:00-06:00", [("Arrows", 3, 100, 0)], seller=f"N{i}") for i in range(2)]
-    try:
-        pc.sync()
-        res.append("sent")
-    except sync_client.Refused:
-        res.append("refused")
+    res.append(sync_result(pc))
 checks.append(("a restored backup: refused, and still refused once its new scans reuse the lost ids", res, ["refused", "refused"]))
 pc.db.close()
 shutil.copy(pc.path + ".full", pc.path)   # the right database put back, then one round with --accept-deletions
 pc.db = sqlite3.connect(pc.path)
 pc.sync(accept=True)
-try:
-    pc.sync()
-    res = "sent"
-except sync_client.Refused:
-    res = "refused"
-checks.append(("...the right database back and one --accept-deletions round: the refusal lifted, normal rounds go", res, "sent"))
+checks.append(("...the right database back and one --accept-deletions round: the refusal lifted, normal rounds go", sync_result(pc), "sent"))
 
 # an older server (no /api/delete): the deletions wait, the rest still goes up
 pc = PC("pc_old_server")
@@ -507,7 +484,7 @@ want_quote = ("name_checked", "price_checked", "item_id_checked", "stats_checked
 checks.append(("review JSON: sales, quotes and a scan's sales carry every flag",
                (all(k in s for s in sl for k in want_sale), all(k in x for x in qu for k in want_quote),
                 all(k in s for s in scan1["sales"] for k in want_sale)), (True, True, True)))
-# The review page (review.html, on the PCs) and the public page the server shows (market.html, 188e6c4).
+# The review page (review.html, on the PCs) and the server's public page (market.html, off since 2026-12-06).
 page = open(os.path.join(ROOT, "review", "review.html"), encoding="utf-8").read()
 checks.append(("public page: NULL counts as not verified; 'Not verified' looks at every flag",
                ("const notOk = v => v !== 1;" in public, ".some(notOk)" in public,
@@ -515,8 +492,8 @@ checks.append(("public page: NULL counts as not verified; 'Not verified' looks a
 checks.append(("review page: NULL counts as not verified; 'Not verified' looks at every flag",
                ("const notOk = v => v !== 1;" in page, "Object.values(checks(t, r)).some(notOk)" in page,
                 "r.name_checked === 0" not in page and "r.price_checked === 0" not in page), (True, True, True)))
-# (but the ops database's one connection, central_server.OPS: opened by the first request that needs it and kept for the
-#  server's life on purpose, ops(); LINUX_PORT.md called it this check's one failure)
+# (but the ops database's one connection, central_server.OPS: opened the first time it's needed and kept for the
+#  server's life on purpose, ops())
 checks.append(("every database connection the requests opened is closed (L8), but the server's lasting ops connection",
                (len(opened) >= 4, all(closed(c) for c in opened if c is not cs.OPS), cs.OPS is None or not closed(cs.OPS)),
                (True, True, True)))
@@ -572,10 +549,10 @@ server()
 cs.ingest({"machine": "desk2", "table": "crawls", "rows": [{"id": 7, "started_at": "2026-10-09T10:00:00-06:00", "channel": 1, "room": 1}]})
 crawl = cs.DB.execute("SELECT id, started_at, channel, room, machine FROM crawls").fetchone()
 crawl = dict(zip(("id", "started_at", "channel", "room", "machine"), crawl))
-checks.append(("central: the crawl's machine's folder only", review_server.crawl_roots(cs.DB, crawl),
+checks.append(("central: the crawl's machine's folder only", review_server.crawl_roots(crawl),
                [os.path.abspath(os.path.join(TMP, "images", "desk2", "captures"))]))
 checks.append(("a PC (a crawl without its machine): its own folders",
-               review_server.crawl_roots(sqlite3.connect(":memory:"), {k: v for k, v in crawl.items() if k != "machine"}),
+               review_server.crawl_roots({k: v for k, v in crawl.items() if k != "machine"}),
                review_server.capture_roots()))
 
 # ---- a scan sent again with only its seller's capitals changed is not worked out again (2026-11-30: a 2-week-old scan
@@ -598,8 +575,8 @@ pc.sync()
 checks.append(("... then its price changed: worked out again", count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"), 1))
 checks.append(("...= rebuild", equals_rebuild(pc), True))
 
-# ---- each uploaded row found again by its own key (machine, its own id), never stored twice (owner, 2026-12-06: "if you
-#      upload the exact same data don't you just overwrite the last one and its fine?") ----
+# ---- each uploaded row found again by its own key (machine, its own id), never stored twice (owner,
+#      2026-12-06) ----
 server()
 cs.ingest({"machine": "pc", "table": "crawls", "rows": [{"id": 7, "started_at": "2026-12-06T01:00:00Z", "channel": 5, "room": 3}]})
 ks = {"id": 8, "scanned_at": "2026-12-06T01:00:05Z", "channel": 5, "room": 3, "seller": "S", "crawl_id": 7}
@@ -626,10 +603,5 @@ checks.append(("a scan deleted on the PC: gone here with its quotes; the other P
                (cs.DB.execute("SELECT machine FROM scans").fetchall(), count("SELECT count(*) FROM listings")), ([("other",)], 1)))
 
 cs.DB.close()
-bad = 0
-for name, got, want_ in checks:
-    ok = got == want_
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want_}")
 shutil.rmtree(TMP, ignore_errors=True)
-print("FAILURES:", bad)
+conclude(checks)

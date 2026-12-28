@@ -1,7 +1,6 @@
-"""Our buy level (owner, 2026-12-15: "indicates our buy level ... given our live rules ... and see historically what it
-would have been"): the lines level_store makes from a database and goes on with after each refresh, /api/buy-level and
-/api/buy-level/now (central_server), the Variants list's column. Each level is held against the rules' own answers
-(pricing.bid, equip_feed.decide_key).
+"""Our buy level, now and over the past (owner, 2026-12-15): the lines level_store makes from a database and goes on with
+after each refresh, /api/buy-level and /api/buy-level/now (central_server), the Variants list's column. Each level is held
+against the rules' own answers (pricing.bid, pricing.units, equip_feed.decide_key).
 Offline: a temp server database. Prints each check and ends with "FAILURES: n"."""
 import json
 import math
@@ -10,6 +9,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -31,8 +31,8 @@ import variants  # noqa: E402
 checks = []
 near = lambda a, b: a is not None and abs(a - b) <= 1 + 1e-3 * abs(b)   # noqa: E731
 H, NOW = 3600_000, int(time.time() * 1000)
-buy_level.SHARE_FROM = NOW - int(28.8 * H)   # (OWNER_DECISIONS 302's start, here between the copy's first two sales: 30 and
-#                                              29 hours ago; the third 28)
+buy_level.SHARE_FROM = NOW - int(28.8 * H)   # (OWNER_DECISIONS 302's start, here between the copy's second and third
+#                                              sales: 30, 29 and 28 hours ago)
 open(cs.LOW_LINE_ON, "w").close()   # (the buy line's switch, as on the server)
 db = cs.DB = cs.open_db()
 sales.ensure_table(db)
@@ -110,7 +110,6 @@ refreshed(S, 0)
 h = level_store.points(S, str(SCROLL))
 K = pricing.KINDS["Scroll"]
 checks.append(("under the minimum number of sales: no level, and the reason", level(h, 36.5)[1:3], [0, "sales"]))
-ns = sum(0.5 ** ((15 + i) / 24) for i in range(6))                     # (the six sales as of 20.1 hours ago)
 got = level(h, 20.2)
 checks.append(("the level is pricing.bid on the fair and N of that moment",
                (got[2], near(got[1], pricing.bid("Scroll", 1_000_000, got[4], fair=1_000_000))), ("cap", True)))
@@ -155,7 +154,7 @@ checks.append(("a line for each thing that can be bought", sorted(WHOLE), sorted
 
 
 def same(a, b, since):
-    """The moments (each half hour from `since` hours ago) two lines differ at by more than 1%."""
+    """The moments (each half hour from `since` hours ago) two lines differ at by more than 0.1%, or in why."""
     return [x for x in (since - i / 2 for i in range(int(since * 2) - 1)) if not near(level(a, x)[1], level(b, x)[1]) or level(a, x)[2] != level(b, x)[2]]
 
 
@@ -278,9 +277,8 @@ for x in ("sales", "listings", "scans"):
 db.commit()
 
 
-# the owner's held items: their line the formula's, as any item's (owner, 2026-12-21: "lets just keep the buy trigger line to
-# be the generalized logic we have for all items"); one drawn by the hold rule before (buy_level.held_level, why "held"):
-# worked out again by the formula from its first "held" point on, the points before it staying, once (level_store.held)
+# the owner's held items: their line the formula's, as any item's (owner, 2026-12-21; OWNER_DECISIONS 307); one drawn by the
+# hold rule before (buy_level.held_level, why "held"): put right once by level_store.held
 rules0, formula = level_store.rules_now, buy_level.item_level
 W, Wp = (level_store.open_store(os.path.join(TMP, x)) for x in ("held.db", "held_plain.db"))
 refreshed(W, 2)
@@ -312,7 +310,7 @@ level_store.rules_now = lambda: "none of it"
 refreshed(S, 0)
 checks.append(("not bought any more: no line from here on", level_store.points(S, str(SCROLL))[-1][1:3], [0, "never"]))
 trade_items.buy_ids, level_store.rules_now = old, low
-for x in ("sales", "listings", "scans"):   # (the late sale out again)
+for x in ("sales", "listings", "scans"):   # (takes nothing out: the late sale is LAST - 5)
     db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} = ?", (n[0] - 5,))
 db.commit()
 
@@ -322,7 +320,8 @@ rows = {SCROLL: scroll_row, CHEAP: dict(scroll_row, item_id=CHEAP, fair=9_000, b
         2000001: dict(scroll_row, item_id=2000001, group="Use"), SWORD: {"item_id": SWORD, "group": "Equipment", "fair": 1}}
 cs._feed_load = lambda: {"rows": rows}
 G = {"s": [[3_000_000, f"e{i}", f"00{i}", at(28 + i)] for i in range(3)], "ns": 3.0, "nt": NOW, "a": []}
-cs._equip_table = lambda: {"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G}}}
+TABLE = {"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G}}}
+cs._equip_table = lambda: TABLE
 cs._buy_ids = lambda: {SCROLL, CHEAP}
 v = cs.buy_level_now(SCROLL)
 checks.append(("now: pricing's bid on the served row", (near(v["pay"], pricing.row_price(scroll_row, None, NOW)["bid"]), v["why"]), (True, "cap")))
@@ -331,9 +330,8 @@ cs.LOWS.add_scan(int(time.time() * 1000) - 60_000, 5, "Low", [{"item_id": SCROLL
 v = cs.buy_level_now(SCROLL)
 checks.append(("... and the buy line on the hour's lowest other offer", (v["why"], round(v["pay"])), ("line", round(700_000 * pricing.BUY_LINE))))
 v = cs.buy_level_now(SWORD, CK)
-t = {"items": {str(SWORD): {CK: G}}}
 checks.append(("a copy now: equip_feed.decide_key takes a mesos less and refuses a mesos more",
-               [bool(equip_feed.decide_key(t, SWORD, CK, v["pay"] + d, None, None, time.time() * 1000)[0]) for d in (-5, 5)], [True, False]))
+               [bool(equip_feed.decide_key(TABLE, SWORD, CK, v["pay"] + d, None, None, time.time() * 1000)[0]) for d in (-5, 5)], [True, False]))
 checks.append(("a copy nobody sold: too few sales", cs.buy_level_now(SWORD, equip_feed.copy_key(B))["why"], "sales"))
 checks.append(("something we don't buy", cs.buy_level_now(2000001), buy_level.NEVER))
 d = cs.buy_levels_now()["levels"]
@@ -363,7 +361,7 @@ try:
 except ValueError:
     checks.append(("... a copy key that isn't one is refused", True, True))
 
-# ---------- our own buys on the chart (owner, 2026-12-21: "Keep out, show marked"): never a sale, drawn apart ----------
+# ---------- our own buys on the chart (owner, 2026-12-21): never a sale, drawn as one, "Our buy" on hover ----------
 _ops_was = cs.OPS_DB_PATH
 cs.OPS_DB_PATH = os.path.join(TMP, "no_ops.db")
 checks.append(("our buys: none while the ops database can't be read (the line still comes)",
@@ -401,7 +399,7 @@ level_store.time = time
 
 
 def _again():
-    """The items drawn in one call."""
+    """One call's closing log line, in a list ([]: nothing left to draw)."""
     said = []
     level_store.fairs(ro(), FL, level_store.Items(ro(), None, {}), _folder, 0.0, said.append)
     return [m for m in said if "by the rule of now" in m]
@@ -412,16 +410,15 @@ got = [len(_again()), len(_again())]
 _line, level_store.FAIR_LINES = _fr(), level_store.FAIR_LINES + 1
 FL.execute("UPDATE fr SET pts = ?", (level_store.pack([[0, 1, 1, 1]]),))
 got += [len(_again()), _fr()[:-1] == _line[:-1]]
-_s, _q = [(t, pe) for t, pe, *_ in level_store.history(ro(), FL, set(), SCROLL, None)[0]], level_store.history(ro(), FL, set(), SCROLL, None)[1]
-_want = [f for _, f in F.line([(t, math.log10(p)) for t, p in _s], [(t, math.log10(p)) for t, p in _q], pricing.KINDS["Scroll"]["premium"], until=int(time.time() * 1000))]
+_s, _q = level_store.history(ro(), FL, set(), SCROLL, None)
+_want = [f for _, f in F.line([(t, math.log10(p)) for t, p, *_ in _s], [(t, math.log10(p)) for t, p in _q], pricing.KINDS["Scroll"]["premium"], until=int(time.time() * 1000))]
 checks.append(("an item's fair line: drawn once from its first sale to now, by the refresh's own steps; again only for another FAIR_LINES",
                (got, abs(_line[-1][1] / 10 ** _want[-1] - 1) < 2 * buy_level.NEAR, _line[0][1]), ([1, 0, 1, True], True, 1_000_000)))   # (a point where it moved NEAR)
 level_store.FAIR_LINES, level_store.time = level_store.FAIR_LINES - 1, _was_time
 
 # ---------- the Variants list ----------
 lv = lambda iid, vk, p: buy_level.copy_level(p, low_offers.low_of(None), NOW)   # noqa: E731
-got = variants.index({"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G}}}, {SWORD: "Sword"}, None, lv)
-row = got[0] if isinstance(got, list) else got["rows"][0]
+row = variants.index(TABLE, {SWORD: "Sword"}, None, lv)[0]
 checks.append(("the Variants list's We'd pay", (near(row["pay"], cs.buy_level_now(SWORD, CK)["pay"]), row["pay_why"]), (True, "cap")))
 
 # ... the quotes each median read: the refresh's state's (its num table)
@@ -431,20 +428,18 @@ st.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
 st.execute("INSERT INTO num VALUES (?, 3)", (key,))
 st.commit()
 Q = dict(G, q=3_100_000, nq=3.0, nqt=NOW)
-quoted = {"items": {str(SWORD): {CK: Q}}}
 got = [cs._quotes_kept()]
 st.execute("UPDATE num SET c = 4")
 st.commit()
 got.append(cs._quotes_kept())
 checks.append(("the quotes kept of a copy, and when it has another one", got, [{key: 3}, {key: 4}]))
-cs._equip_table = lambda: {"meta": {"snapshot_ms": NOW}, **quoted}
+cs._equip_table = lambda: {"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: Q}}}
 cs._EQUIP_TABLE["mtime"] = 1.0
 d = json.loads(cs.gzip.decompress(cs.variants_list()))
 checks.append(("the Variants list as it is sent", (d["generated_ms"], [dict(zip(d["cols"], r))["key"] for r in d["rows"]], cs.variants_list() is cs.variants_list()), (1000, [key], True)))
 r = dict(zip(d["cols"], d["rows"][0]))
 checks.append(("... its class and every sale's mesos (3 sold at 3m; the packed ones and the newest)", (r["cls"], r["m_all"], cs._lifetime()[key]), ("Warrior", 9_000_000, 9_000_000)))
-# the level it needs (owner, 2026-12-21: "add one more column for all items which is the level required"): game_items'
-# req_level; a table without the column: none
+# the level it needs (owner, 2026-12-21): game_items' req_level; a table without the column: none
 db.execute("ALTER TABLE game_items ADD COLUMN req_level INTEGER")
 db.execute("UPDATE game_items SET req_level = 35 WHERE item_id = ?", (SWORD,))
 db.commit()
@@ -455,7 +450,7 @@ cs._EQUIP_TABLE["mtime"] = 1.0
 
 # ---------- a copy of 1 identical sale since the rule (OWNER_DECISIONS 302) ----------
 C = A.replace('"value": 20', '"value": 22')
-CK1, cs._equip_table = equip_feed.copy_key(C), lambda: {"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G}}}
+CK1, cs._equip_table = equip_feed.copy_key(C), lambda: TABLE
 scan(20, "f0", SWORD, 2_000_000, 1, C, "0c1")
 db.commit()
 k1 = f"{SWORD}|{CK1}"
@@ -479,10 +474,4 @@ r = buy_level.rule_of("Equipment")
 checks.append(("the rule's numbers for the page's words: a copy bought from 1 identical sale since SHARE_FROM",
                (r["sales"], r["least"], r["least_from"], buy_level.rule_of("Scroll")["least_from"]), (3, 1, buy_level.SHARE_FROM, None)))
 
-bad = 0
-for what, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok   " if ok else "FAIL ") + what + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {bad}")
-sys.exit(bool(bad))
+conclude(checks)

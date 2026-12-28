@@ -13,7 +13,7 @@ vis=cr.groupby('day').size()
 # wall-clock hours with at least one scraper active
 def wall(g):
     t=g.a.sort_values().values; dd=np.diff(t).astype('timedelta64[s]').astype(float); return dd[dd<=600].sum()/3600
-wh=cr.groupby('day')[['a']].apply(lambda g: wall(g))
+wh=cr.groupby('day')[['a']].apply(wall)
 agg=d.groupby('day').agg(all_deals=('t','size'), elig=('elig','sum'), q500=('q500','sum'), q1000=('q1000','sum'),
     q500_sc=('q500', lambda s: (s & (d.loc[s.index,'grp']=='stat scroll')).sum()), q500_nx=('q500', lambda s: (s & (d.loc[s.index,'grp']=='NX')).sum()),
     cost500=('cost500','sum'), cost1000=('cost1000','sum'))
@@ -43,9 +43,8 @@ t=x.groupby(['grp','tier'],observed=True).agg(q500=('q500','sum'),cost500=('cost
 t['q500_per_scraper_h']=t.q500/H; t['cost500_per_scraper_h']=t.cost500/H; t['q1000_per_scraper_h']=t.q1000/H; t['cost1000_per_scraper_h']=t.cost1000/H
 print(t.round(2))
 # yield per visit vs gap since previous visit
-x2=x.copy()
 crd=crd.copy(); crd['gb']=pd.cut(crd.gap_h,[0,0.5,1,2,3,4,6,12,48])
-x2=x2.merge(crd[['id','gb']],left_on='crawl_id',right_on='id',how='left')
+x2=x.merge(crd[['id','gb']],left_on='crawl_id',right_on='id',how='left')
 g=crd.groupby('gb',observed=True).size().rename('visits').to_frame()
 g['elig']=x2.groupby('gb',observed=True).elig.sum(); g['q1000']=x2.groupby('gb',observed=True).q1000.sum(); g['all']=x2.groupby('gb',observed=True).size()
 g['all_per_visit']=g['all']/g.visits; g['elig_per_visit']=g.elig/g.visits; g['q1000_per_visit']=g.q1000/g.visits

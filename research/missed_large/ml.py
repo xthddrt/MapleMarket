@@ -1,6 +1,6 @@
 """Loaders for the missed-large-deals assessment. Data (local only, never in the repo): /home/bob/missed-large-2026-12-13/.
 All times here are epoch seconds (UTC). Regina (CST) = UTC-6: the game's and the owner's clock."""
-import csv, gzip, json, sys, collections, bisect
+import csv, gzip, json, sys
 from datetime import datetime, timezone
 sys.path.insert(0, "/home/bob/MapleMarket/.claude/worktrees/four-fair")
 D = "/home/bob/missed-large-2026-12-13/"
@@ -24,24 +24,6 @@ def scans(since=None):
         if since is not None and t < since: continue
         yield (int(r[0]), t, int(r[3]) if r[3] else None, int(r[4]) if r[4] else None, r[5], int(r[6]) if r[6] else None,
                int(r[7]) if r[7] else None, r[9])
-
-def crawls(name):
-    """One day's room visits and the shops they listed. name: 'crawls_25h' (12-12 13:19 .. 12-13 13:22 CST) or
-    'crawls_1209' (12-08 08:57 .. 12-09 09:00 CST). Returns (visits, shops): visits = dicts id, t, t_end, channel, room,
-    found (signs on screen), logged (shops opened and read in this visit), n_server (shops the game listed in the room),
-    known (of those, already read before), machine, sorted by t; shops = dicts channel, room, owner_id (the seller id),
-    shop_id, title, first, last (first / last visit that listed it), n (visits that listed it), times (its first 40
-    listing times)."""
-    V, S = [], []
-    for r in csv.reader(gzip.open(D + name + ".csv.gz", "rt", newline="")):
-        if r[0] == "C":
-            V.append({"id": int(r[1]), "t": ts(r[2]), "t_end": ts(r[3]), "channel": int(r[4]), "room": int(r[5]), "found": int(r[6] or 0),
-                      "logged": int(r[7] or 0), "n_server": int(r[8]) if r[8] else None, "known": int(r[9]) if r[9] else None, "machine": r[10]})
-        else:
-            S.append({"channel": int(r[1]), "room": int(r[2]), "owner_id": int(r[3]) if r[3] else None, "shop_id": int(r[4]) if r[4] else None,
-                      "title": r[5], "first": ts(r[6]), "last": ts(r[7]), "n": int(r[8]), "times": [ts(x) for x in r[9].split("|") if x]})
-    V.sort(key=lambda v: v["t"])
-    return V, S
 
 def edge():
     """Every offer the buy rule takes (the 'market edge'), since 12-05: dicts with seller (name), item_id, name, kind,

@@ -4,16 +4,12 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
-import sys; sys.path.insert(0, os.path.join(_e, "standalone"))
 import numpy as np, std
 T = std.load("sales")
 g = std.groups(T)
 F = T.F_tree
 res = T.y - F
 pct = std.pct
-def wmed(v, w):
-    o = np.argsort(v); c = np.cumsum(w[o]); return v[o][np.searchsorted(c, c[-1] / 2)]
 # check W reproduction
 r = 1.5
 E, m, u0, N = T.tree_E, T.tree_m, 10 ** T.u0_type, T.N

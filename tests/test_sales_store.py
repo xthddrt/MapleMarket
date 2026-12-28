@@ -1,20 +1,19 @@
-"""The website's Sales list kept up to date by what changed (owner, 2026-11-29: "you should be building them smartly an
-only updating with the new information added since last rebuild"; "make sure ... there isn't any duplication of data
-or list or missing values"): after every kind of change the triggers log (a sale added, changed, deleted; a listing or
-scan added, deleted, changed in a shown column; an id used again; a rebuild) the store's list is byte for byte the
-list made whole from every sale, and only the sales touched were read again. Offline, on a made-up central database.
+"""The website's Sales list kept up to date by what changed (owner, 2026-11-29): after every kind of change logged
+(a sale added, changed, deleted; a listing or scan added, deleted, changed in a shown column; an id used again; a
+rebuild) the store's list is byte for byte the list made whole from every sale, and only the sales touched were read
+again. Offline, on a made-up central database.
 
     python tests/test_sales_store.py      ends with FAILURES: n
 """
-import os as _os
-_os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 import gzip
 import os
 import sqlite3
 import sys
 import tempfile
+from conclude import conclude
 
 TMP = tempfile.mkdtemp()
+os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -51,19 +50,23 @@ def sale(i, scan_id, lid, plid, seen, price=100):
                (i, f"item{i % 7}", price, seen, scan_id, lid, plid))
 
 
-def same(name, check_s=10 ** 9, full=False):
-    """The store's list (and head) against the whole build, in one moment; and how much it read again."""
-    db.commit()
-    read.clear()
+def read_only():
     ro = sqlite3.connect(f"file:{rs.DB_PATH}?mode=ro", uri=True)
     ro.row_factory = sqlite3.Row
-    got = rs.sales_store(ro, check_s=check_s)
+    return ro
+
+
+def same(name, full=False):
+    """The store's list (and head) against the whole build, in one moment; and whether it read every sale again (full)."""
+    db.commit()
+    read.clear()
+    ro = read_only()
+    got = rs.sales_store(ro, check_s=10 ** 9)
     whole = rs._list_gz_whole(ro, "sales")
     ro.close()
     ok = got is not None and gzip.decompress(got[0]) == gzip.decompress(whole[0]) and \
         gzip.decompress(got[1]) == gzip.decompress(whole[1])
-    checks.append((name, (ok, ("" in read) if full is not None else None), (True, full if full is not None else None)))
-    return got
+    checks.append((name, (ok, "" in read), (True, full)))
 
 
 for i in range(1, 41):
@@ -112,8 +115,7 @@ store.execute("UPDATE rows SET v = '[]' WHERE id = 3")
 store.commit()
 store.close()
 db.commit()
-ro = sqlite3.connect(f"file:{rs.DB_PATH}?mode=ro", uri=True)
-ro.row_factory = sqlite3.Row
+ro = read_only()
 got = rs.sales_store(ro, check_s=0)
 whole = rs._list_gz_whole(ro, "sales")
 ro.close()
@@ -125,14 +127,14 @@ same("... and the next build fills the store again", full=True)
 cs.trim_web_changes()
 left = db.execute("SELECT count(*), min(id) FROM web_changes").fetchone()
 last = sqlite3.connect(rs.sales_store_path()).execute("SELECT v FROM meta WHERE k = 'last_change'").fetchone()[0]
-checks.append(("the log trimmed to the last change read (kept: ids never used again)", (left[0], left[1]), (1, last)))
+checks.append(("the log trimmed to the last change read (kept: ids never used again)", left, (1, last)))
 sale(92, 22, 122, 222, "2026-11-29T12:00:00-06:00")
 same("after the trim: a new sale still found")
 
 # a missing trigger (a dropped sales table): the whole build, and a full fill once they're back
 db.execute("DROP TRIGGER web_sales_ins")
 db.commit()
-ro = sqlite3.connect(f"file:{rs.DB_PATH}?mode=ro", uri=True)
+ro = read_only()
 checks.append(("a trigger missing: no store list (the whole build instead)", rs.sales_store(ro), None))
 ro.close()
 cs.ensure_web_changes(db)
@@ -159,9 +161,4 @@ pc.row_factory = sqlite3.Row
 checks.append(("a PC's database (no log): sales_store None, list_gz the whole build",
                (rs.sales_store(pc), rs.list_gz(pc, "sales") == rs._list_gz_whole(pc, "sales")), (None, True)))
 
-bad = 0
-for name, got_, want in checks:
-    ok = got_ == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got_!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

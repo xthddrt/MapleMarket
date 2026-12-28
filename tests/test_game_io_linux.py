@@ -4,6 +4,7 @@ window (input included) was checked in Xvfb; see LINUX_PORT.md "What is checked"
 "FAILURES: n"."""
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if not sys.platform.startswith("linux"):
@@ -79,9 +80,4 @@ if os.environ.get("DISPLAY"):
 else:
     print("(no DISPLAY: key names not checked)")
 
-fails = 0
-for what, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {what}" + ("" if ok else f" | got {got} want {want}"))
-print(f"FAILURES: {fails}")
+conclude(checks)

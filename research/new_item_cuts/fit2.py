@@ -2,7 +2,7 @@
 each sale, in finer hour steps out to 5 days (and 7 to see it end), fitted with a two-speed cut that ends at 5 days:
     cut(h) = a x 0.5^(h / h1) + b x 0.5^(h / h2)  for h < 120, 0 after
 (a fast part for the launch rush, a slow part for the days-long slide), a and b found by least squares for each (h1, h2)
-pair, each item's median in each step counting once. Against it: the cut now (50%, 12 h) and the one-speed fit."""
+pair on the steps' median items, weighted by items. Against it: the cut now (50%, 12 h) and the one-speed fit."""
 import json, math, statistics as st
 import numpy as np
 import all as A
@@ -15,7 +15,7 @@ END_H = 120
 
 
 def item_steps(items):
-    """[(h median, drift median, item)] for each item and step: the fair a day later / the fair at the sale - 1."""
+    """[(h median, drift median, item, step)] for each item and step: the fair a day later / the fair at the sale - 1."""
     out = []
     for k, v in items.items():
         per = {}
@@ -36,28 +36,6 @@ def item_steps(items):
 def cut2(h, a, h1, b, h2):
     h = np.asarray(h, float)
     return np.where(h < END_H, a * 0.5 ** (h / h1) + b * 0.5 ** (h / h2), 0.0)
-
-
-def fit2(pts):
-    H = np.array([p[0] for p in pts if p[0] < 168]); Y = -np.array([p[1] for p in pts if p[0] < 168])   # (the drop, > 0)
-    best = None
-    for h1 in (1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12):
-        for h2 in (12, 16, 24, 36, 48, 72, 96, 120, 1e9):
-            u = np.where(H < END_H, 0.5 ** (H / h1), 0); v = np.where(H < END_H, 0.5 ** (H / h2), 0)
-            M = np.stack([u, v], 1)
-            ab, *_ = np.linalg.lstsq(M, Y, rcond=None)
-            ab = np.clip(ab, 0, 0.9)
-            if ab[1] == 0 or ab[0] == 0:   # (one part only: refit that part alone)
-                for j in (0, 1):
-                    m = M[:, j]; c = max(0.0, float(m @ Y / (m @ m))) if m @ m else 0.0
-                    cand = np.array([c, 0.0]) if j == 0 else np.array([0.0, c])
-                    e = float(((M @ cand - Y) ** 2).sum())
-                    if best is None or e < best[0]:
-                        best = (e, cand[0], h1, cand[1], h2)
-            e = float(((M @ ab - Y) ** 2).sum())
-            if best is None or e < best[0]:
-                best = (e, ab[0], h1, ab[1], h2)
-    return best
 
 
 def med_steps(pts):

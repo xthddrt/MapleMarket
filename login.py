@@ -3,7 +3,8 @@
 (CH.18, double-click; another one if it's greyed out), Select a character (the one highlighted, the last
 played). That lands in a Free Market room or the Entrance, where the mover carries on.
 
-Every button is found by reading its text on the screen (OCR), not by fixed positions.
+The login screens' buttons are found by reading their text on the screen (OCR); a fixed position is clicked only
+for Login while its word isn't read, and for logout's LOGOUT (from the menu's title) and Back.
 """
 import random
 import time
@@ -14,16 +15,13 @@ import account_block
 import shop_reader as sr
 
 LOGIN_CHANNEL = 18
-LOAD_TIMEOUT_S = 120
+LOAD_TIMEOUT_S = 120  # from the login screen to standing in the game
 POLL_S = 0.3          # between two looks at the login screens: the next step as soon as its screen shows
-CLICK_AGAIN_S = 2.5   # ... but a screen's button clicked again only after this long (the server may still be answering;
-                      # the fixed 2-2.5 s wait after every click took ~10 s of each login, owner 2026-11-17: "get back in asap")
+CLICK_AGAIN_S = 2.5   # ... but a screen's button clicked again only after this long (the server may still be answering)
 LOGIN_BUTTON = (985, 345)   # the login screen's Login button (client coordinates), where its word isn't read
 LOGIN_AGAIN_S = 10    # the Login button clicked again, unread, after this long on the login screen with nothing changed
-#   (mini-5 :8, 2026-12-04 15:43-15:47: the cursor left on the button after its click hides the word: OCR read "Losin"
-#    or "LOC", and the Login was never clicked again, nor at all in the next pass, the cursor still there; owner: "i see
-#    it not clicking login")
-CHANNEL_LIT_SATURATION = 110   # from the login screen to standing in the game
+#   (the cursor left on the button after its click hides the word: OCR read "Losin" or "LOC", mini-5 :8, 2026-12-04)
+CHANNEL_LIT_SATURATION = 110   # ~160-170 on a channel you can pick, ~57-64 greyed out (2026-10-09)
 
 
 def words(frame):
@@ -42,7 +40,7 @@ WORLD = "windia"   # the world every runner plays (the market it reads)
 
 def selected_world(ws):
     """The world whose channels the world/channel screen lists: its name over them, one of the world tabs' names at the
-    top (2026-12-03, a new account's client: tabs ZENITH (185) and WINDIA, ZENITH's channels under its name at y 372)."""
+    top (a new account's client: tabs ZENITH (185) and WINDIA, ZENITH's channels under its name at y 372)."""
     tabs = {t.replace(" ", "").lower() for t, x, y in ws if y < 250}
     return next((t.replace(" ", "").lower() for t, x, y in ws if y > 300 and t.replace(" ", "").lower() in tabs), None)
 
@@ -61,9 +59,9 @@ def screen(ws):
 
 
 def in_game(frame):
-    """In the game, not on its login screens. The game's own messages first (owner, 2026-11-26: "everything that can be
-    packeted be done as a primary"): a map load since its latest login-server connection (packet_shop.back_at_login);
-    else its status bar at the bottom of the screen (level, HP/MP/EXP, Cash Shop, Menu), read."""
+    """In the game, not on its login screens. The game's own messages first (owner, 2026-11-26): a map load since its
+    latest login-server connection (packet_shop.back_at_login); else its status bar at the bottom of the screen (level,
+    HP/MP/EXP, Cash Shop, Menu), read."""
     import packet_shop
     back = packet_shop.back_at_login()
     if back is not None and packet_shop.FEED is not None and packet_shop.FEED.room_at is not None:
@@ -77,7 +75,6 @@ def channel_lit(frame, x, y):
     gauge = frame[int(y) + 6:int(y) + 16, int(x) - 25:int(x) + 35]   # the bar under the "CH.n" label
     if gauge.size == 0:
         return False
-    # saturation: ~160-170 on a channel you can pick, ~57-64 greyed out (2026-10-09)
     return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
 
 
@@ -94,9 +91,9 @@ def recover_module():
 
 def _forget_place():
     """The channel and place known before a login are gone (the login puts us on LOGIN_CHANNEL or the first one lit, on
-    another map): forgotten, so the next channel read is a fresh read, not a "mismatch" that stops every later pass.
-    After a client restart too: 2026-11-17 08:35 the new game came up already in the game on channel 38, its login
-    screens never seen, channel 30 still remembered: every pass stopped on "channel mismatch" until the 30-min wait."""
+    another map): forgotten, so the next channel read is a fresh read, not a "mismatch" that stops the pass.
+    After a client restart too: the new game can come up already in the game, its login screens never seen
+    (2026-11-17)."""
     import channel
     import room_mover
     channel.STATE.update(channel=None, since=None)
@@ -110,10 +107,8 @@ _drops = {"n": 0, "last": 0.0}
 
 def drop_in_a_row(now=None):
     """A drop of the game's server connection (a pass ended by Disconnected), counted: True when it's more than
-    DROPS_BEFORE_RESTART in a row, each within DROP_ROW_S of the one before (the count starts again then). Owner,
-    2026-11-17: "if there has been more than 3 drops in a row ... completely stop the maplemarket runner and wayland
-    and restart everything" (13:28-13:59: 12 drops, the last ones a minute or two apart, each just after logging back
-    in; a fresh start had run 20-30 min without a drop twice that day)."""
+    DROPS_BEFORE_RESTART in a row, each within DROP_ROW_S of the one before (the count starts again then): the caller
+    restarts everything, as a fresh start had run 20-30 min without a drop (2026-11-17)."""
     now = time.time() if now is None else now
     _drops["n"] = _drops["n"] + 1 if now - _drops["last"] < DROP_ROW_S else 1
     _drops["last"] = now
@@ -144,7 +139,7 @@ def restart_client(why, log=print, pause_s=0, fresh=False, new_exit=False, force
     try:
         # (fresh, new_exit and force only where run takes them: account_recover_mac; Windows' account_recover as before)
         fresh_kw = {}
-        if (fresh or new_exit or force) and getattr(account_recover, "__name__", "") == "account_recover_mac":
+        if getattr(account_recover, "__name__", "") == "account_recover_mac":
             fresh_kw = {k: True for k, v in (("fresh", fresh), ("new_exit", new_exit), ("force", force)) if v}
         hwnd = account_recover.run(log, why, pause_s=pause_s, **fresh_kw)
         if hwnd:
@@ -158,12 +153,9 @@ def restart_client(why, log=print, pause_s=0, fresh=False, new_exit=False, force
 
 
 # The VPN exit's address changed under the tunnel (exit_watch.py): the game's connection went with it, so a stall's cause
-# is known. Everything is restarted at once, on a new exit (the tunnel taken down: the sandbox's start connects another,
-# the fastest of 3; a residential node that moved once moves again, Mini-5 2026-11-29: 4 times that day, the last 4 min
-# after a restart on it), past the restart guard (MM_RESTART_GUARD_MIN), which had stopped :5 "for the owner" at 20:38
-# with the cause known. At most DRIFT_FORCED_MAX such in DRIFT_FORCED_S, then the guard as for any restart (owner,
-# 2026-11-29: "is there something we can build that can watch for these vpn exit change addresses and immediately
-# restart rather than stall").
+# is known. Everything is restarted at once (owner, 2026-11-29), on a new exit (the tunnel taken down: the sandbox's
+# start connects another; a residential node that moved once moves again: 4 times in a day, Mini-5 2026-11-29), past the
+# restart guard (MM_RESTART_GUARD_MIN). At most DRIFT_FORCED_MAX such in DRIFT_FORCED_S, then the guard as ever.
 DRIFT_FORCED_MAX = 3
 DRIFT_FORCED_S = 3600
 _drift_forced = []
@@ -202,12 +194,10 @@ def restart_on_drift(log=print, look=True):
 
 
 # A game that showed none of its login screens in a whole try (LOAD_TIMEOUT_S): its start hung, not a restart loop.
-# linux-home-2 :5, 2026-12-04 17:14: PLAY on a new VPN exit, then the game's window stayed white; the restart guard
-# (MM_RESTART_GUARD_MIN, 5 min on a display of its own) had it "stopped for the owner" 3 min after the restart before,
-# and the login loop's 4 more tries (120 s each, 30 s between) and its 5-min wait would have kept the white window ~17 min.
-# Owner: "add logic to code to restart faster in these kinds of stalled situation". Now everything (the sandbox, which
-# ends a game that won't close, and the display) is restarted at once, past the guard, on any try; at most
-# NOSHOW_FORCED_MAX in NOSHOW_FORCED_S, then the guard as before. Only on a display of its own (restart_everything).
+# Everything (the sandbox, which ends a game that won't close, and the display) is restarted at once, past the guard, on
+# any try (owner, 2026-12-04: linux-home-2 :5's window stayed white after PLAY; the guard and the login loop's own waits
+# would have kept it ~17 min). At most NOSHOW_FORCED_MAX in NOSHOW_FORCED_S, then the guard as for any restart. Only on
+# a display of its own (restart_everything).
 NOSHOW_FORCED_MAX = 3
 NOSHOW_FORCED_S = 3600
 _noshow_forced = []
@@ -230,9 +220,8 @@ def noshow_restart_ok():
 
 
 def restart_or_stop(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
-    """Stuck and nothing else fixed it (owner, 2026-10-14: "run this protocol anytime you just get stuck and nothing
-    is fixing it"): the client restarted, then the login, then GameRestarted (the runner's next turn). False: it
-    couldn't (alerted): the caller stops as before. new_exit, force: as in restart_client."""
+    """Stuck and nothing else fixed it (owner, 2026-10-14): the client restarted, then the login, then GameRestarted
+    (the runner's next turn). False: it couldn't (alerted). The arguments: as in restart_client."""
     hwnd = restart_client(why, log, pause_s, fresh=fresh, new_exit=new_exit, force=force)
     if hwnd is None:
         return False
@@ -257,7 +246,7 @@ class Disconnected(Exception):
 def check_connected():
     """Disconnected at once when the game went back to its login server (packet_shop.back_at_login: its channel server
     cut it off): the runner's next pass logs back in, instead of the scraper's next steps failing one by one on the
-    login screen first (owner, 2026-11-17: "no time wasted just get back in asap"; 07:58: 22 s of floor changes)."""
+    login screen first (owner, 2026-11-17)."""
     import packet_shop
     if packet_shop.back_at_login():
         raise Disconnected("the game server cut the connection (the game is back at its login server)")
@@ -274,11 +263,6 @@ def connection_lost(words_text):
     return any(k in t for k in LOST_BOX)
 
 
-def new_account_after_s():
-    import new_account
-    return new_account.NEW_ACCOUNT_AFTER_S
-
-
 class GameRestarted(Exception):
     """The game was closed and started again (account_recover) and we're back in it: its window is new, so the runner
     starts its next turn (task_runner) instead of going on with the old window."""
@@ -290,7 +274,7 @@ class AccountBlocked(BaseException):
     Exception, and none of them can help here (mini-5 :8, 2026-12-05: 7 restarts in 2.5 h)."""
 
 
-def _blocked(hwnd, frame, text, log=print):
+def _blocked(frame, text, log):
     """The blocked box seen: the screen saved, the mark written, one alert; AccountBlocked raised. Nothing clicked (its
     OK closes the game; the box stays for the owner to see)."""
     path = sr.capture_path("failed", what="blocked_login")   # (a login screen: pc_share never uploads it)
@@ -311,19 +295,15 @@ def _blocked(hwnd, frame, text, log=print):
     raise AccountBlocked(why)
 
 
-TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15: "after 5
-#                          tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
+TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15)
 # ... for a round that saw maintenance (the launcher saying so, maintenance.seen) the wait is until the next
-# :10 or :40 (maintenance.next_try; owner, 2026-12-17), at once when there's no game window left to try on. Any other
-# round of failed tries (Google's check left for the owner, a launcher that didn't come up) waits 5 min (owner,
-# 2026-11-28: "the 30min wait is only if it is maintenance. you should be trying it every 5 minutes otherwise"; :5 sat
-# out 30 min twice that day after the owner had already verified)
+# :10 or :40 (maintenance.next_try; owner, 2026-12-17), begun at once when there's no game window left to try on. Any
+# other round of failed tries (Google's check left for the owner, a launcher that didn't come up) waits 5 min (owner,
+# 2026-11-28)
 WAIT_NO_MAINTENANCE_S = 5 * 60
 BETWEEN_TRIES_S = 30
-# ... and 1 min when the round's sandbox couldn't start for want of its VPN (linux/sandbox.sh's logs/sandbox-N.novpn,
-# touched then; owner, 2026-12-16: "shorten sign-in tries to 1min", :12 waiting with no tunnel; 2 min from 2026-11-30,
-# "make sure we are retrying in a timely manner say every 2 min if no vpn and sandbox can't be up": :6 at 00:10 sat out
-# 5 min with no tunnel, Mysterium answering 429)
+# ... and 1 min when the round's sandbox couldn't start for want of its VPN (linux/sandbox.sh touches
+# logs/sandbox-N.novpn then; owner, 2026-12-16)
 WAIT_NO_VPN_S = 60
 
 
@@ -338,14 +318,13 @@ def _no_vpn_since(t):
 
 
 def ensure_in_game(hwnd, log=print):
-    """In the game, logging in if needed, and never giving up (owner, 2026-10-15, the 9 AM maintenance: "after 5 tries
-    if it doesn't log in to wait 0.5 hour then try again. This should allow us to get back in when maintenance is over
-    asap"): a try is _login_try (the login screens for up to LOAD_TIMEOUT_S; the first try of each round may also
-    restart the client, account_recover, at most once per its 30-minute guard); after TRIES_BEFORE_WAIT failed tries
-    in a row, alerted and WAIT_NO_MAINTENANCE_S, then the next round. Maintenance seen and no game window left: no more
-    tries in that round (only its first one starts the client); the next round at :10 or :40 (maintenance.next_try).
-    True once in the game (GameRestarted when the client was started again on the way)."""
-    import maintenance   # (the game's "cannot access the game" popup: closed, then on as below; 2026-10-15)
+    """In the game, logging in if needed, and never giving up (owner, 2026-10-15): a try is _login_try (the login
+    screens for up to LOAD_TIMEOUT_S; the first try of each round may also restart the client, within account_recover's
+    restart guard); after TRIES_BEFORE_WAIT failed tries in a row, alerted, a wait (WAIT_NO_MAINTENANCE_S or
+    WAIT_NO_VPN_S; to :10 or :40 in a maintenance), then the next round. Maintenance seen and no game window left: no
+    more tries in that round (only its first one starts the client). True once in the game (GameRestarted when the
+    client was started again on the way); False only when the client was started here but its login didn't get in."""
+    import maintenance   # (the game's "cannot access the game" popup: closed, then on as below)
     fails, tries, round_start = 0, 0, time.time()   # (tries: in this round)
     while True:
         first = tries == 0
@@ -358,9 +337,8 @@ def ensure_in_game(hwnd, log=print):
             elif hwnd is None or sr.grab(hwnd) is None:
                 hwnd = _game_window()
             if hwnd is None and (first or popup):
-                # (no game at all: closed, or a restart in a maintenance couldn't start it again; the Mac, 2026-10-15:
-                # nothing started it then, every try failed on the missing window): started through the launcher, once
-                # a round (account_recover's own 30-minute guard), and after its popup (owner, 2026-12-17)
+                # (no game at all: closed, or a restart in a maintenance couldn't start it again): started through the
+                # launcher, once a round, and after its popup (owner, 2026-12-17)
                 new = restart_client("the game showed its popup" if popup else "the game isn't open", log)
                 if new is not None:
                     return _login_try(new, log, may_restart=False) and _restarted(log)
@@ -404,20 +382,17 @@ def ensure_in_game(hwnd, log=print):
 
 
 TARGET_CHANNEL = [None]        # the channel the next login picks instead of LOGIN_CHANNEL (the lone buyer logging in for
-                               # a buy order; owner, 2026-11-25: "you just directly choose the channel you are suppose
-                               # to instead of just channel 18. and if you can't get into that channel you just pick a
-                               # random channel then when in the maps you try to switch to that channel")
+                               # a buy order), or a random one when it can't be picked (owner, 2026-11-25)
 LOGOUT_BELOW_CHANGE = 4 * 26   # the game menu's LOGOUT, its fifth item, under CHANGE CHANNEL (channel.CHANGE_ITEM)
 BACK_BUTTON = (250, 610)       # the character and the world screens' Back, the same place on both
 
 
 def logout(hwnd, log=print):
-    """Out of the game to its first login page (owner, 2026-11-25, the lone buyer holding nothing: "at the login on the
-    client step while idling. so just right after you press play on launcher and it loads to the login page"): the game
+    """Out of the game to its first login page, where the lone buyer holding nothing idles (owner, 2026-11-25): the game
     menu's LOGOUT and the OK of "Are you sure you want to logout?" (the character screen ~3 s later), its Back (the
     world screen), Back again and the OK of "Return to the login screen?". ensure_in_game goes back in from there
-    (:8 that day: 11 s, the passport still good, no launcher). True once the login page shows; False with a step not
-    seen (only a box that says logout, or return to the login screen, gets its OK)."""
+    (11 s, no launcher, while the passport is still good). True once the login page shows; False with a step not seen
+    (only a box that says logout, or return to the login screen, gets its OK)."""
     import channel
     import room_crawler
     import store
@@ -425,7 +400,7 @@ def logout(hwnd, log=print):
     frame = sr.grab(hwnd)
     a = sr.find_anchor(frame)
     if a is not None and store.is_own_store(frame, a):
-        # (Esc on our own store asks "close your store?", which no step here answers: :8, 2026-11-25 11:03)
+        # (Esc on our own store asks "close your store?", which no step here answers)
         log("  logout: our store is open: not logging out (store.close_store closes it)")
         return False
     for _ in range(3):
@@ -494,14 +469,14 @@ def _at_login_server():
     try:
         import packet_shop
         return packet_shop.at_login_server()
-    except Exception:   # noqa: BLE001  (not known: the screen decides, as before)
+    except Exception:   # noqa: BLE001  (not known: the screen decides)
         return None
 
 
 def _close_launcher(log):
     """Linux, the game on its own display: the Nexon launcher (about 1 GB with its Chrome parts) closed once the game is
-    in a map (owner, 2026-11-22: "you don't need it when the game is running"; :5 kept scraping and changing channels
-    without it). Only this game's (its Wine prefix); a later sign-in opens it again (account_recover_mac)."""
+    in a map, which runs without it (owner, 2026-11-22). Only this game's (its Wine prefix); a later sign-in opens it
+    again (account_recover_mac)."""
     import os
     import sys
     if not (sys.platform.startswith("linux") and os.environ.get("MM_SANDBOX")):
@@ -516,13 +491,13 @@ def _close_launcher(log):
 def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     """One try: if the game is on its login screens, go through them into the game. True when in the game. The game's
     "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
-    from the new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks
-    behind the box). may_restart: stuck at the login, the client restarted once (else just False). stop_at="character":
-    True on reaching character select, nothing picked there (a new account has no character yet:
+    from the new game's screen, and GameRestarted once in; not fixed: False at once. may_restart: stuck at
+    the login, the client restarted once (else only when no login screen showed: noshow_restart_ok).
+    stop_at="character": True on reaching character select, nothing picked there (a new account has no character yet:
     new-to-fm/to_character_select.py)."""
     deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
     lost, clicked, box, login_at = 0, {}, False, LOGIN_BUTTON
-    char_at = None   # (character select since, its Select a character unanswered: a new account's, new_account.py)
+    char_at = None   # (when character select came up; None off it, or once the server answers "connecting")
 
     def may_click(what):   # (the same button not again within CLICK_AGAIN_S)
         if time.time() - clicked.get(what, 0.0) < CLICK_AGAIN_S:
@@ -535,9 +510,8 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
         ws = words(frame)
         text = " ".join(w for w, _, _ in ws)
         if account_block.says_blocked(text):
-            # (Nexon's "This ID has been permanently blocked" box over the login screen: first, as no click can help;
-            #  mini-5 :8, 2026-12-05 03:32-05:56, Login clicked under it every 10-15 s)
-            _blocked(hwnd, frame, text, log)
+            # (Nexon's "This ID has been permanently blocked" box over the login screen: first, as no click can help)
+            _blocked(frame, text, log)
         if connection_lost(text):
             # (the owner, 2026-11-15: click OK and sign in again, or restart through the launcher: OK first, as it's
             # quick; the box back again means the login itself fails (a passport already used?): a fresh sign-in)
@@ -583,18 +557,16 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
                 import chat_box
                 chat_box.keep_minimized(hwnd, log, wait_s=10)   # (a login opens it; owner, 2026-10-13: always minimized)
                 import quick_slots
-                quick_slots.keep_hidden(hwnd, log, wait_s=3)   # (a login shows them; owner, 2026-12-01: "just like
-                #                                                 closing the chatbox you should close this too")
+                quick_slots.keep_hidden(hwnd, log, wait_s=3)   # (a login shows them; owner, 2026-12-01)
                 _close_launcher(log)
                 import new_account
-                new_account.mark_in_game()   # (a character here: never a new-to-fm run on this display)
+                new_account.mark_in_game()   # (a character: no new-to-fm run for this account on this display)
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")
                 return True
             if may_click("front"):
-                # (nothing of the game's seen: maybe another window over it. 2026-12-01 02:38 on :6, after PLAY: the game
-                #  sat at its login server under the launcher, every look read the launcher, 5 tries of 120 s, till the
-                #  login server dropped it ("You have been disconnected from the login server") at 02:54)
+                # (nothing of the game's seen: maybe another window over it, as the launcher after PLAY, :6 2026-12-01,
+                #  where every look read the launcher till the login server dropped the game)
                 try:
                     sr.bring_to_front(hwnd)
                 except Exception:   # noqa: BLE001  (not in front: the next look tries again)
@@ -604,11 +576,8 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
         if now != last:
             log(f"  login: on the {now} screen ({_hms()})")
         if last is None:
-            # On the login screens the channel and place known before are gone (the login puts us on LOGIN_CHANNEL
-            # or the first one lit, on another map): forget them now, whether or not this call gets back into the
-            # game, so the next channel read is a fresh read, not a "mismatch" that stops every later pass (code
-            # review 2026-10-11, login.py:58; reset as soon as a login screen is seen: the 120 s can run out
-            # while the character loads).
+            # As soon as a login screen is seen, whether or not this call gets back into the game: the 120 s can run
+            # out while the character loads.
             _forget_place()
         last = now
         if now == "login":
@@ -627,8 +596,8 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
             if w and may_click(now):
                 sr.click(hwnd, w[1], w[2])
         if find(ws, lambda t: "connecting" in t):
-            # (a step taken, the server answering, on any screen: no more clicks. The character screen kept "Connecting
-            # to server" for 15 s+ after a game was ended outright, 2026-11-13 03:08-03:10)
+            # (a step taken, the server answering, on any screen: no more clicks. A double-click on another channel
+            # every 2.5 s kept it "Connecting to server" for 2 min, 2026-11-12)
             if not connecting:
                 log("  login: connecting to the server; waiting")
             connecting, char_at = True, None
@@ -638,18 +607,8 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
         if now != "character":
             char_at = None
         if now == "channels":
-            if find(ws, lambda t: "connecting" in t):
-                # (a channel picked already, the server answering: no more clicks. A double-click on another channel
-                # every 2.5 s kept it "Connecting to server" for 2 min, 18 and 2 picked in turn, 2026-11-12 19:28)
-                if not connecting:
-                    log("  login: connecting to the server; waiting")
-                connecting = True
-                time.sleep(1.0)
-                continue
-            connecting = False
-            # (another world's channels listed, as a new account's client opens: its WORLD tab first. A new account on
-            #  work-1 :5 went straight to ZENITH's CH.1 and its character was made there, 2026-12-03; owner: "you ended
-            #  up not choosing windia as the world")
+            # (another world's channels listed, as a new account's client opens: its WORLD tab first. A new account's
+            #  character was made in ZENITH, work-1 :5, 2026-12-03)
             shown = selected_world(ws)
             if shown and shown != WORLD:
                 w = find(ws, lambda t: t == WORLD)
@@ -677,14 +636,13 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
         elif now == "character":
             if stop_at == "character":
                 return True
+            import new_account
             if char_at is None:
                 char_at = time.time()
-                deadline = max(deadline, char_at + new_account_after_s() + 15)
-            import new_account
+                deadline = max(deadline, char_at + new_account.NEW_ACCOUNT_AFTER_S + 15)
             if new_account.wanted():
-                # (this display never had a character: Create a character at once, no Select a character first; owner,
-                #  2026-12-16: "there is no character so why does it keep clicking select character. it should directly
-                #  click new character create"; until then 45 s of Select a character unanswered, Mini-2 :9)
+                # (this account has no character here: Create a character at once, no Select a character first; owner,
+                #  2026-12-16)
                 new_account.make(log)
                 raise GameRestarted("a new character was made and walked to the Free Market (new_account.py)")
             w = find(ws, lambda t: t.startswith("select"), right_of=700)

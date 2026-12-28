@@ -1,6 +1,5 @@
 """Live: storage (storage.py) on this display, its runner stopped first: the Storage Keeper's window opened, the items
-given stored or taken out, or the rules' step for now (storage_policy.tick), the window closed (owner, 2026-12-10: "see
-if you got all of that can replicate it"; the rules for when).
+given stored or taken out, or the rules' step for now (storage_policy.tick), the window closed.
 
     MM_DISPLAY=:8 linux/own_display.sh .venv/bin/python tests/storage_live.py show
     MM_DISPLAY=:8 linux/own_display.sh .venv/bin/python tests/storage_live.py put <item_id> [<item_id> ...]

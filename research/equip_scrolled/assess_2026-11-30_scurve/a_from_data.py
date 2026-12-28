@@ -1,6 +1,5 @@
-"""A per kind straight from the data, no replay (owner, 2026-12-01: "see without anything else if there is a way for us to
-simply and intuitively set what A should be for each category with only market data and our trades data. and fair
-pricing data").
+"""A per kind straight from the data, no replay (owner, 2026-12-01: can A be set simply and intuitively for each category
+from only the market's data, our trades and the fair).
 
     MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python a_from_data.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
@@ -11,7 +10,6 @@ ceiling x N / (N + A) follows it (least squares, each lot weighted by its mesos 
 half the ceiling comes back. Our own trades are laid beside it as a check.
 """
 import numpy as np
-import flat_cost_all_kinds as FC
 import tabs_basic as TB
 import speed_fit as SF
 SS = TB.SS
@@ -89,9 +87,9 @@ if __name__ == "__main__":
         plot[NAMES[ki]] = g
     json.dump(plot, open("a_plot.json", "w")); print("\n" + json.dumps(plot))
 
-    # ALL THE DATA, lot by lot, no N groups (owner, 2026-12-01: "do this A fit using all the item quotes and sales data we
-    # have in the entirety of all time period ... A values in average and 25 percentile"): the average by least squares,
-    # the 25th percentile by the quantile's own loss (a lot under the curve costs 0.75 per point, over it 0.25)
+    # ALL THE DATA, lot by lot, no N groups (owner, 2026-12-01: A on the average and on the 25th percentile, over the whole
+    # period): the average by least squares, the 25th percentile by the quantile's own loss (a lot under the curve costs
+    # 0.75 per point, over it 0.25)
     def fit_q(n, rec, w, q=0.25):
         loss = {a: float((w * np.where((r := rec - np.where(n + a > 0, n / np.maximum(n + a, 1e-12), 1.0)) >= 0, q * r, (q - 1) * r)).sum()) for a in AG + (100, 150)}
         return min(loss, key=loss.get)

@@ -1,14 +1,14 @@
-"""The fight's first swing, by the machine's own pace (new-to-fm/maple_island.py: swing_now, screen_closing; owner,
-2026-12-10, mini-8 :7: "the character still runs into the snail a little too much ... adjust the logic a touch to make it
-not run into the mob as often"). That run's first hits landed at 48 px median (21 of 48 under 40; ~65 meant): its swing's
-message came 0.16 s after the deciding look, not ATTACK_LEAD_S's 0.12, and with looks ~0.15 s apart a walk in closed
-~23 px between two, past the 80 px cap at one and too near at the next (83, then 48).
+"""The fight's first swing, by the machine's own pace (new-to-fm/maple_island.py: swing_now, screen_closing), so that the
+character runs into the mob less (owner, 2026-12-10, mini-8 :7). There the first hits landed at 48 px median (~65 meant):
+the swing's message came 0.16 s after the deciding look, not ATTACK_LEAD_S's 0.12, and with looks ~0.15 s apart a walk in
+closed ~23 px between two, past the 80 px cap at one and too near at the next.
 
     python tests/test_island_approach.py      ends with FAILURES: n
 """
 import os
 import sys
 import warnings
+from conclude import conclude
 
 warnings.filterwarnings("ignore")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,10 +50,4 @@ checks = [
      mi.screen_closing([(0.0, 150), (0.2, 95)]) <= mi.CLOSING_MAX, True),
 ]
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

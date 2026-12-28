@@ -1,5 +1,5 @@
 """A check of lean_offers.py's lots against the database itself: the same offers built with the seller's identity (owner,
-2026-12-01: "re-assess the calculation you did or approach and data used to make sure it is correct before doing so").
+2026-12-01: make sure the approach and the data are correct first).
 
     <repo>/.venv-research/bin/python exact_lots.py <repo> <cache dir with all_offers.pkl>
 

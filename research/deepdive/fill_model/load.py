@@ -5,7 +5,6 @@ Read-only: opens research.db with mode=ro. Times are converted with julianday() 
 import os
 import sqlite3
 
-import numpy as np
 import pandas as pd
 
 DB = "file:/Users/sallyliu/MapleMarket/central/research.db?mode=ro"

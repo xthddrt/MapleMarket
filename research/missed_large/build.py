@@ -33,11 +33,11 @@ print("deals", len(deals), collections.Counter(d["src"] for d in deals), "seller
 # --- the two days of room visits
 WIN = {}
 for name in ("crawls_1209", "crawls_25h"):
-    vis = collections.defaultdict(lambda: array("d")); inst = {}; hours = collections.defaultdict(set); nvis = collections.Counter(); w0 = w1 = None
+    vis = collections.defaultdict(lambda: array("d")); inst = {}; hours = collections.defaultdict(set); nvis = collections.Counter(); w1 = None
     for r in csv.reader(gzip.open(D + name + ".csv.gz", "rt", newline="")):
         if r[0] == "C":
             t = ts(r[2]); vis[(int(r[4]), int(r[5]))].append(t); h = int(t // 3600); hours[h].add(r[10]); nvis[h] += 1
-            w0 = t if w0 is None else min(w0, t); w1 = t if w1 is None else max(w1, t)
+            w1 = t if w1 is None else max(w1, t)
         elif r[3] and r[4]:
             inst[(int(r[1]), int(r[3]), int(r[4]))] = [int(r[2]), r[5], ts(r[6]), ts(r[7]), int(r[8]), array("d", [ts(x) for x in r[9].split("|")[:16] if x])]
     gaps = collections.defaultdict(lambda: [0] * 41)

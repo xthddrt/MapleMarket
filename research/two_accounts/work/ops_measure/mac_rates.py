@@ -9,14 +9,12 @@ for i,g in enumerate(gaps):
     if g>600: seg_end.append(act[i]); seg_start.append(act[i+1])
 seg_end.append(act[-1])
 segs=pd.DataFrame({'a':seg_start,'b':seg_end}); segs['h']=(segs.b-segs.a).dt.total_seconds()/3600
-# stale minutes: each stale alert/stale2 event marks the surrounding 5 minutes... better: mark minutes with stale events
 st=e[e.k.isin(['stale','stale2'])].t
-stale_min=set(st.dt.floor('min'))
 # active minutes
 am=set()
 for a,b in zip(segs.a,segs.b):
     for m in pd.date_range(pd.Timestamp(a).floor('min'), pd.Timestamp(b).floor('min'), freq='min'): am.add(m)
-# stale: a minute is stale if within a run of stale events (gap<=6 min between consecutive stale events)
+# stale: a minute is stale if within a run of stale events (gap<=15 min between consecutive stale events)
 stv=st.sort_values().values
 stale_set=set()
 for i in range(len(stv)):
@@ -29,7 +27,6 @@ def summarize(lo,hi,label):
     n=((o.t>=lo)&(o.t<hi)).sum()
     fresh_h=(len(A)-len(S))/60
     print(f'{label}: active {len(A)/60:.1f} h, stale-feed {len(S)/60:.1f} h, fresh {fresh_h:.1f} h, orders {n}, per fresh h {n/max(fresh_h,1e-9):.2f}')
-    return len(A)/60, fresh_h, n
 summarize(pd.Timestamp('2026-10-11 22:00'), pd.Timestamp('2026-10-15'), 'since orders began (Oct11 22:00 MT)')
 for d0,d1 in [('2026-10-11 22:00','2026-10-12 00:00'),('2026-10-12 00:00','2026-10-13 00:00'),('2026-10-13 00:00','2026-10-14 00:00')]:
     summarize(pd.Timestamp(d0),pd.Timestamp(d1),d0[:10])

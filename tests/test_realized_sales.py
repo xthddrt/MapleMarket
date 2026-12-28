@@ -1,7 +1,6 @@
-"""Every sale of our stores kept for good on the server with its exact variant, cuts and discount (owner, 2026-12-15: "i
-want to make sure we are saving this realized trades with the item exact variant or item itself and number of cuts and
-total discount %"): buyers.realized_rows, keep_realized, realized; buyer_report.with_cuts' key, blend and full price; the
-server's own path, a report in and the table out. No game, no network.
+"""Every sale of our stores kept for good on the server with its exact variant, cuts and discount (owner, 2026-12-15):
+buyers.realized_rows, keep_realized, realized; buyer_report.with_cuts' key, blend and full price; the server's own path, a
+report in and the table out. No game, no network.
 
     python tests/test_realized_sales.py      ends with FAILURES: n
 """
@@ -10,6 +9,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP = tempfile.mkdtemp(prefix="mm_realized_")
@@ -50,7 +50,6 @@ checks.append(("with_cuts: the copy's key, blend, full price, cuts and its own h
                [[KEY[A], 1_000_400, 999_999, 1, 0.65], [str(SCROLL), 200_300, 199_999, None, None], [None] * 5]))
 
 # ---------- the server's side ----------
-os.makedirs(TMP, exist_ok=True)
 db = sqlite3.connect(os.environ["MARKET_DB"])
 db.executescript("CREATE TABLE game_items (item_id INTEGER, category TEXT, is_cash INTEGER);"
                  "CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT);"
@@ -83,6 +82,7 @@ first["buys"].insert(0, {"at": "2026-12-13T12:00:00Z", "item_id": SCROLL, "units
 first["sales"].insert(0, early)
 ops.execute("INSERT INTO realized_sales (account, sold_at, item_id, n, saved_at) VALUES ('Other', '2026-12-15T07:45:59Z', 1, 0, 'x')")
 ops.commit()
+cs.DB, cs.own_sales.add = db, lambda *a: 0   # (our sales into the market's: tests/test_own_sales.py)
 cols = lambda rs, *c: [[r[k] for k in c] for r in rs]   # noqa: E731
 report = lambda b: (buyers.report(ops, b), cs.keep_realized(b), buyers.realized(ops)["sales"])[2]   # noqa: E731
 R = report(first)
@@ -127,10 +127,4 @@ try:
 finally:
     buyers.realized_rows = keep
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {g!r} want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

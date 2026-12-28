@@ -1,4 +1,4 @@
-import json, bisect, numpy as np, collections
+import json, numpy as np
 D = "/tmp/claude-1000/s/661459137565/scratchpad/nochance/"
 ALL = json.load(open(D + "feat.json")); R = [r for r in ALL if not r["live"]]
 keys = {r["key"] for r in R}

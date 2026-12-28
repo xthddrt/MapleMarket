@@ -54,7 +54,7 @@ def main():
     H = pd.DataFrame({'n': nh, 'scans': scans, 'cheap': cheap}).fillna(0)
     H = H[(H.index >= FROM_H) & (H.index < len(hours) - 1) & (H.n > 0)]
     per_scan = H.groupby('n').apply(lambda g: g.cheap.sum() / g.scans.sum())
-    scans_per_machine_h = float(H[H.n >= 2].scans.sum() / (H[H.n >= 2].n * 1).sum())   # (n = 1 hours ran slow)
+    scans_per_machine_h = float(H[H.n >= 2].scans.sum() / H[H.n >= 2].n.sum())   # (n = 1 hours ran slow)
     curve = {int(n): float(n * scans_per_machine_h * per_scan[n]) for n in per_scan.index}   # cheap sightings / h
     nbar = float(H.n.mean())
     # (owner, 2026-10-17: model the setup we run, 2 scrapers: each hour's machines that really scraped, so the LP can take

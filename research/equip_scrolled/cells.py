@@ -151,7 +151,7 @@ class Data:
             by[(rows[i]["item"], rows[i]["cell"])].append(i)
         self.sc = [None] * n      # (log10 prices, ages ms, same seller, same serial, sale index) of the cell's earlier sales, oldest first
         # (each cell's rows are in time order: the earlier sales are a prefix; sellers and serials as numbers, to compare
-        #  them all at once: the same arrays, 27 s -> a few)
+        #  them all at once)
         sn, cn = {}, {}
         seller = np.array([sn.setdefault(r["seller"], len(sn)) for r in rows])
         serial = np.array([cn.setdefault(r["serial"], len(cn)) for r in rows])

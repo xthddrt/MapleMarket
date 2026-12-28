@@ -1,6 +1,6 @@
-"""linux/shift_follow.sh after a reboot (owner, 2026-12-17: "lets set it up auto restart everything after a reboot"): a
-display started this shift but before this login is started again; one started since the login and down again is left as it
-is (stopped by hand, or crashed past its keeper); held ones stay down. Dry runs with made-up shifts: nothing starts.
+"""linux/shift_follow.sh after a reboot (owner, 2026-12-17): a display started this shift but before this login is
+started again; one started since the login and down again is left as it is (stopped by hand, or crashed past its keeper);
+held ones stay down. Dry runs with made-up shifts: nothing starts.
 
     python tests/test_shift_follow_reboot.py      ends with FAILURES: n
 """

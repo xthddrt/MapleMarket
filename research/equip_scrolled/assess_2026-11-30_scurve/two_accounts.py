@@ -1,6 +1,5 @@
 """The floor cost of a buy with TWO accounts that take turns: one stands as the store, the other serves every buy order,
-and they swap (owner, 2026-12-01: "say there is actually two accounts ... one buy all the buy order for a while then one
-store set up and the other swap. what will be the C cost for buy trips and store listing cost then").
+and they swap (owner, 2026-12-01: what do buy trips and store slots cost then?).
 
     <repo>/.venv-research/bin/python two_accounts.py [<the buyer's logs folder>]
 

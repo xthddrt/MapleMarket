@@ -1,5 +1,4 @@
-"""/api/rows (market_rows.py) and tools/fetch_rows.py (owner, 2026-12-09: "can we not build the server so it is robust in
-that way so we don't have to pull all each time", "dont limit me"): any window and any items, streamed; a local
+"""/api/rows (market_rows.py) and tools/fetch_rows.py (owner, 2026-12-09): any window and any items, streamed; a local
 database that mirrors the server's window for its items however often it is fetched, after reads are deleted on the
 server and its sales numbered again; a stream cut off keeps whole reads only; the keep-alive lines; the token. A made-up
 central database in a temp folder, the server on 127.0.0.1.
@@ -15,6 +14,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+from conclude import conclude
 
 TMP = tempfile.mkdtemp(prefix="mm_rows_")
 os.environ["MARKET_ROOT"] = TMP
@@ -213,9 +213,4 @@ checks.append(("times: -7d back from --to; an ISO time with no zone in this PC's
 checks.append(("the server's own reads untouched", db.execute("SELECT count(*) FROM scans").fetchone()[0], 5))
 
 srv.shutdown()
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"\n      got  {got!r}\n      want {want!r}")
-print(f"FAILURES: {fails}")
+conclude(checks)

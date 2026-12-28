@@ -1,7 +1,7 @@
 """Download a copy of the central database (every machine's data, as the server holds it) to
 central/central.db, with this PC's upload token (config.local.json): any scraping PC can query all the data
-locally, without the website PC's SSH key. Screenshots are not included (deploy/fetch_central.py --images,
-on the website PC). Read-only on the server: it takes a consistent SQLite backup and sends it.
+locally, without the website PC's SSH key. No shop screenshots: the server has kept none since 2026-11-24.
+Read-only on the server: it takes a consistent SQLite backup and sends it.
 
     python deploy/pull_central.py
     python deploy/pull_central.py --to some/other.db

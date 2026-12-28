@@ -22,7 +22,8 @@ for ch, g in st.groupby("ch"):
     if len(c) < 10: continue
     t, x = np.array([a for a, _ in c]), np.array([b for _, b in c], float)
     seg = np.r_[0, np.cumsum(x[1:] < np.maximum.accumulate(x)[:-1] - 3000)]   # (the newest id falls by thousands: a maintenance)
-    # (a fall inside a segment's running max only counts when it stays down: take the segment by the running max per segment)
+    # (the running max never starts over: after a fall each look is a segment of its own, too short to give its stores
+    # an age, until the ids are back within 3000 of the old highest)
     for s in np.unique(seg):
         m = seg == s
         ts, xs = t[m], np.maximum.accumulate(x[m])

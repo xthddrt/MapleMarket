@@ -1,6 +1,6 @@
 """Traffic: the other people inside a store when our scraper opened it (a snapshot = visits an hour x seconds a visit),
 by channel, room and place; simple models fitted on the first 60% of the days, scored on the rest."""
-import json, sys, collections, warnings
+import json, sys, warnings
 import numpy as np, pandas as pd
 warnings.simplefilter("ignore")
 S = sys.argv[1]
@@ -14,7 +14,6 @@ for l in open(S + "/visits.jsonl"):
 d = pd.DataFrame(rows, columns=["t", "ch", "room", "x", "y", "cap", "rows", "soldout", "O"]).sort_values("t")
 lk = pd.DataFrame([(l["ch"], l["room"], int(l["t"]), len(l["shops"])) for l in map(json.loads, open(S + "/looks2.jsonl"))], columns=["ch", "room", "t", "full"]).sort_values("t")
 d = pd.merge_asof(d, lk, on="t", by=["ch", "room"], direction="nearest", tolerance=1800)
-d["chfull"] = d.ch.map(lk.groupby("ch").full.mean())
 d["floor"] = d.y.map(NAME)
 d["lay"] = np.where(d.room.isin(A), "A", "B")
 d["dx"] = (d.x - np.where(d.lay == "A", 793, 50)).abs()

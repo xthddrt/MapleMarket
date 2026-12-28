@@ -1,5 +1,5 @@
-"""What our store's equipment really sold for against the champion fair (owner, 2026-12-01: "what equipments were
-previously selling for vs the fair we have now? how much of a discount was there on top of the already .98*fair").
+"""What our store's equipment really sold for against the champion fair, and how much of a discount that was on top of the
+0.98 x fair (owner, 2026-12-01).
 Every equipment buy of ours sold in the store: the store price (what it netted / 0.97) against the unified fair of its
 identical copies at the moment of the sale (our own stores' copies left out of the asks), and at the buy.
 

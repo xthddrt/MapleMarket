@@ -1,6 +1,5 @@
-"""A game message box during a walk (2026-11-19 07:05, :6): a missed rush into room 7 left "The room could not be
-found." open; it takes every key, so the careful way's walk_to_dot never moved and its taps grew 1.4x each time,
-30 of them: hours. Offline.
+"""A game message box during a walk (:6, 2026-11-19): a missed rush left "The room could not be found." open; it takes
+every key, so walk_to_dot never moved and its 30 taps grew 1.4x each time: hours. Offline.
 - walk_to_dot closes a box when the dot doesn't move, then walks on.
 - with nothing to close, the taps stop growing at TAP_MAX_S and the walk gives up in seconds, not hours.
 - room_crawler.INFO_BOX lets the box's OK close "The room could not be found." (if Esc doesn't).

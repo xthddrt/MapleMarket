@@ -1,5 +1,5 @@
 # Shared helpers for the pace scripts: the deals with the flags used everywhere, ranges, the earlier model.
-import sys, json, math, random, collections
+import sys, json, math, random
 sys.path.insert(0, "/home/bob/MapleMarket/research/missed_large"); from ml import *
 OUT = D + "agents/pace/"
 NOW = ts("2026-12-13T19:25:00Z")

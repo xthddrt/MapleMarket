@@ -1,6 +1,6 @@
 # Large deals of the last 7 days: every offer the buy rule takes with 250k+ expected profit, and what became of it.
-import json, sys, collections, re
-from datetime import datetime, timedelta, timezone
+import json, sys, collections
+from datetime import datetime, timedelta
 sys.path.insert(0, "/home/bob/MapleMarket/.claude/worktrees/four-fair")
 import buy_rule
 D = "/home/bob/missed-large-2026-12-13/"

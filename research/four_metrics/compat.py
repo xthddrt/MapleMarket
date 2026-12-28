@@ -1,6 +1,6 @@
 """Old and new equip_feed.price on the old-shape (live) and new-shape equipment tables: no crash either way, old code
 blind to the new keys.   python compat.py <old equip_feed.py> <new checkout> <live table> <new table>"""
-import importlib.util, json, statistics, sys
+import importlib.util, json, sys
 old_py, new_dir, live_path, new_path = sys.argv[1:5]
 sys.path.insert(0, new_dir)
 import equip_feed as NEW

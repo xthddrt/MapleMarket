@@ -1,5 +1,5 @@
 """patch_check.py: a game version packet_numbers.py doesn't know is told to this PC's Claude session once (owner,
-2026-12-17: "yes build it"). Stand-in displays, session and keyboard in a folder of its own; nothing real is read or told.
+2026-12-17). Stand-in displays, session and keyboard in a folder of its own; nothing real is read or told.
 
     .venv/bin/python tests/test_patch_check.py      ends with FAILURES: n
 """
@@ -183,3 +183,4 @@ pc.time.time = T_old
 check("a new version while it waits: told once, READ_MIN after the alert, then gone",
       len(got) == 1 and 0 <= got[0] - 600 - pc.READ_MIN * 60 <= 120 and now[0] - start < pc.SETTLE_MIN * 60 + 120, (got, now[0] - start))
 print("FAILURES:", bad)
+sys.exit(1 if bad else 0)

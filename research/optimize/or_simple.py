@@ -1,7 +1,6 @@
-"""The simplest LP for the buy / sell decision, built to be re-run on any future snapshot (owner, 2026-10-16: "make the
-LP as simplified ... as possible so that it is generalizable ... but in its maximal simplify state, I want it to give
-as close of a recommendation to what it did"). Each optional piece (OPTS) is switched on only if it moves today's
-answer (or_simplify.py measures that against the full model, or_lp.py).
+"""The simplest LP for the buy / sell decision, built to be re-run on any future snapshot (owner, 2026-10-16: as simple and
+general as possible, its answer as close as possible to the full model's). Each optional piece (DEFAULT) is on only if
+it moves the answer (or_simplify.py measures that against the full model, or_lp.py).
 
 Inputs (all from one snapshot; nothing hard-wired to today's items or prices):
     F_i         each item's fair (median over the hours used)
@@ -13,14 +12,15 @@ Inputs (all from one snapshot; nothing hard-wired to today's items or prices):
     S, SLOTS, OPEN, FEE, M      shops, slots per shop, the share of hours open, the store's fee, mesos
 
 The LP (per hour, steady state):
-    max  sum_i,r y_ir lam_i(r) r F_i (1 - FEE)  -  sum_c q_c p_c
+    max  sum_i,r y_ir lam_i(r) r F_i (1 - FEE)  -  sum_c q_c p_c (1 + pi)      (pi: what a mesos earns elsewhere)
     s.t. q_c <= T_c V                                   deals seen
          sum_{c in i} q_c = sum_r y_ir lam_i(r)        each item: bought = sold
          sum_i,r y_ir <= SLOTS x OPEN x S              store slots
-         sum_{r'>=r} y_ir' lam_i(r') <= Dem_i(r)       (OPTS 'demand') no more than the item's buyers at >= our price
-         sum_c q_c p_c <= sum y lam r F (1 - FEE)       (OPTS 'cash') purchases paid from sales
-         mesos tied up <= M                             (OPTS 'capital')
-Outputs per item: r (the list price / fair it is kept at) and b (the buy cut-off / fair: the flow-balance dual / F).
+         sum_{r'>=r} y_ir' lam_i(r') <= Dem_i(r)       ('demand') no more than the item's buyers at >= our price
+         sum_c q_c p_c <= sum y lam r F (1 - FEE)       ('cash') purchases paid from sales
+         mesos tied up <= M                             ('capital')
+Outputs per item: r (the list price / fair it is kept at) and b (the buy cut-off / fair: the flow-balance dual /
+(F (1 + pi)); with 'capital' on, that row's price x work_h is added to pi).
 
     .venv-research/Scripts/python.exe research/optimize/or_simple.py
 """
@@ -164,7 +164,6 @@ def solve(**kw):
     res = linprog(c, A_ub=A_ub, b_ub=np.array(Bv), A_eq=A_eq, b_eq=np.zeros(len(items)), bounds=bounds, method='highs')
     assert res.status == 0, res.message
     x, mu = res.x, res.eqlin.marginals
-    pi_cash = -res.ineqlin.marginals[len(Bv) - 1] if o['cash'] and not o['capital'] else 0.0
     rho = -res.ineqlin.marginals[cap_row] if cap_row is not None else 0.0   # (mesos/h per mesos tied: the cash's price)
     rows = []
     for j, k in enumerate(items):

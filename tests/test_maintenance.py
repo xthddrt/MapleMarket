@@ -5,6 +5,7 @@ maintenance popup, its "close" button found (never "website"). Offline: the pict
 """
 import os
 import sys
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2  # noqa: E402
@@ -18,9 +19,4 @@ words = [t for _, t, _ in res or []]
 checks = [("the recorded popup reads as maintenance", maintenance.says_maintenance(" ".join(words)), True),
           ("its close button is read", any(maintenance._letters(t) == "close" for t in words), True),
           ("an ordinary login box doesn't", maintenance.says_maintenance("That ID is already logged in. OK"), False)]
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -76,6 +76,3 @@ j = pd.concat([a.rename('mine'), b.rename('engine')], axis=1).fillna(0)
 d = j[(j.mine - j.engine).abs() > 1e-9]
 print(MODE, "my fills", len(mf), "units", mf.units.sum(), "| engine fills", len(F), "units", F.units.sum(), "| differing (lot,sale):", len(d))
 print(d.head(20).to_string())
-# queue left compare
-if MODE == 'engine':
-    ql = {(l, e['epoch']): e.get('ql', e['q_ahead']) for l, es in eps_by.items() for e in es}

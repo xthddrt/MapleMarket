@@ -14,7 +14,6 @@ for label, f in (('sales', 'equip_sales.pkl'), ('quotes', 'equip_quotes.pkl')):
     e = e[e.groupby('item_name').lp.transform('size') >= 20]
     sg = lambda x: np.sign(x).astype(int)
     e['r_total'] = sg(e.d_total); e['r_primary'] = sg(e.d_primary); e['r_attack'] = sg(e.att)
-    e['r_def'] = sg(e.deltas.str.contains('weapon_def') * 0 + e.d_total - e.d_primary)  # non-primary part
     e['r_hybrid'] = np.where(e.cls == 'weapon', e.r_attack, np.where(e.cls == 'shield', e.r_total, e.r_primary))
     rows = []
     for c in ['weapon', 'shield', 'armor', 'accessory', 'gloves']:

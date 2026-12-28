@@ -1,5 +1,4 @@
-"""The 0.80 cap on OUR LIST PRICE instead of on the base (owner, 2026-11-28: "the 0.8 cap is suppose to be for what final
-listed price / buy price minimum discount is"):
+"""The 0.80 cap on OUR LIST PRICE instead of on the base (owner, 2026-11-28):
   bid = min(S(base) x base, 0.80 x our day-one list price),   S never over 1 (no bid over the base itself)
 S refitted at the cheapest 2% of the mesos UNDER that per-lot cap (the pinball loss of min(S, 1, 0.8 x list / base)), on the
 lots of agree.py's pass (value 60k+). Against the same rules with the cap on the base (agree_score*.json curves).
@@ -108,8 +107,8 @@ if __name__ == "__main__":
                     off = d[~d.sale]
                     keep = off.groupby("key", group_keys=False)[list(d.columns)].apply(lambda g: g.nsmallest(max(1, int(np.ceil(len(g) * 0.25))), "r"))
                     d = pd.concat([d[d.sale], keep]); d = d[(d.F >= EF.MIN_FAIR) & d.list.notna()]
-                    c = fit_listcap(np.log10(d.base.values), d.r.values, d.w.values, (LCAP * d.list / d.base).values)
                     sl = (LCAP * d.list / d.base).values
+                    c = fit_listcap(np.log10(d.base.values), d.r.values, d.w.values, sl)
                     c["lots"], c["cap_over_base"] = len(d), [round(float(v), 2) for v in np.percentile(sl, [10, 50, 90])]
                 r = judge(m, h, a, c, mode, rows)
                 out[f"{m}_h{h}_a{a}_{mode}"] = r

@@ -9,7 +9,6 @@ Options via env: CR_NTRIM=1 -> sigma's n counted after trimming (default: before
 """
 import math
 import os
-import pickle
 import sqlite3
 import sys
 
@@ -162,7 +161,7 @@ class Key:
 
 
 # ------------------------------------------------------------------ simulation
-def simulate(d, key, verbose=True):
+def simulate(d, key):
     k = Key(d, key)
     buys = []
     # usable scans inside the window: buy candidates are this key's liftable observations
@@ -190,7 +189,7 @@ def simulate(d, key, verbose=True):
                     realized=0.0, leftover_units=0, leftover_cost=0.0, leftover_mark=0.0, net=0.0), [], [], []
     # displaced sales
     lifts =[(b["quote_id"], b["t"], b["units"], b["qty_items"]) for b in buys]
-    disp = quote_book.displaced_sales(k.sl, d["ev"], lifts) if lifts else {}
+    disp = quote_book.displaced_sales(k.sl, d["ev"], lifts)
     # lots and their epochs (fair / book with all lifts made before the epoch start)
     buy_t = {b["lineage"]: b["t"] for b in buys}
     lots = []
@@ -227,7 +226,7 @@ def simulate(d, key, verbose=True):
             if L["b"]["ch"] != sr.channel:
                 continue
             ep = next((E for E in L["epochs"] if E["start"] <= sr.mid < E["start"] + REPRICE), None)
-            if ep is None or sr.mid < L["epochs"][0]["start"]:
+            if ep is None:
                 continue
             if sr.pe >= ep["ask"]:
                 qual.append((L, ep))
@@ -244,8 +243,6 @@ def simulate(d, key, verbose=True):
             if avail <= 0:
                 continue
             u = min(L["left"], avail)
-            if u <= 0:
-                continue
             L["left"] -= u
             rem -= u
             given += u
@@ -287,7 +284,7 @@ if __name__ == "__main__":
         res, buys, fills, lots = simulate(d, key)
         rows.append(res)
         for b in buys:
-            allb.append(dict(key=key, **{k: v for k, v in b.items()}))
+            allb.append(dict(key=key, **b))
         for f in fills:
             allf.append(dict(key=key, **f))
         print(f"\n=== {key} {res['name']} ({res['universe']}) ===")

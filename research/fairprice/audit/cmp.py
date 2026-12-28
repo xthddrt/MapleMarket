@@ -1,4 +1,4 @@
-import sys, pandas as pd, numpy as np
+import sys, pandas as pd
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/fairprice/harness')
 import evaluate as E
 O = '/Users/sallyliu/MapleMarket/research/fairprice/harness/outputs'
@@ -25,7 +25,7 @@ for ref in ['B2_spec_blend', 'hier2_smoothest', names[0]]:
         b = E._bootstrap(S[n], Sr)
         T.loc[f'vs {ref} meanAE [CI]', n] = f"{b['mean_diff']:+.4f} [{b['ci_lo']:+.4f},{b['ci_hi']:+.4f}]"
         m = S[n][['sale_id','key','is80']].merge(Sr[['sale_id','is80']], on='sale_id', suffixes=('','_b'))
-        m = m.rename(columns={'is80':'e'}).assign(e=lambda d: d.e)  # reuse bootstrap on IS80 as "|e|"
+        m = m.rename(columns={'is80':'e'})  # reuse bootstrap on IS80 as "|e|"
         a = m[['sale_id','key','e']]; bb = m[['sale_id','is80_b']].rename(columns={'is80_b':'e'})
         r = E._bootstrap(a, bb)
         T.loc[f'vs {ref} IS80 [CI]', n] = f"{r['mean_diff']:+.4f} [{r['ci_lo']:+.4f},{r['ci_hi']:+.4f}]"

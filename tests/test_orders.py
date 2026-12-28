@@ -1,8 +1,9 @@
 """Buy orders between the accounts (orders.py; owner, 2026-10-11): the central server's queue (post, the same offer
-not ordered twice, claim a whole room's orders for one trip, results, the pending count over HTTP, its poll held until an order comes), and a scraping
-PC without the mesos turning a buy into an order (buyer.on_page). In a temp folder, no game and no network beyond
-127.0.0.1. Prints each case and ends with "FAILURES: n"."""
+not ordered twice, claim a whole room's orders for one trip, results, the pending count over HTTP, its poll held until
+an order comes), and a scraping PC without the mesos turning a buy into an order (buyer.on_page). In a temp folder, no
+game and no network beyond 127.0.0.1. Ends with "FAILURES: n"."""
 import json, os, sys, tempfile, threading, time, urllib.request
+from conclude import conclude
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="mm_orders_")
@@ -24,13 +25,26 @@ def order(**kw):
     return o
 
 
-a = cs.post_orders({"orders": [order()]})["ids"]
-b = cs.post_orders({"orders": [order()]})["ids"]
+def post(**kw):
+    """One order posted: [its id], [None] for a blocked seller's."""
+    return cs.post_orders({"orders": [order(**kw)]})["ids"]
+
+
+def claim(machine, **kw):
+    return cs.claim_orders({"machine": machine, **kw})["orders"]
+
+
+def results(ids, result):
+    cs.order_results({"results": [{"id": i, "result": result} for i in ids]})
+
+
+a = post()
+b = post()
 checks.append(("the same offer posted twice (two PCs): one order", (len(a), a == b), (1, True)))
-c = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
-d = cs.post_orders({"orders": [order(channel=12, room=9, seller="Cy")]})["ids"]
+c = post(seller="Ann", slot=5, sign_x=900)
+d = post(channel=12, room=9, seller="Cy")
 checks.append(("three different offers: three orders", len({a[0], c[0], d[0]}), 3))
-# (owner, 2026-12-04: "skip all shops with that seller number": a name read under a blocked account number is never ordered)
+# (a name read under a blocked account number is never ordered (owner, 2026-12-04))
 import trade_items  # noqa: E402
 import sqlite3  # noqa: E402
 w = sqlite3.connect(cs.DB_PATH)
@@ -39,71 +53,65 @@ w.execute("INSERT INTO scans (scanned_at, channel, room, seller, seller_id) VALU
 w.commit()
 w.close()
 n0 = cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0]
-e = cs.post_orders({"orders": [order(channel=27, room=10, seller="Unpurrbanger", slot=1)]})["ids"]
+e = post(channel=27, room=10, seller="Unpurrbanger", slot=1)
 checks.append(("an offer from a blocked seller's shop: refused (no order, id None)",
                (e, cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0] - n0), ([None], 0)))
-got = cs.claim_orders({"machine": "desk2"})["orders"]
+got = claim("desk2")
 checks.append(("claim: the oldest order and the other one in its channel and room (one trip)",
                sorted((o["channel"], o["room"], o["seller"]) for o in got), [(7, 3, "Ann"), (7, 3, "Bob")]))
 checks.append(("claimed by the money account", {tuple(o) for o in cs.ops().execute(
     "SELECT status FROM buy_orders WHERE id IN (?, ?)", (a[0], c[0])).fetchall()}, {("claimed",)}))
-e = cs.post_orders({"orders": [order()]})["ids"]
+e = post()
 checks.append(("the same offer posted while its order is claimed: not ordered again", e, a))
 cs.order_results({"results": [{"id": a[0], "result": "bought 1 at 5000"}, {"id": c[0], "result": "not seen"}]})
-f = cs.post_orders({"orders": [order()]})["ids"]
+f = post()
 checks.append(("the same offer right after its order BOUGHT it: a NEW order (owner 2026-10-15: never skipped)",
                f != a, True))
-got2 = cs.claim_orders({"machine": "desk2"})["orders"]
+got2 = claim("desk2")
 checks.append(("next claim: the channel 12 room 9 order", [(o["channel"], o["room"]) for o in got2], [(12, 9)]))
-got3 = cs.claim_orders({"machine": "desk2"})["orders"]
-checks.append(("then the re-sent order (bought before), and nothing left", ([o["id"] for o in got3],
-               cs.claim_orders({"machine": "desk2"})["orders"]), (f, [])))
-cs.order_results({"results": [{"id": f[0], "result": "bought 1 at 5000"}]})   # (done: out of the later checks' way)
-# (owner, 2026-12-05: "the next one queued is always the one with highest expected profit")
-lo = cs.post_orders({"orders": [order(channel=20, room=1, seller="Lo", expected_profit=1000.0)]})["ids"]
-hi = cs.post_orders({"orders": [order(channel=21, room=2, seller="Hi", expected_profit=90000.0)]})["ids"]
+got3 = claim("desk2")
+checks.append(("then the re-sent order (bought before), and nothing left", ([o["id"] for o in got3], claim("desk2")), (f, [])))
+results(f, "bought 1 at 5000")   # (done: out of the later checks' way)
+# (with one order a room, the next is the one with the highest expected profit (owner, 2026-12-05))
+lo = post(channel=20, room=1, seller="Lo", expected_profit=1000.0)
+hi = post(channel=21, room=2, seller="Hi", expected_profit=90000.0)
 checks.append(("next trip: the highest expected profit first, not the oldest",
-               [[o["id"] for o in cs.claim_orders({"machine": "desk2"})["orders"]] for _ in range(2)], [hi, lo]))
-cs.order_results({"results": [{"id": hi[0], "result": "not seen"}, {"id": lo[0], "result": "not seen"}]})
-# (owner, 2026-12-10, OWNER_DECISIONS 165: a shop is worth the trip by its offers together: the next trip is the room whose
-#  open orders bring the most together, not the room of the best single order)
-one = cs.post_orders({"orders": [order(channel=22, room=3, seller="One", expected_profit=120000.0)]})["ids"]
-many = [cs.post_orders({"orders": [order(channel=23, room=4, seller="Many", slot=s, sign_x=100 * s,
-                                         expected_profit=50000.0)]})["ids"][0] for s in (1, 2, 3)]
+               [[o["id"] for o in claim("desk2")] for _ in range(2)], [hi, lo]))
+results(hi + lo, "not seen")
+# (a room's orders count together (owner, 2026-12-10, OWNER_DECISIONS 166))
+one = post(channel=22, room=3, seller="One", expected_profit=120000.0)
+many = [post(channel=23, room=4, seller="Many", slot=s, sign_x=100 * s, expected_profit=50000.0)[0] for s in (1, 2, 3)]
 checks.append(("next trip: the room whose orders bring the most together (3 x 50,000 before 1 x 120,000)",
-               [sorted(o["id"] for o in cs.claim_orders({"machine": "desk2"})["orders"]) for _ in range(2)],
-               [sorted(many), one]))
-cs.order_results({"results": [{"id": i, "result": "not seen"} for i in many + one]})
-# an order that ended without a buy doesn't block the same offer seen again (owner, 2026-10-14: "if its a buy order. we
-# must go check it"): Ann's slot-5 order ended 'not seen' above, so the same offer again is a NEW order
-h = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
+               [sorted(o["id"] for o in claim("desk2")) for _ in range(2)], [sorted(many), one]))
+results(many + one, "not seen")
+# an order that ended without a buy doesn't block the same offer seen again (owner, 2026-10-14): Ann's slot-5 order
+# ended 'not seen' above
+h = post(seller="Ann", slot=5, sign_x=900)
 checks.append(("the same offer after its order ended WITHOUT a buy: a new order (gone for again)", h != c, True))
-cs.order_results({"results": [{"id": h[0], "result": "failed: couldn't get into room 3"}]})
-h2 = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
+results(h, "failed: couldn't get into room 3")
+h2 = post(seller="Ann", slot=5, sign_x=900)
 checks.append(("...and after a failed one: a new order again", h2 not in (h, c), True))
-cs.order_results({"results": [{"id": h2[0], "result": "not seen"}]})
+results(h2, "not seen")
 # two money accounts, neither the shop: both go for an order (a race); each takes it once; the bought result stays
-cs.order_results({"results": [{"id": d[0], "result": "not seen"}]})   # (every earlier order done)
-g = cs.post_orders({"orders": [order(channel=5, room=2, seller="Gus")]})["ids"]
-r1 = cs.claim_orders({"machine": "desk2", "race": True})["orders"]
-r2 = cs.claim_orders({"machine": "desk1", "race": True})["orders"]
+results(d, "not seen")   # (every earlier order done)
+g = post(channel=5, room=2, seller="Gus")
+r1 = claim("desk2", race=True)
+r2 = claim("desk1", race=True)
 checks.append(("race: both money accounts get the same order", ([o["id"] for o in r1], [o["id"] for o in r2]), (g, g)))
-checks.append(("race: each only once", (cs.claim_orders({"machine": "desk2", "race": True})["orders"],
-                                       cs.claim_orders({"machine": "desk1", "race": True})["orders"]), ([], [])))
-checks.append(("not racing: an order another account took isn't given out again",
-               cs.claim_orders({"machine": "desk3"})["orders"], []))
-cs.order_results({"results": [{"id": g[0], "result": "bought 1 at 5000"}]})
-cs.order_results({"results": [{"id": g[0], "result": "not bought: gone"}]})
+checks.append(("race: each only once", (claim("desk2", race=True), claim("desk1", race=True)), ([], [])))
+checks.append(("not racing: an order another account took isn't given out again", claim("desk3"), []))
+results(g, "bought 1 at 5000")
+results(g, "not bought: gone")
 checks.append(("race: the one that bought it counts, the other's 'not bought' doesn't replace it",
                cs.ops().execute("SELECT status, result FROM buy_orders WHERE id = ?", (g[0],)).fetchone(),
                ("done", "bought 1 at 5000")))
-h = cs.post_orders({"orders": [order(channel=6, room=2, seller="Hal")]})["ids"]
-cs.claim_orders({"machine": "desk2", "race": True})
-cs.order_results({"results": [{"id": h[0], "result": "not bought: gone"}]})
+h = post(channel=6, room=2, seller="Hal")
+claim("desk2", race=True)
+results(h, "not bought: gone")
 checks.append(("race: done (not bought) before the other got to it: not taken again",
-               cs.claim_orders({"machine": "desk1", "race": True})["orders"], []))
+               claim("desk1", race=True), []))
 try:
-    cs.post_orders({"orders": [order(channel=None)]})
+    post(channel=None)
     refused = False
 except ValueError:
     refused = True
@@ -111,15 +119,19 @@ checks.append(("an order without its channel is refused", refused, True))
 
 # GET /api/orders/pending over HTTP, with the token
 cs.TOKEN = "t0ken"
-cs.post_orders({"orders": [order(channel=3, room=1, seller="Dee")]})
-srv = cs.ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler) if hasattr(cs, "ThreadingHTTPServer") else None
-if srv is None:
-    from http.server import ThreadingHTTPServer
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
+post(channel=3, room=1, seller="Dee")
+srv = cs.ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{srv.server_address[1]}/api/orders/pending"
-r = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": "Bearer t0ken"})).read())
-checks.append(("pending: one open order", r["open"], 1))
+
+
+def pending(q="", **kw):
+    """The pending count the server answers to the URL's query q."""
+    req = urllib.request.Request(url + q, headers={"Authorization": "Bearer t0ken"})
+    return json.loads(urllib.request.urlopen(req, **kw).read())["open"]
+
+
+checks.append(("pending: one open order", pending(), 1))
 try:
     urllib.request.urlopen(url)
     code = 200
@@ -127,28 +139,21 @@ except urllib.error.HTTPError as err:
     code = err.code
 checks.append(("pending without the token: refused", code, 401))
 
-
-def pending(q):
-    req = urllib.request.Request(url + "?max_age_s=600" + q, headers={"Authorization": "Bearer t0ken"})
-    return json.loads(urllib.request.urlopen(req).read())["open"]
-
-
 # Racing (two buyers, no shop; owner, 2026-10-14, order 334): an order the other buyer claimed still counts for this
-# one until it has raced for it too; without race=1 (one buyer) only open ones count, as before
-cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 600})
+# one until it has raced for it too; without race=1 (one buyer) only open ones count
+claim("desk2", race=True, max_age_s=600)
 checks.append(("race: claimed by desk2, still pending for desk1 (not for desk2; not without race)",
-               (pending("&race=1&machine=desk1"), pending("&race=1&machine=desk2"), pending("")), (1, 0, 0)))
-got = cs.claim_orders({"machine": "desk1", "race": True, "max_age_s": 600})["orders"]
+               (pending("?max_age_s=600&race=1&machine=desk1"), pending("?max_age_s=600&race=1&machine=desk2"),
+                pending("?max_age_s=600")), (1, 0, 0)))
+got = claim("desk1", race=True, max_age_s=600)
 checks.append(("race: desk1 claims it too, then it's no longer pending for desk1",
-               (len(got), pending("&race=1&machine=desk1")), (1, 0)))
+               (len(got), pending("?max_age_s=600&race=1&machine=desk1")), (1, 0)))
 
 
-# The buyer's poll held by the server and answered the moment an order comes (owner, 2026-11-25: "the fastest shortest
-# reaction possible"; was a poll every 0.5 s): ?wait=S, a real server thread (was tests/test_order_hold.py)
+# The buyer's poll held by the server and answered the moment an order comes (owner, 2026-11-25): ?wait=S
 def held(wait):
     t = time.time()
-    req = urllib.request.Request(f"{url}?max_age_s=3600&wait={wait}", headers={"Authorization": "Bearer t0ken"})
-    return json.loads(urllib.request.urlopen(req, timeout=30).read())["open"], time.time() - t
+    return pending(f"?max_age_s=3600&wait={wait}", timeout=30), time.time() - t
 
 
 n, took = held(0)
@@ -160,15 +165,14 @@ th = threading.Thread(target=lambda: got.update(r=held(10)))
 th.start()
 time.sleep(0.5)
 sent_at = time.time()
-hw = cs.post_orders({"orders": [order(channel=5, room=2, seller="Bo", slot=1, item_id=4000048, item_name="Item", price=90,
-                                      seen_at=None)]})["ids"]
+hw = post(channel=5, room=2, seller="Bo", slot=1, item_id=4000048, item_name="Item", price=90, seen_at=None)
 th.join(15)
 n, took = got["r"]
 checks.append(("hold: an order comes while held: answered with it at once", (n, took < 2, time.time() - sent_at < 0.5),
                (1, True, True)))
 n, took = held(10)
 checks.append(("hold: an order already waiting: answered at once", (n, took < 1), (1, True)))
-cs.order_results({"results": [{"id": hw[0], "result": "not seen"}]})   # (done: out of the later checks' way)
+results(hw, "not seen")   # (done: out of the later checks' way)
 srv.shutdown()
 
 # A scraping PC without the mesos: a buy becomes an order (buyer.on_page, dry run)
@@ -184,7 +188,7 @@ row = {"item_id": 2040001, "kind": "stackable", "group": "Scroll", "fair": 10000
        "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 100, "n_sales": 50}
 buyer.feed = lambda: {2040001: row}
 buyer._feed["meta"] = {"snapshot_ms": 0, "buy_filter_net": 10_000, "buy_filter_slot_gain": 5_000, "buy_filter_roi": 0.25}
-buyer.settings = lambda: (False, False)
+buyer.buys_live = lambda: False
 sr.CHANNEL, sr.CURRENT_SIGN, sr.CURRENT_TITLE = 7, (400, 300), "cheap scrolls"
 item = {"item_name": "Hat Accuracy Scroll: Intermediate", "item_id": 2040001, "price": 5000, "bundle_size": 1,
         "quantity": 1, "sold": 0, "name_checked": True, "price_checked": True, "item_id_checked": True, "position": 1}
@@ -195,7 +199,7 @@ checks.append(("a buy on a PC without the mesos: one order with where the shop i
                [{k: o[k] for k in want} for o in sent], [want]))
 import pricing  # noqa: E402
 # (the bid: the lower of 0.80 x our list price and what leaves a scroll's 20,000 a unit after the fee, 0.97 x 99,999 -
-#  20,000 = 76,999; until 2026-12-14 the S-curve's 80,000, the minimum profit a check of its own)
+#  20,000 = 76,999)
 checks.append(("...its buy_limit the rule's bid that decided it (76,999), not the feed's 70,000 (order 319, 2026-11-28); "
                "its fair our list price",
                (round(sent[0]["buy_limit"]), round(pricing.bid("Scroll", row["fair"])), sent[0]["fair"]),
@@ -204,7 +208,7 @@ sent.clear()
 buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("an offer over the limit: no order", sent, []))
 
-# Test orders (owner, 2026-10-11 night; tests/order_test_send.py): the money account buys one bundle of exactly that
+# Test orders (owner, 2026-10-11; tests/order_test_send.py): the money account buys one bundle of exactly that
 # offer, under buyer.TEST_MAX_MESOS, live only, without the pricing rules; then the order is done
 buyer.BUY_LOG = os.path.join(TMP, "buys.jsonl")
 tries = []
@@ -219,16 +223,14 @@ torder = order(machine="desk1-test", item_id=4000000, item_name="Snail Shell", p
 torder["id"] = 99
 checks.append(("a test order is a test order; a normal one isn't",
                (buyer.is_test_order(torder), buyer.is_test_order(order())), (True, False)))
-buyer.settings = lambda: (True, False)
+buyer.buys_live = lambda: True
 buyer.TEST_ORDERS[:] = [torder]
 n = buyer.on_page([dict(cheap, price=61), cheap], 0, None, (0, 0), "Bob", 3)
 checks.append(("test order, live: exactly that offer, one bundle, bought once (not the 61-meso one)",
                (n, list(tries), list(buyer.TEST_ORDERS)), (1, [(3, 1, 40)], [])))
 
-# A page never reads our mesos: an offer seen is only sent as an order or logged, buys come from orders alone (owner,
-# 2026-11-24: "buys must happen only on buy-order runners, and plain data scrapers must never buy"; 9400317). Until then
-# a money account crawling shops read them on every page until two readings agreed (desk2, 2026-10-13); the order's
-# runner knows them from the game server (buyer.mesos_from_server) or reads them at the order's own buy.
+# A page never reads our mesos: an offer seen is sent as an order or logged (owner, 2026-11-24); only the buyer's patrol
+# buys it on the spot. Whoever buys knows them from the game server (buyer.mesos_from_server) or reads them at the buy.
 buyer.mesos_from_server = lambda: False
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
 reads.clear()
@@ -244,8 +246,8 @@ recs = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")]
 checks.append(("test order logged with its order id", [(r["test_order"], r["outcome"]) for r in recs], [(99, "bought")]))
 orders_out = orders.outcomes([torder], "2000")
 checks.append(("test order outcome reported from its own record", orders_out, {99: "bought 1 at 40"}))
-# 2026-12-14 05:39: 11 Snowball orders in one shop, 3 bought (each its own record), the shop closed: the 8 others,
-# never tried, were each reported "bought 4" from the others' records. Another order's record is never this one's.
+# Another order's record is never this one's (2026-12-14: of 11 Snowball orders in one shop 3 were bought, and the 8 never
+# tried were each reported "bought 4" from the others' records)
 snow = [{"id": 5036 + k, "seller": "omny", "item_id": 2070008, "slot": 2 + k, "price": 23999} for k in range(5)]
 with open(buyer.BUY_LOG, "a", encoding="utf-8") as f:
     for k in range(3):
@@ -259,13 +261,13 @@ tries.clear()
 buyer.TEST_ORDERS[:] = [dict(torder, price=60)]
 buyer.on_page([dict(cheap, price=60)], 0, None, (0, 0), "Bob", 3)
 checks.append(("test order at 60 mesos (not under 51): not bought", list(tries), []))
-buyer.settings = lambda: (False, False)
+buyer.buys_live = lambda: False
 buyer.TEST_ORDERS[:] = [torder]
 sent.clear()
 buyer.on_page([cheap], 0, None, (0, 0), "Bob", 3)
 checks.append(("test order with buying off: not bought, no order sent", (list(tries), list(sent)), ([], [])))
 buyer.TEST_ORDERS[:] = [torder]
-buyer.settings = lambda: (True, False)
+buyer.buys_live = lambda: True
 buyer.on_page([dict(cheap, position=7)], 0, None, (0, 0), "Ann", 3)
 checks.append(("test order: another seller and another slot is not that offer", (tries, len(buyer.TEST_ORDERS)), ([], 1)))
 buyer.TEST_ORDERS.clear()
@@ -277,14 +279,14 @@ on = buyer.accepts_test_orders()
 buyer.ROOT = root
 checks.append(("test orders: off without the config key, on only with \"accept_test_orders\": true", (off, on), (False, True)))
 
-# A pass with to_account (owner, 2026-10-15: "always a path for all accounts who can go get it"): the first pass hands
-# the order to that account (open again, for it only); the partner passing it back doesn't bounce it again
-h = cs.post_orders({"orders": [order(channel=15, room=2, seller="Hal")]})["ids"][0]
-cs.claim_orders({"machine": "desk2", "account": "AMWF", "max_age_s": 3600})
-p1 = cs.order_results({"machine": "desk2", "results": [{"id": h, "result": "not bought: AMWF can't afford it",
-                                                         "pass": True, "to_account": "Thrifty"}]})
+# A pass with to_account (owner, 2026-10-15): the first pass hands the order to that account (open again, for it only);
+# the partner passing it back doesn't bounce it again
+h = post(channel=15, room=2, seller="Hal")[0]
+claim("desk2", account="AMWF", max_age_s=3600)
+cs.order_results({"machine": "desk2", "results": [{"id": h, "result": "not bought: AMWF can't afford it",
+                                                    "pass": True, "to_account": "Thrifty"}]})
 row1 = cs.ops().execute("SELECT status, for_account, claimed_by FROM buy_orders WHERE id = ?", (h,)).fetchone()
-n_thrifty = cs.claim_orders({"machine": "desk1", "account": "Thrifty", "max_age_s": 3600})["orders"]
+n_thrifty = claim("desk1", account="Thrifty", max_age_s=3600)
 p2 = cs.order_results({"machine": "desk1", "results": [{"id": h, "result": "not bought: Thrifty can't afford it",
                                                          "pass": True, "to_account": "AMWF"}]})
 row2 = cs.ops().execute("SELECT status, for_account FROM buy_orders WHERE id = ?", (h,)).fetchone()
@@ -294,8 +296,8 @@ checks.append(("pass to_account: handed to Thrifty (open, for it, unclaimed), it
                (("open", "Thrifty", None), [h], ["desk2", "desk1"], "claimed")))
 
 # partial buys: the remainder handed on with its units (whole bundles), on the same order
-q = cs.post_orders({"orders": [order(channel=16, room=3, seller="Quin", units=3)]})["ids"][0]
-cs.claim_orders({"machine": "desk2", "account": "AMWF", "max_age_s": 3600})
+q = post(channel=16, room=3, seller="Quin", units=3)[0]
+claim("desk2", account="AMWF", max_age_s=3600)
 cs.order_results({"machine": "desk2", "results": [{"id": q, "result": "bought 2 at 5000; 1 more handed to Thrifty",
                                                     "pass": True, "to_account": "Thrifty", "units": 1}]})
 checks.append(("partial buy: the order reopened for Thrifty with units 1",
@@ -320,9 +322,4 @@ checks.append(("our_units: 30 Ore bought before the read (a done order 'bought 3
                 cs.our_units(_ev(item_id=1452006, unit_price=45000, serial="1111111111111111"))),
                (30, 0, 0, 0, 1, 0)))
 
-bad = 0
-for name, got_, want_ in checks:
-    ok = got_ == want_
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got_} want {want_}")
-print("FAILURES:", bad)
+conclude(checks)

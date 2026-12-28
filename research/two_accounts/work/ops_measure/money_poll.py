@@ -1,4 +1,4 @@
-import json, sys, urllib.request, time
+import json, sys, urllib.request
 cfg = json.load(open('/Users/sallyliu/MapleMarket/config.local.json'))
 def get(path):
     req = urllib.request.Request(cfg['server'].rstrip('/') + path, headers={'Authorization': f"Bearer {cfg['token']}"})

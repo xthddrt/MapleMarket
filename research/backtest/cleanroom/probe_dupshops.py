@@ -6,7 +6,7 @@ T_END = 2461324.2639930556; T_START = T_END - 0.5
 ev = pd.read_pickle(R + 'research/deepdive/quotes/quote_events.pkl')
 scans = ev.drop_duplicates('scan_id')[['scan_id', 'who', 't', 'valid_until', 'channel', 'room', 'session_id', 'outcome', 'next_moved']]
 rng = np.random.default_rng(0)
-tot_live = 0; tot_dup = 0; same_room = 0; diff_session = 0; n = 300
+tot_live = 0; tot_dup = 0; same_room = 0; n = 300
 kinds = []
 for t in rng.uniform(T_START, T_END, n):
     live = scans[(scans.t < t) & ~(scans.valid_until <= t) & ((t - scans.t) * 24 <= 3)]

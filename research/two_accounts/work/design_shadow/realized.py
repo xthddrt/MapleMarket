@@ -1,4 +1,4 @@
-import pandas as pd, numpy as np, traded
+import pandas as pd, traded
 s, n, u, o = traded.traded()
 R = pd.read_pickle('../demand/d_realized.pkl')
 R['k'] = R.key.astype(int)

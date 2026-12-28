@@ -1,13 +1,11 @@
 """linux/keep_runner.sh on a runner whose log moves but reads no room (linux-B :6, 2026-12-04 17:05: its VPN exit went
 dead, the sandbox's start resumed it at 17:07 and it died again; the account fix's launcher tries ran out one 240 s wait
-after another, its log moving all the while, so the 40-min quiet check never came. Owner: "see why you are stalled. add
-logic to code to restart faster in these kinds of stalled situation for keeper and restart runner"):
+after another, its log moving all the while, so the 40-min quiet check never came; owner: restart sooner when stalled):
 - no room read for NO_ROOM_MIN (10) with the log moving: the runner, the sandbox and the display restarted;
-- (:6, 2026-12-04 20:30, a shop that wouldn't close and then a game that wouldn't; owner: "mini 2 is stuck you should
-  improve keeper logic so it restart sooner in these situations") no room since the runner's own fix failed (ALERT
-  account_fix_stuck, not a stop for the owner) or since SKIPS_IN_A_ROW (2) rooms skipped: restarted at the next look,
-  the 10-minute wait between restarts kept; database-locked skips not counted; the last run's log not read as the new
-  runner's;
+- (:6, 2026-12-04 20:30, a shop that wouldn't close and then a game that wouldn't) no room since the runner's own fix
+  failed (ALERT account_fix_stuck, not a stop for the owner) or since SKIPS_IN_A_ROW (2) rooms skipped: restarted at the
+  next look, RESTART_GAP_S (60 s) between restarts kept; database-locked skips not counted; the last run's log not read
+  as the new runner's;
 - not while it waits on purpose (the game's maintenance, the owner's turn, a buy-order trip), nor while rooms are read;
 - a dead exit the keeper restarts for: its drop noted (vpn_quality) and its tunnel taken down "new", never resumed.
 
@@ -20,8 +18,8 @@ sleep writes a line into the newest crawl log (with a room done in it when ROOMS
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATE, READLINK = shutil.which("date"), shutil.which("readlink")
@@ -53,7 +51,7 @@ PYTHON = ('case "$1" in -) cat >/dev/null; [ "$DEAD" = 1 ] && echo nothing; exit
           'tools/stop_runner.py) touch "$STOPPED"; echo "stop_runner" >> "$CALLS";; esac; exit 0')
 
 
-def run(hours=1, rooms=0, line=None, dead=0, log_text="Started\nDone: 3 of 9 shops logged\n", nolog=0):
+def run(hours=1, rooms=0, line="", dead=0, log_text="Started\nDone: 3 of 9 shops logged\n", nolog=0):
     """The keeper for `hours` (fake). Returns (the minutes of its starts, the calls made, the keeper's log)."""
     d = tempfile.mkdtemp(prefix="keeper-")
     try:
@@ -76,10 +74,7 @@ def run(hours=1, rooms=0, line=None, dead=0, log_text="Started\nDone: 3 of 9 sho
         open(calls, "w").close()
         env = dict(os.environ, PATH=os.path.join(d, "stubs") + ":" + os.environ["PATH"], CLOCK=clock, STARTS=starts,
                    CALLS=calls, STOPPED=os.path.join(d, "stopped"), XGONE=os.path.join(d, "xgone"), ROOMS=str(rooms),
-                   DEAD=str(dead), NOLOG=str(nolog),
-                   MM_DISPLAY=":6", TZ="UTC", HOME=d)
-        if line is not None:
-            env["LINE"] = line
+                   DEAD=str(dead), NOLOG=str(nolog), LINE=line, MM_DISPLAY=":6", TZ="UTC", HOME=d)
         subprocess.run(["bash", os.path.join(d, "linux", "keep_runner.sh"), str(hours)], cwd=d, env=env,
                        capture_output=True, text=True, timeout=120)
         return ([int(x) for x in open(starts).read().split()], open(calls).read(),
@@ -121,7 +116,7 @@ checks.append(("... its drop noted and its tunnel taken down for a new exit",
 checks.append(("... and said", "the VPN tunnel mm6 taken down: the sandbox's start connects a new exit" in log, True))
 
 # the runner's own fix failed (20:30 on :6: "the game didn't close"), no room since: restarted at the next look, the
-# display and sandbox too; again only after the 10-minute wait
+# display and sandbox too; again only after RESTART_GAP_S
 ALERT = "ALERT account_fix_stuck: the game didn't close (3 tries, 30 s each)"
 starts, calls, log = run(line=ALERT)
 checks.append(("the runner's own fix failed: restarted at the next look, then again after the 1-min wait (RESTART_GAP_S)", starts[:2], [1, 2]))
@@ -151,14 +146,13 @@ checks.append(("a room skipped, the next read: no restart in 1 h", starts, []))
 # skips for a locked database: the runner's own (DB_LOCKED_STOP); only the no-room restart
 starts, _, _ = run(line="  couldn't save room 3: database is locked; skipping room 3")
 checks.append(("rooms skipped for a locked database: not counted, the no-room restart at 12 min", starts[:1], [12]))
-# the new runner's log not there yet: the last run's alert isn't its, no wait said for it
+# the new runner's log not there yet: the last run's alert isn't its, the fix said to have failed only once
 starts, _, log = run(line=ALERT, nolog=1)
 checks.append(("the last run's log with its alert, the new runner's not there yet: not read as the new one's",
-               (starts[:1], "last restart under 10 min ago, waiting" in log), ([1], False)))
+               (starts[:1], log.count("the runner's own fix failed")), ([1], 1)))
 
 # the launcher's download moving (mini-10 :6, 2026-12-10 00:16: the patch at 28% when the keeper's look said the exit
-# reached nothing; owner: "you shouldnt interrupt it and restart it when its downloading"): no restart at all while it
-# moves, not for a dead-looking exit, nor for no room read
+# reached nothing; OWNER_DECISIONS 153): only a GPU hang restarts while it moves, not a dead-looking exit, nor no room read
 DL = "  account fix: the launcher is updating the game (28%)"
 starts, calls, log = run(line=DL, dead=1)
 checks.append(("a download moving, the exit looking dead: no restart in 1 h", starts, []))
@@ -170,9 +164,4 @@ checks.append(("the first install's download moving, no room for an hour: no res
 starts, _, _ = run(dead=1, log_text="Started\nDone: 3 of 9 shops logged\n" + (DL + "\n") * 3)
 checks.append(("old download lines only, the exit dead: restarted at its 3rd look, as before", starts[:1], [3]))
 
-bad = 0
-for name, got, want in checks:
-    bad += got != want
-    print("ok  " if got == want else "FAIL", name, "" if got == want else f"| got {got} want {want}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

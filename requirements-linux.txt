@@ -1,8 +1,8 @@
 # Tested versions (Python 3.12.3, Ubuntu 24.04, x86_64, X11/XWayland; 2026-11-08). Install:
 #   sudo apt install python3.12-venv python3.12-dev build-essential   # (venv; pynput's evdev is compiled from source)
 #   python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements-linux.txt
-# (requirements.txt is the Windows list: pywin32 doesn't exist on Linux. Python 3.12 or older: rapidocr-onnxruntime
-# 1.4.4 doesn't install on 3.13.)
+# (requirements.txt is the Windows list: pywin32 doesn't exist on Linux. Python 3.12 only: numpy 2.5.3 needs 3.12 or newer,
+# rapidocr-onnxruntime 1.4.4 doesn't install on 3.13.)
 numpy==2.5.3
 opencv-python==5.0.0.93
 mss==10.2.0
@@ -11,13 +11,9 @@ onnxruntime==1.30.0
 python-xlib==0.33             # game_io/linux.py: windows, screenshots, XTest input
 pynput==1.8.2                 # the F8/F10 hotkeys (its X11 backend; it also installs evdev)
 cryptography==50.0.2         # packet_proxy.py: the client side of the game connection (AES-OFB, the opcode table)
-# Statistics and charts for the sessions' own analysis (owner, 2026-12-10: "add matplotlib and all python pandas numpy
-# and stuff to the maplemarket repo. we need fast statistics and visualization"). The runners don't import them, and a
-# pull installs nothing: a PC gets them with the install line above (or pip install these five into its .venv).
-# Tested beside numpy 2.5.3 on Python 3.12.3 (2026-12-10). statsmodels and scikit-learn added the same evening (owner:
-# "i want the project to buy default have matplotlib python pandas, numpy and the key 2 3 statistics data science
-# libraries"): regressions, tests and models. They add only new packages: on linux-home-2 every package already there
-# (numpy 2.5.3, opencv, onnxruntime: the runners' .venv) stayed as it was.
+# Statistics and charts for the sessions' own analysis (owner, 2026-12-10; CLAUDE.md, "Analysis"). The runners don't import
+# them and a pull installs nothing: a PC gets them with CLAUDE.md's pip line, which holds every package already there.
+# Tested beside numpy 2.5.3 on Python 3.12.3: they add only new packages.
 pandas==3.1.2
 scipy==1.18.1
 matplotlib==3.11.2

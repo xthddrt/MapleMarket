@@ -5,21 +5,19 @@ while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
 _W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
-import pickle, sys, collections
+import pickle, sys
 import numpy as np
 sys.path.insert(0, _e)
-import cells, fundamental as fu
 S = _W
 D, X, L, F = pickle.load(open(S + "/dx.pkl", "rb"))
 g = pickle.load(open(S + "/diag.pkl", "rb"))
-E, stat, c60, m = g["E"], g["stat"], g["c60"], g["m"]
+E, stat, m = g["E"], g["stat"], g["m"]
 B = 10 ** X.b
 up = D.y - X.b                    # log10 sold / clean price
 fm = F - X.b
 mb = np.log10(m / B)
 ok = np.isfinite(up) & np.isfinite(E) & D.real
 grp = {"WATK": ("WATK",), "MATK": ("MATK",), "main stat": ("STR", "DEX", "INT", "LUK"), "WDEF": ("WDEF",), "ACC/EVA/SPD/JMP/HP/MP": ("ACC", "EVA", "SPD", "JMP", "HP", "MP")}
-Lf = np.array([r["L"] for r in D.rows]); N = np.array([r["N"] for r in D.rows])
 def show(title, mask, Eb):
     print(f"\n{title}: median sold / clean price (formula / clean price) [n]   columns: log10(m / B) = how big the fair-bet ladder is against the clean price")
     cols = [(-9, -1), (-1, -0.5), (-0.5, 0), (0, 0.5), (0.5, 1), (1, 1.5), (1.5, 9)]

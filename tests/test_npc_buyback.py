@@ -1,6 +1,6 @@
-"""Buying back from the NPC, and an equipment copy sold to him by its place (owner, 2026-12-10: "go back to the npc and
-buy it back ... ocr and find the items or packet and the double click to get it back"; four Blue Sauna Robes of 115,000
-had gone at 5,400 each, and a Black Napoleon of 270,000 went for the one of 100,000 the trip meant: it sold by name).
+"""Buying back from the NPC, and an equipment copy sold to him by its place (owner, 2026-12-10: four Blue Sauna Robes of
+115,000 had gone at 5,400 each, and a Black Napoleon of 270,000 went for the one of 100,000 the trip meant: it sold by
+name).
 Offline: the shop's recorded messages (tests/fixtures/npc_buyback_20261210.json: Illusionists' buy-back on :9, 19:33-
 19:36, client-server's full recording) parsed and followed, then a fake shop whose lists the mouse wheel turns one row a
 notch, read as the OCR reads them (a name over its "5,400 Mesos").
@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -166,21 +167,12 @@ fits = [npc_trip._fits(w, s) for w, s in (
     (("Sai", 13500), ("", None)))]
 checks.append(("a row read: a slip of the name or a part of it fits; another price or name doesn't; nothing read fits",
                fits, [True, True, False, False, True]))
-class Words:
-    def __init__(self, words):
-        self.w = words
-
-    def __call__(self, hwnd, box):
-        return self.w
-
-
-_w = npc_trip._words
-npc_trip._words = Words([("Blue Starlight", 538, 372), ("12,600 Mes0s", 555, 390), ("Pansy Earrings", 543, 533),
-                         ("13.500Mes0s", 555, 550), ("Work Gloves", 535, 332), ("1,200", 530, 351), ("0OS", 578, 351)])
+npc_trip._words = lambda hwnd, box: [
+    ("Blue Starlight", 538, 372), ("12,600 Mes0s", 555, 390), ("Pansy Earrings", 543, 533), ("13.500Mes0s", 555, 550),
+    ("Work Gloves", 535, 332), ("1,200", 530, 351), ("0OS", 578, 351)]
 checks.append(("prices as Brahma's Buy Back read them (19:57): the first number only, not the 0 of \"Mes0s\"",
                npc_trip._rows_seen(None, npc_trip.BB_LIST),
                {0: ("workgloves", 1200), 1: ("bluestarlight", 12600), 5: ("pansyearrings", 13500)}))
-npc_trip._words = _w
 f = use(Fake(bb, {}))
 f.tops["bb"] = 2   # (turned before: back to the top first)
 xy = npc_trip._show_row(None, npc_trip.BB_LIST, npc_trip.BB_WHEEL_AT, f.rows("bb"), 8, log=lambda m: None)
@@ -211,21 +203,21 @@ f = use(Fake(bb, {}))
 checks.append(("nothing wanted: nothing clicked, not even the tab", (npc_trip.buy_back(None, lambda r: False), f.clicked),
                ([], None)))
 
-# what was sold by mistake: an equipment copy the NPC line no longer sends (its formula fair, by its own stats)
+# what was sold by mistake: an equipment copy not bought for the NPC, its formula fair 60,000 or more
 fairs = {1050010: {"fair": 49_999.0, "fair_formula": 115_000.0}, 1032013: {"fair": 39_998.0, "fair_formula": 40_909.0},
          1102008: {"fair": 270_000.0, "fair_formula": 270_000.0}}
 store._equip_price = lambda iid, copy, ours=(): fairs.get(iid)
-store.npc_sell = lambda tab, iid, copy=None, ours=(): False
+store.npc_sell = lambda tab, iid, copy=None: False
 checks.append(("sold_by_mistake: a copy not bought for the NPC whose formula fair is 60,000 or more (the robes, the cape);"
                " Skull Earrings (40,909), no price (Shoes, Sai, Pow), a stack: no",
                [npc_trip.sold_by_mistake(e) for e in bb] + [npc_trip.sold_by_mistake(dict(bb[0], item={"kind": 2}))],
                [False, False, True, True, True, True, False, False, True, False]))
 _ep2 = store._equip_price
-store._equip_price = lambda iid, copy, ours=(): {"fair": 9_999.0, "fair_formula": v}.copy() if (v := {0: 59_999.0, 1: 60_000.0}.get(copy.get("k"))) else None
+store._equip_price = lambda iid, copy, ours=(): {"fair": 9_999.0, "fair_formula": v} if (v := {0: 59_999.0, 1: 60_000.0}.get(copy.get("k"))) else None
 checks.append(("... formula 59,999: no; 60,000: yes (a credible low of 9,999 doesn't count)",
                [npc_trip.sold_by_mistake(dict(bb[2], item={"kind": 1, "k": k}, price=5_000)) for k in (0, 1)], [False, True]))
 store._equip_price = _ep2
-store.npc_sell = lambda tab, iid, copy=None, ours=(): True
+store.npc_sell = lambda tab, iid, copy=None: True
 checks.append(("... a copy bought to sell to the NPC: never", npc_trip.sold_by_mistake(bb[2]), False))
 
 # an equipment copy sold by its place (Illusionists' Equip tab at 19:33, its three Black Napoleons at 10, 12, 14)
@@ -260,10 +252,4 @@ checks.append(("our request names another place: Failed (the trip stops; its Buy
 checks.append(("npc_bound: an equipment copy with its slot (its place - 1)",
                store.npc_bound.__doc__.split("]")[0], "[(tab, name, units, NPC price each, slot)"))
 
-bad = 0
-for name, g, want in checks:
-    ok = g == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {g!r}, want {want!r}")
-print("FAILURES:", bad)
-sys.exit(1 if bad else 0)
+conclude(checks)

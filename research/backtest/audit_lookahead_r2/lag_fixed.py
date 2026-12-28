@@ -14,7 +14,6 @@ def book_at_fixed(kd, t, lifted_mask, age_h, bvu=None):
     if STATE["on"] and len(idx):
         b = kd.bvu if bvu is None else bvu
         ta = t + LAG                                 # the actual decision instant
-        cur = set(np.round(kd.bt[(kd.bt > ta - 1e-9) & (kd.bt < ta + 1e-9)], 9))   # a scan of this key at ta
         drop = np.abs(b[idx] - ta) < 1e-9            # superseded exactly at ta: by the scan being read now
         idx = idx[~drop]
     return idx

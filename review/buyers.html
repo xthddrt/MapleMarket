@@ -40,7 +40,6 @@
   .tight th, .tight td { padding: 6px 6px; } td.nm { white-space: normal; min-width: 150px; max-width: 250px; }
   td .var { display: block; color: var(--muted); font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
   tr.grp td { color: var(--muted); font-size: 12px; font-weight: 600; }
-  td.wrap { white-space: normal; min-width: 220px; max-width: 420px; color: var(--muted); font-size: 12px; }
   th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
   tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
   .chart iframe.embed { width: 100%; height: 330px; border: 0; display: block; }
@@ -55,25 +54,20 @@
   .v.bad { color: var(--bad); border-color: var(--bad); } .v.info { color: var(--sign); border-color: var(--sign); }
   .err { color: var(--bad); }
   details summary { cursor: pointer; color: var(--muted); }
-  /* each section opens and closes (owner, 2026-12-02: "all of these should be togglable ... by default toggled off except
-     for buy orders and holdings"); what was last chosen is kept in the browser */
+  /* each section opens and closes (owner, 2026-12-02); what was last chosen is kept in the browser */
   details.sec { margin: 22px 0 0; }
-  /* the market edge: a card like the orders' summary, its breakdown by kind a click away (owner, 2026-12-05) */
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
-  details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+  details.sec > summary .hint, details.acc > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
   /* (Stock's and Held's tables: the same columns in every account's table, the item column set, the rest shared out;
-      owner, 2026-12-27: "all sections should have consistent spacing for the columns") */
+      owner, 2026-12-27) */
   #holds table, #held table { table-layout: fixed; }
   #holds th:first-child { width: 30%; } #held th:first-child { width: 40%; }
   #holds td:first-child, #held td:first-child { overflow: hidden; text-overflow: ellipsis; }
   details.acc { margin-left: 12px; }   /* (a Stock account: a subsection, a small indent; owner, 2026-12-27) */
   details.acc > summary { font-weight: 600; color: var(--ink); margin: 4px 0 6px; }
-  details.acc > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
   .jump { display: none; }
-  /* phones (owner, 2026-12-18: "see how you can make it more mobile friendly because it's not as easy to navigate or
-     mobile as on desktop"): a row of jumps to the sections under the tabs; the accounts swiped through one at a time;
-     each table row a card of its own, every value labelled by its column (labelTables), nothing off to the right; the
-     Trades and Refused headings a row of sort buttons. The desktop's look is the same as before. */
+  /* phones (owner, 2026-12-18): a row of jumps to the sections under the tabs; an account or a table row one line, a tap
+     opens its card, every value labelled by its column (labelTables); nothing off to the right */
   .aline, .ahead { display: none; }
   @media (max-width: 700px) {
     header { padding: 8px 10px; gap: 6px; } header h1 { display: none; }
@@ -89,8 +83,7 @@
     details.sec > summary { margin-bottom: 4px; }
     details.sec > summary .hint, #note { display: none; }   /* (the sections' and the page's explanations: on the desktop) */
     /* Tables, the accounts too: one line a row, a few columns (LAYOUT, in 48ths of the width), numbers short (140k,
-       1.07m), times as clock times (4:14p); the rest of a row under a tap (owner, 2026-12-18: "a more concise design is same row ... It
-       should feel more table like. So if you need to cut info short like instead of 140000 you do 140k that's fine") */
+       1.07m), times as clock times (4:14p); the rest of a row under a tap (owner, 2026-12-18) */
     .accts { display: block; margin: 0 0 12px; }
     .ahead, .accts > .acct { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); align-items: baseline; }
     .ahead { font-size: 11px; color: var(--muted); padding-bottom: 3px; border-bottom: 1px solid var(--line); }
@@ -119,7 +112,6 @@
     .tbl :is(th, td).key { text-align: right; }
     .tbl tbody tr { cursor: pointer; } .tbl tbody tr.open { background: #1f1f1d; }
     .tbl td.ttl { font-weight: 600; } .tbl tr.open td.ttl { white-space: normal; }
-    .tbl td.out { padding-left: 6px; }
     .tbl td.out { padding: 0; text-align: right; } .tbl td.out .v { padding: 0 4px; } .tbl td.out .muted { display: none; }
     .tbl .sh { font-size: 0 !important; } .tbl .sh::after { content: attr(data-s); font-size: 13px; }
     .tbl .v.sh::after { font-size: 11px; }
@@ -153,8 +145,7 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10: "market share
-       area you can just remove the toggle for the breakdown of market share by cateogry") -->
+  <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10) -->
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what our own rules said no to: Refused, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
@@ -168,8 +159,7 @@
   <p class="muted" id="note"></p>
 </main>
 <script>
-const WINDOWS = [[1, "1 h"], [3, "3 h"], [6, "6 h"], [12, "12 h"], [24, "24 h"]];   // (1 h: owner, 2026-12-04; no 7 d since
-//  2026-12-15, owner: "remove the 7d option. 24h is fine": its load was 4 MB and 1.4 s on the server, 24 h's 0.5 MB)
+const WINDOWS = [[1, "1 h"], [3, "3 h"], [6, "6 h"], [12, "12 h"], [24, "24 h"]];   // (no 7 d: owner, 2026-12-15)
 const VERDICT = {
   bought: ["bought", "ok"], bought_part: ["bought part", "ok"], sold_before: ["sold before us", "warn"],
   sold_inside: ["sold while inside", "bad"], relisted: ["relisted", "warn"],
@@ -180,36 +170,34 @@ const VERDICT = {
   over_line: ["over low line", ""], list_cut: ["not a buy at list price", ""], refused: ["refused by the buy rule", ""],
   on_trip: ["on trip", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
-// (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
-//  window 1 h by default (owner, 2026-12-05; was 3 h). A section or window the viewer picks is kept in the browser)
+// (the sections open by default: Trades only (owner, 2026-12-02); the window 1 h by default (owner, 2026-12-05). A section
+//  or window the viewer picks is kept in the browser)
 const OPEN_FIRST = {trades: true};
 let hours = 1, data = null, fetchedAt = 0, asked = 0;
-// The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
-// (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left,
-// hover]: short headers, the words on hover, so it fits without scrolling (owner, 2026-12-09: "i have to scroll right to
-// see channel and room"); Last read: a no-order's seconds since its room was read before (owner, 2026-12-09)
-// An order's purpose (buy_orders.purpose): a lot bought to sell to an NPC, or an offer bought at half its kind's minimum
-// profit because the shop's offers together bring 50,000 or more (owner, 2026-12-10, OWNER_DECISIONS 165; 50,000 since 12-12, 200)
+// An order's purpose (buy_orders.purpose): a lot bought to sell to an NPC; "shop": an offer under its kind's minimum profit,
+// taken for what the shop's offers bring together (OWNER_DECISIONS 165; off since 201)
 const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more for the whole lot"],
   shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 50,000 or more"]};
+// The trades table (owner, 2026-12-05): our buy orders (each with its verdict) and the listings the buy rule would take, sold
+// or not, that had no order of ours. [key, header, left, hover]: short headers, the words on hover, so it fits without scrolling
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair Floor", 0, "the lower of the sales median and the offers median (the credible low for some equipment): what the buy was judged on and its profit worked out from. The chart's Fair is the blend of the two, what our store lists at first"],
   ["low", "Low 60m", 0, "lowest other offer, last 60 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "first account off → the first account in the shop (a race's accounts too)"],
   ["to_bought", "To buy", 0, "first account off → bought"],
   ["read", "Last read", 0, "seconds from the read that found the listing back to the end of any scraper's visit to this room before it (6 h+: none in 6 h)"],
   ["account", "Account", 1], ["where", "Ch/rm", 0, "channel / room"]];
-// (the order's times again, owner 2026-12-05: "i want the columns buy order to shop and buy order to buy in there again. so i
-//  have a good sense if we were slow or something on these orders": from the buyer's packets, buyer_report every 2 min)
+// (To shop and To buy: from the buyer's packets, buyer_report.py)
 let sortBy = ["t", -1], openRow = null;
-const stockShut = new Set();   // (the Stock accounts closed: owner, 2026-12-27, "each account's stock ... openable or closable")
+const stockShut = new Set();   // (the Stock accounts closed)
 try { JSON.parse(localStorage.getItem("buyers.stockShut") || "[]").forEach(a => stockShut.add(a)); } catch (e) {}
 const openAccts = new Set(), opened = new Set();   // (phones: the account cards and Stock / Held rows tapped open)
 try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 if (!WINDOWS.some(w => w[0] === hours)) hours = 24;   // (a 7 d kept from before: the longest there is now)
+const BOUGHT = r => r.verdict === "bought" || r.verdict === "bought_part";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const fmt = v => v == null ? "—" : Math.round(v).toLocaleString();
-const mil = v => v == null ? "—" : `${(v / 1e6).toFixed(1)}m`;   // (58.0m: owner, 2026-12-05)
+const mil = v => v == null ? "—" : `${(v / 1e6).toFixed(1)}m`;
 const secs = v => v == null ? "—" : v < 90 ? `${v.toFixed(1)} s` : v < 5400 ? `${(v / 60).toFixed(1)} min` : `${(v / 3600).toFixed(1)} h`;
 function when(ts) {
   if (!ts) return "—";
@@ -222,9 +210,8 @@ function ago(ts) {
   const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 }
-// Each tab's slots used (owner, 2026-12-02: "a breakdown of slots full per category in the early summary at top"): the
-// tabs with a limit (Equip, Use, Etc: 30) always, as used / limit, amber from 25, red when full; the others when used
-// (no Cash or Set-up: owner, 2026-12-15, "remove the cash category, we never trade that anyways", "also remove set up")
+// Each tab's slots used (owner, 2026-12-02): the tabs with a limit (Equip, Use, Etc: 30) always, as used / limit, amber from
+// 25, red when full; Deco when used (no Cash or Set-up: owner, 2026-12-15)
 const TABS = [["equip", "Equip"], ["use", "Use"], ["etc", "Etc"], ["deco", "Deco"]];
 function slotLine(h) {
   const t = h.tabs || {}, lim = h.limits || {};
@@ -236,45 +223,40 @@ function slotLine(h) {
   };
   return TABS.map(part).filter(Boolean).join(" · ") + (h.store_slots ? ` · <span class="muted">store ${h.store_slots}</span>` : "");
 }
-// (the Storage Keeper's slots, as the account last said: storage.py, owner 2026-12-10; "from the game's message" or its steps)
+// (the Storage Keeper's slots, as the account last said, from the game's packets or counted by its steps: storage.py; by
+//  tab, then the total used/slots; no Deco: storage takes none)
 function storageLine(st) {
   if (!st) return `<span class="muted">nothing stored yet</span>`;
-  // (just used/slots: owner, 2026-12-09: "slots used you don't have to duplicate it. just x/50 is fine")
-  // (by tab, then the total: owner, 2026-12-15, "storage would be equips 18, scrolls 12, etc 0, deco 0, total 30/50";
-  //  no Set-up or Cash, nor Deco: owner, 2026-12-17, "storage can't store deco items ... remove deco part of under storage")
   const full = st.slots && st.used >= st.slots, t = st.tabs || {};
   return TABS.filter(([k]) => k !== "deco").map(([k, name]) => `${name} ${t[k] || 0}`).join(" · ")
     + ` · total <b${full ? ' style="color:var(--warn)"' : ""}>${st.used}/${st.slots ?? "?"}</b>`
     + ` <span class="muted">(${when(st.at)}${st.from === "packets" ? "" : ", by its steps"})</span>`;
 }
-// what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth
+// what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Stock tables and Wealth
 // (rest: the units of an equipment item with no buy on record, beside its copies' own rows)
 const sellable = h => h.items.filter(r => (r.paid != null || r.rest) && r.fair != null && !r.held);
-// (an equipment copy's stats and slots left under its name: a row for each different copy; owner, 2026-12-24: "we have two
-//  black napolean cap but in stock it groups them together even though I think they are a separate variant")
+// (an equipment copy's stats and slots left under its name: a row for each different copy; owner, 2026-12-24)
 const nameCell = r => esc(r.name || r.item_id) + (r.variant != null ? `<span class="var">${esc(r.variant || "no stats")} · ${r.left} slot${r.left === 1 ? "" : "s"} left</span>` : "");
-// (the owner's hold list, never sold: by short name and count, wherever they are (buyers.held_counts), and their worth apart from the holdings;
-//  owner, 2026-12-17: "you show what item (Short name and count you have) so WG, IN, CS", "split out of inventory for held")
-// (the hold list's always in this order, its rows and the cards' Held line; "Others" last: owner, 2026-12-27, "lets do WG
-//  CS IN GFA in that order")
+// (the owner's hold list, never sold, its worth apart from the stock's (owner, 2026-12-17): the cards' Held line, by short
+//  name and count wherever they are (buyers.held_counts). Always in this order, the Held tables' rows too, "Others" last;
+//  owner, 2026-12-27)
 const HOLD_ORDER = ["WG", "CS", "IN", "GFA"], holdRank = k => { const i = HOLD_ORDER.indexOf(k); return i < 0 ? 99 : i; };
 const heldLine = held => held ? Object.entries(held).sort((x, y) => holdRank(x[0]) - holdRank(y[0])).map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : `<span class="muted">—</span>`;
 // An account's role by the server (buyer: no store; seller: its store, buys too), and the last swap: when and why (owner,
-// 2026-12-05: "if they are designated as buyer or seller. and the time of last swap and why")
+// 2026-12-05)
 function role(a) {
   // (dual sellers, central_server.DUAL_SELLERS: the buyer keeps a store too and goes first for the orders; taking turns,
   //  TAKE_TURNS: no priority, the one whose last trip is older goes for the next room)
   const two = a.role === "buyer" || a.role === "seller";
   const r = a.role === "both" ? "buyer and seller" : two && data.turns
     ? "buyer and seller, taking turns" + (data.next_turn === a.account ? " (goes next)" : "")
-    : a.sells_until ? `seller only until ${when(a.sells_until)}`   // (the hour after a shift's turn)
+    : a.sells_until ? `seller only until ${when(a.sells_until)}`   // (TURN_SELL_S after a shift's turn; 0 now: never)
     : a.role === "buyer" && data.dual ? "priority buyer (and seller)" : a.role || (a.sell_only ? "seller only" : "—");
   const sw = data.swap, since = sw && sw.at && two && !data.turns;
   return `<b>${esc(r)}</b>` + (since ? ` <span class="muted swap">· last swap ${when(sw.at)}: ${esc(sw.why || "no reason recorded")}</span>` : "");
 }
 const tag = (v, label) => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(label || t)}</span>`; };
-// (which part of the buy rule refused a row, by its why: owner, 2026-12-16, "the refused by the buy rule, is that min 5
-//  identical sales rule?"; a no-order from before that day sold before we read it has no why of the server's kept)
+// (which part of the buy rule refused a row, by its why; owner, 2026-12-16)
 function outcome(r) {
   if (r.verdict !== "refused") return (VERDICT[r.verdict] || [r.verdict])[0];
   const few = /fewer than (\d+)( identical)? sales/.exec(r.why);
@@ -308,50 +290,43 @@ function render() {
         : `<b${a.slots && a.store_listed >= a.slots ? ' style="color:var(--warn)"' : ""}>${a.store_listed}/${a.slots ?? "?"}</b> listed <span class="muted">(at its report)</span>`}</span>
       <span class="more">Its report</span><span class="muted more">${a.report_at ? `${ago(a.report_at)} ago` : "none yet"}</span></div></div>`;
   }).join("") : `<span class="muted">No buyer account has beaten in 7 days.</span>`;
-  const o = data.orders.filter(x => !REFUSED(x)), bought = o.filter(x => x.verdict === "bought" || x.verdict === "bought_part");
+  const o = data.orders.filter(x => !REFUSED(x)), bought = o.filter(BOUGHT);
   const missedN = Object.values(data.missed).reduce((s, m) => s + m[0], 0), missedP = Object.values(data.missed).reduce((s, m) => s + m[1], 0);
   $("sum").innerHTML = `<span><b>${o.length}</b> orders</span><span><b style="color:var(--ok)">${bought.length}</b> bought, expected profit <b>${fmt(bought.reduce((s, x) => s + (x.expected_profit || 0), 0))}</b></span>
     <span><b style="color:var(--bad)">${missedN}</b> missed, <b>${fmt(missedP)}</b> lost</span>
     <span class="muted">in the last ${W}</span>`;
-  // (the market edge from the trades table's own rows: every listing the buy rule would take, ours the ones we bought;
-  //  a bait relist isn't one. Owner, 2026-12-05: "the market edge should be based on everything that we would buy")
-  //  Not one the low line refuses, order or no-order: not a trade we'd make (owner, 2026-12-09: "anything that is
-  //  considered market edge should be things we would trade"), nor one the buy rule refused: the Refused table's
-  const all = {ours: [0, 0], all: [0, 0]};
-  tradeRows().filter(r => r.verdict !== "relisted" && !REFUSED(r)).forEach(r => {
-    const mine = r.verdict === "bought" || r.verdict === "bought_part";
-    [all].forEach(x => { x.all[0] += r.units || 0; x.all[1] += r.profit || 0; if (mine) { x.ours[0] += r.units || 0; x.ours[1] += r.profit || 0; } });
-  });
-  const share = r => r.all[1] > 0 ? (100 * r.ours[1] / r.all[1]).toFixed(1) + "%" : "—";
-  $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
-    <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.all[1])}</b> all market</span>
+  // (the market edge from the trades table's own rows: every listing the buy rule would take, ours the ones we bought; not a
+  //  bait relist, nor what our rules refuse, order or no-order: the Refused table's. Owner, 2026-12-05 and 12-09)
+  const edge = tradeRows().filter(r => r.verdict !== "relisted" && !REFUSED(r));
+  const profit = rows => rows.reduce((s, r) => s + (r.profit || 0), 0), all = profit(edge), ours = profit(edge.filter(BOUGHT));
+  $("edge").innerHTML = `<span><b>${all > 0 ? (100 * ours / all).toFixed(1) + "%" : "—"}</b> our share</span>
+    <span><b style="color:var(--ok)">${fmt(ours)}</b> ours</span><span><b>${fmt(all)}</b> all market</span>
     <span class="muted" title="profit of every listing our rules would take: the trades table's rows, none of the Refused table's">market edge, last ${W}</span>`;
   trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
     if (!h) return `<p class="muted">${esc(a.account)}: no inventory record yet.</p>`;
     const items = sellable(h), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
-    const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
-      : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
     return `<details class="acc" data-a="${esc(a.account)}"${stockShut.has(a.account) ? "" : " open"}><summary>${esc(a.account)} <span class="hint">${fmt(sum("units"))} units · ${mil(sum("worth"))}</span></summary><div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th class="l" title="where its units are now: its tab, or the Storage Keeper's (as the account last said)">Where</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
       items.map(r => `<tr><td class="l">${nameCell(r)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
         <td${lotsTitle(r)}>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
       `<tr><td class="l"><b>Total</b></td><td></td><td class="l muted">${sum("stored") ? `${fmt(sum("stored"))} units stored` : ""}</td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
-      (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "") + `</details>`;
+      // (no note for a unit held from before the log began, listed_partial: owner, 2026-12-02)
+      (h.listed_since == null ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).</p>` : "") + `</details>`;
   }).join("");
-  // (the hold list's, apart from the stock: owner, 2026-12-17, "there should be a new section of held")
+  // (the hold list's, apart from the stock: owner, 2026-12-17)
   $("held").innerHTML = data.accounts.map(a => {
     const items = a.holdings ? a.holdings.items.filter(r => r.held).sort((x, y) => holdRank(x.short) - holdRank(y.short)) : [], sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     if (!items.length) return "";
-    const big = items.filter(r => r.others);   // (owner, 2026-12-24: "just group them in held list and under others")
+    const big = items.filter(r => r.others);   // (not the hold list's: waiting for the owner's OK to be sold; owner, 2026-12-24, OWNER_DECISIONS 324)
     const row = r => `<tr><td class="l">${r.short ? `<b>${esc(r.short)}</b> · ` : ""}${nameCell(r)}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.units)}</td><td data-n="${r.paid ?? ""}">${mil(r.paid)}</td><td>${mil(r.fair)}</td><td>${mil(r.worth)}</td></tr>`;
     return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)}</th><th class="l">Where</th><th>Units</th><th>Paid each</th><th>Fair</th><th>Worth</th></tr></thead><tbody>` +
       items.filter(r => !r.others).map(row).join("") +
       (big.length ? `<tr class="grp"><td class="l" colspan="6">Others: worth 5,000,000 or more when bought, sold only with your OK</td></tr>` + big.map(row).join("") : "") +
       `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("units"))}</b></td><td></td><td></td><td><b>${mil(sum("worth"))}</b></td></tr></tbody></table></div>`;
   }).join("") || `<p class="muted">Nothing held.</p>`;
-  const f = data.flips;
-  $("flipsSum").innerHTML = `<b style="color:var(${f.reduce((s, x) => s + x.profit, 0) >= 0 ? "--ok" : "--bad"})">${fmt(f.reduce((s, x) => s + x.profit, 0))}</b> <span class="muted">from ${f.length} sold in the last ${W}</span>`;
+  const f = data.flips, made = f.reduce((s, x) => s + x.profit, 0);
+  $("flipsSum").innerHTML = `<b style="color:var(${made >= 0 ? "--ok" : "--bad"})">${fmt(made)}</b> <span class="muted">from ${f.length} sold in the last ${W}</span>`;
   flipsTable(W);
   $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
     Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee,
@@ -373,23 +348,22 @@ function render() {
     Stock: only what we bought to sell; Listed = hours in our store.`;
 }
 
-// (where a holdings row's units are: storage, its tab, or both; owner 2026-12-10: "show on buyer tab within holdings what
-//  is in storage")
-function whereCell(r) {   // (in our store now: bold italic, so what is listed shows; owner, 2026-12-27)
+// (where a Stock or Held row's units are: our store now (bold italic, so what is listed shows; owner, 2026-12-27), storage,
+//  the inventory; with their counts when in more than one)
+function whereCell(r) {
   const k = r.in_store || 0, st = r.stored || 0, inv = r.units - k - st, n = v => v >= r.units ? "" : ` ${fmt(v)}`;
   return [k && `<b><i>store${n(k)}</i></b>`, st && `<b>storage${n(st)}</b>`, inv > 0 && `inventory${k || st ? " " + fmt(inv) : ""}`]
     .filter(Boolean).join(" · ") || "inventory";
 }
-// (a holdings row of several buys: each buy's units, price, time and hours in our store on hover; the row shows their
-//  average over the units held. Owner, 2026-12-09: "listing time and price paid should reflect the number of units and
-//  per unit what it was")
+// (a Stock row of several buys: each buy's units, price, time and hours in our store on hover; the row shows their average
+//  over the units held; owner, 2026-12-09)
 function lotsTitle(r) {
   if (!r.lots || r.lots.length < 2) return "";
   return ` title="${esc(r.lots.map(l => `${fmt(l[0])} bought ${when(l[2])} at ${fmt(l[1])} each` +
     (l[3] == null ? "" : `, listed ${l[3].toFixed(1)} h`)).join("\n"))}" style="text-decoration:underline dotted"`;
 }
-// (the lowest other offers beside an order when it came, and the low-offer line's verdict: owner, 2026-12-09; "over" in
-//  orange while the line is off: the order went on, the line would have refused it)
+// (the lowest other offers beside an order when it came, and the low-offer line's verdict; "over" in orange while the line
+//  is off: the order went on, the line would have refused it)
 function lowsTitle(l) {
   const w = (k, t) => `${t} ${l[k] ? `${fmt(l[k][0])} (${l[k][1]} read)` : "none"}`;   // (offers read: one read twice counts twice)
   return `Lowest other offer: ${w("30", "last 30 min")} · ${w("60", "60 min")} · ${fmt(l.scans_30)} shop reads in the 30 min`
@@ -406,7 +380,7 @@ function tradeRows() {
     account: x.account || "", ch: x.channel, room: x.room, closed: x.shop_closed_s,
     why: [x.detail, x.result, x.shop_closed_s == null ? "" : `its shop closed ${x.shop_closed_s.toFixed(2)} s after the scraper was in it (seen from the room)`].filter(Boolean).join(" · "),
     to_shop: x.to_shop_s, to_bought: x.to_bought_s, first_in: x.first_in, read: x.last_read_s}));
-  // (a no-order the low line would have refused had we ordered it: "over low line", as an order it refuses)
+  // (a no-order our rules would have refused had we ordered it: the verdict such an order gets)
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
     name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null,
     verdict: x.lows && x.lows.over && x.lows.on ? "over_line" : x.lows && x.lows.cut ? (x.lows.list ? "list_cut" : "refused") : "no_order",
@@ -417,10 +391,8 @@ function tradeRows() {
       + (x.lows && x.lows.why ? ` · ${x.lows.why}` : "")}));
   return o.concat(m);
 }
-// (the low line's skips in their own table at the bottom, Low 60m (Low 30m till 2026-12-10), out of Trades: owner, 2026-12-09: "split out the under
-//  low 30 filter to a completely new tab and get it outside of the trades tab. just call it low 30m and have it at the
-//  very bottom"; Refused since 2026-12-16, the buy rule's refusals in it too: "just rename that tab as refused tab. so it
-//  has all the refused orders there"); both sorted alike, one row open at a time
+// (what our rules refused in its own table at the bottom, out of Trades (owner, 2026-12-09 and 12-16); both sorted alike, one
+//  row open at a time)
 function trades(W) {
   const all = tradeRows();
   tradeTable(all.filter(r => !REFUSED(r)), "tradesHead", "trades", W, `No trades in the last ${W}.`);
@@ -435,8 +407,7 @@ function tradeTable(rows, head, body, W, empty) {
   $(head).innerHTML = TRADE_COLS.map(([c, t, l, h]) => `<th class="sort${l ? " l" : ""}" data-k="${c}"${h ? ` title="${esc(h)}"` : ""}>${t}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $(head).querySelectorAll("th").forEach(th => th.onclick = () => {
     const c = th.dataset.k; sortBy = [c, c === sortBy[0] ? -sortBy[1] : (c === "t" || c === "profit" ? -1 : 1)]; trades(W); });
-  // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
-  //  click the item on the trades row and see the sales history for it")
+  // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05)
   fill($(body), rows.map((r, i) => `<tr class="click${openRow === r.id ? " open" : ""}" data-i="${i}"><td class="l" data-t="${esc(r.t)}">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>
     <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict, outcome(r))}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
@@ -473,13 +444,12 @@ async function drawChart(r) {
   const missed = r.order != null && !["bought", "bought_part", "waiting", "on_trip"].includes(r.verdict);
   const shots = sh.length ? `<div class="shots">${sh.map(s => `<a href="${src(s)}" target="_blank" title="${esc(s.name)}"><img src="${src(s)}" alt="${esc(s.name)}" loading="lazy"><span class="muted">${esc(s.account || s.machine)}</span></a>`).join("")}</div>`
     : missed ? `<div class="muted" style="margin-top:6px">No screenshots of this order (misses are shot from 2026-12-02 on, kept a week).</div>` : "";
-  // (an equipment copy's exact stats: the game's base and its difference, slots left; owner, 2026-12-11: "when i click
-  //  an item if its an equipment it gives me its exact stats. so base (+stats) slots left")
+  // (an equipment copy's exact stats: the game's base and its difference, slots left; owner, 2026-12-11)
   const cp = c.copy, sgn = d => d > 0 ? `+${d}` : `−${-d}`;
   const copy = cp ? `<div class="copy">${cp.stats.map(([k, v, b]) => `<span title="${esc(k)} ${v}: the game's base ${b}${v !== b ? `, this copy ${sgn(v - b)}` : ""}"><b>${esc(k)}</b> ${b}${v !== b ? ` <span class="${v > b ? "up" : "down"}">(${sgn(v - b)})</span>` : ""}</span>`).join("")}<span><b>Slots left</b> ${cp.left ?? "?"}${cp.slots != null ? ` of ${cp.slots}` : ""}${cp.upgrades ? ` · ${cp.upgrades} scrolled` : ""}</span></div>`
     : c.copy === null ? `<div class="copy muted">This copy's stats weren't read.</div>` : "";
-  // (the Fair tab's 7 days of the item, or the Variants tab's of the copy's variant, drawn by that tab itself in a frame:
-  //  owner, 2026-12-15, "we already have that so why not just re-use it and its a better visualization anyways")
+  // (the Fair tab's 7 days of the item, or the Variants tab's of the copy's variant, drawn by that tab itself in a frame;
+  //  owner, 2026-12-15)
   const [tab, key] = c.chart;
   el.innerHTML = `${copy}${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}<iframe class="embed" title="${esc(c.name || r.name)}: 7 days"
     src="/${tab}?embed=1#key=${encodeURIComponent(key)}"></iframe>${shots}`;
@@ -487,9 +457,9 @@ async function drawChart(r) {
   const fr = el.querySelector("iframe.embed");
   if (PHONE.matches) fr.addEventListener("load", () => fitFrame(fr));
 }
-// (phones: the chart's frame as tall as what it holds: its heading takes 2 or 3 lines there, and the 330 px of the
-//  desktop cut off the chart's foot and its legend; owner, 2026-12-18: "doesn't load well for iPhone". Checked every half
-//  second till the chart is drawn (an equipment copy's can take 10 s), then once more)
+// (phones: the chart's frame as tall as what it holds: its heading takes 2 or 3 lines there, and the desktop's 330 px cut
+//  off the chart's foot and its legend. Checked every half second till the chart is drawn (an equipment copy's can take
+//  10 s; 30 s at most), then once more)
 function fitFrame(fr, n = 0, drawn = false) {
   let d;
   try { d = fr.contentDocument; } catch (e) { return; }
@@ -500,11 +470,11 @@ function fitFrame(fr, n = 0, drawn = false) {
   if (n < 60 && !(drawn && done)) setTimeout(() => fitFrame(fr, n + 1, done), 500);
 }
 
-// (Realized profit's rows open the same chart as a trade's: the sold item's 7 days, an equipment copy's variant by its
-//  serial; owner, 2026-12-15)
-// (a sale's cuts: "21% (4)" is 21% under its full price after 4 timed cuts; owner, 2026-12-15: "like it would be 35% (5)")
+// (a sale's cuts: "21% (4)" is 21% under its full price after 4 timed cuts; owner, 2026-12-15)
 const cutText = x => x.cuts == null || x.cut_pct == null ? "—" : `${x.cut_pct.toFixed(x.cut_pct >= 10 || !x.cut_pct ? 0 : 1)}% (${x.cuts})`;
 
+// (Realized profit's rows open the same chart as a trade's: the sold item's 7 days, an equipment copy's variant by its
+//  serial; owner, 2026-12-15)
 function flipsTable(W) {
   const f = data.flips, fid = x => `f${x.sold_at}|${x.item_id}|${x.account}|${x.serial || ""}`;
   fill($("flips"), f.map((x, i) => `<tr class="click${openRow === fid(x) ? " open" : ""}" data-i="${i}"><td class="l" data-t="${esc(x.sold_at)}">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
@@ -521,14 +491,12 @@ function flipsTable(W) {
 }
 
 // A refresh that fails keeps what the page shows, says so in its "updated" line and tries again in 5 s, then 10 s, 20 s,
-// up to a minute (it put "Couldn't load" in place of the accounts till the next minute's refresh; an iPhone cuts a page's
-// load when Safari goes to the background, and its first one back can fail too: owner, 2026-12-18, "the buyer tab on
-// mobile doesn't load well for iPhone"). Only a first load that fails says it in place of the accounts.
+// up to a minute (an iPhone cuts a page's load when Safari goes to the background, and its first one back can fail too;
+// owner, 2026-12-18). Only a first load that fails says it in place of the accounts.
 let failed = null, retry = 0, retryMs = 5000;
 async function load() {
-  // (only the answer for the window picked last is shown: a 7 d load still on its way when 1 h was picked, or the
-  //  2-minute refresh of the old window, came in after the new one and its sales filled Realized profit under the
-  //  new window's button; owner, 2026-12-10: "realized profit section is not tuned to the time window properly")
+  // (only the answer for the window picked last is shown: a slower load of the window before came in after it and filled
+  //  Realized profit under the new window's button, 2026-12-10)
   const n = ++asked, want = hours;
   clearTimeout(retry);
   try {
@@ -577,8 +545,7 @@ const LAYOUT = {trades: {name: 15, out: 8, keys: {Time: 7, Buy: 6, Fair: 6, Prof
                 holds: {name: 26, keys: {Units: 4, Paid: 9, Worth: 9}}};
 LAYOUT.lowRows = LAYOUT.trades; LAYOUT.held = LAYOUT.holds;
 const HEAD = {Sold: "Time", "Sold at": "Sold", Outcome: ""};   // (the columns' headings there)
-// (these as the row's total, units x each, like its worth and profit: owner, 2026-12-18, "I need you to have paid to be
-//  the full amount per unit considered. Cuz right now I see ink ring is paid is per unit but worth is total")
+// (these as the row's total, units x each, like its worth and profit; owner, 2026-12-18)
 const TOTALS = {holds: ["Paid"], held: ["Paid"], flips: ["Paid", "Sold at"]};
 const TAGS = {"bought part": "part", "sold before us": "sold", "sold while inside": "inside", "taken off": "gone",
               "shop not there": "no shop", "shop full": "full", "up, not bought": "missed", "no recording": "no rec",
@@ -594,8 +561,8 @@ function short(t) {   // ("215,000" -> "215k", "1,079,999" -> "1.08m"; anything 
   const [v, u] = a < 999500 ? [a / 1e3, "k"] : a < 999500000 ? [a / 1e6, "m"] : [a / 1e9, "b"];
   return sg + (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") + u;
 }
-function clock(ts) {   // ("4:14p", "11:52a": the time of day, short; owner, 2026-12-18: "I rather have actual time than
-  //  min ago"; the date, when not today, in the row's card)
+function clock(ts) {   // ("4:14p", "11:52a": the time of day, not "min ago" (owner, 2026-12-18); the date,
+  //  when not today, in the row's card)
   const d = new Date(ts), h = d.getHours();
   return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}${h < 12 ? "a" : "p"}`;
 }
@@ -700,16 +667,9 @@ document.querySelectorAll("#jump a").forEach(a => a.onclick = e => {
   d.open = true;
   d.scrollIntoView({behavior: "smooth", block: "start"});
 });
-// (every 5 min while the page is in view, and at once when it comes back into view: every 30 min till 2026-12-06,
-//  so a store's sales showed in Realized profit up to 35 min late; owner: "how come realized profit is not showing the
-//  sales that happened in counterfeit's store", then "just do every 5 min like for everything else". The buyer PCs
-//  report every 5 min too: buyer_report.py). Every 2 min since 2026-12-08, the buyer reports too (owner: "if that is
-//  related to the buyer status, then maybe we can shorten the update from 5min to 2min"; a load costs the server ~0.6 s).
-//  Every 1 min since 2026-12-12, the buyer PCs' reports sent at once when a sale or buy is logged (owner: "can you look
-//  at realized trades ... have that update in a faster way", then "do both except the reload buyer tab every 1min")
-//  An open chart isn't part of it: it stays as it is while the tables change around it, and is drawn anew every 5 min
-//  (fill, CHART_MS; owner, 2026-12-17: "while i have a chart open it occasionally refreshes ... slow it down", "the tab
-//  itself should be fast. like realized sales, trades, no-orders")
+// (every minute while the page is in view, and at once when it comes back into view; owner, 2026-12-12. An open chart isn't
+//  part of it: it stays as it is while the tables change around it, and is drawn anew every 5 min (fill, CHART_MS; owner,
+//  2026-12-17))
 const REFRESH_MS = 60 * 1000;
 load();
 setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);

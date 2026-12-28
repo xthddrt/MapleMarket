@@ -1,9 +1,8 @@
 #!/bin/bash
-# Network latency of this PC, read-only (owner, 2026-11-29: "see if they have optimized their settings for minimum
-# latency ... update the setup-guide-linux to make sure we are doing this for all new setups"; linux/NEW_PC_SETUP.md
-# step 1, "Network"). Prints: wired or Wi-Fi, the Wi-Fi card's driver and power saving, the power profile, the router
-# at one ping a second (the pace where a dozing Wi-Fi card shows), a neutral AWS server in Oregon (the game's region)
-# without a VPN, and the same through each display's VPN tunnel (mm<N>). Changes nothing.
+# Network latency of this PC, for every new setup (owner, 2026-11-29; linux/NEW_PC_SETUP.md part 1, "Network"). Prints:
+# wired or Wi-Fi, the Wi-Fi card's driver and power saving, the power profile, the router at one ping a second (the pace
+# where a dozing Wi-Fi card shows), a neutral AWS server in Oregon (the game's region) without a VPN, and the same through
+# each display's VPN tunnel (mm<N>). Changes nothing.
 #
 # Not the game's own servers from this PC's real address: that would pair it with the accounts' VPN exits at the game
 # (Mini-4 and Mini-5, 2026-11-29). linux/vpn_netns.sh times the game itself, from inside each tunnel only.

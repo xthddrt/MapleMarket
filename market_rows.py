@@ -1,7 +1,5 @@
-"""The market's rows for any time window and any items, streamed (owner, 2026-12-09: "can we not just pull the data from
-the server for just those items and just that time period? ... can we not build the server so it is robust in that way
-so we don't have to pull all each time"; "i want it to have the ability to do alot of items if not all at any time
-period long or short. so dont limit me in how you build it"). The central server answers
+"""The market's rows for any time window and any items, streamed (owner, 2026-12-09: no limit on either). The central
+server answers
 
     GET /api/rows?from=<ms>&to=<ms>[&items=2070005,2040517]          (the PCs' token; tools/fetch_rows.py reads it)
 
@@ -18,12 +16,11 @@ as JSON lines (gzipped when the request takes gzip):
   {"end": 1, "scans": n, "listings": n, "sales": n}      the last line: a stream without it was cut off
   (an empty line now and then: a long window with few rows of the items asked keeps the connection busy)
 
-items: only the listings and sales of those items, and only the scans holding one of them; none: everything. No limit
-on the window or on the items. The rows are read BATCH scans at a time, each batch in its own short reads (no read
-transaction held for the whole answer, which would keep the database's write-ahead log from being folded back while a
-long answer is sent), and sent as they are read (every 64 KB, or 2 s after a row waits): the server holds a batch, not
-the answer. A row written while an answer
-is sent is in it if its scan comes after the batch being read then.
+items: only the listings and sales of those items, and only the scans holding one of them; none: everything. The rows are
+read BATCH scans at a time, each batch in its own short reads (a read transaction held for the whole answer would keep
+the database's write-ahead log from being folded back meanwhile), and sent as they are read (SEND_KB, SEND_S): the server
+holds a batch, not the answer. A row written while an answer is sent is in it if its scan comes after the batch being
+read then.
 
     python market_rows.py      its self-check
 """
@@ -206,9 +203,7 @@ def stream(handler, db_path, lo, hi, items):
                     raise
                 except Exception as e:   # noqa: BLE001  (the head is out: the error as a line, no end line)
                     put(json.dumps({"error": f"{type(e).__name__}: {e}"}).encode() + b"\n")
-                data = b"".join(buf)
-                buf.clear()
-                write(data, last=True)
+                write(b"".join(buf), last=True)
                 handler.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
                 return
@@ -225,7 +220,7 @@ def self_check():
     day = JD_MS
     t0 = 1_796_536_800_000                       # 2026-12-06 00:00 CST
     iso = lambda ms: __import__("datetime").datetime.fromtimestamp(ms / 1000, __import__("datetime").timezone.utc).isoformat()   # noqa: E731
-    # three reads of one shop, one of another; the second shop's read at the window's end is out ([from, to))
+    # two reads of one shop, one each of two others; the last, at the window's end, is out ([from, to))
     for sid, (t, seller_id, shop_id) in enumerate([(t0 + 1000, 7, 70), (t0 + 2000, 7, 70), (t0 + 3000, 8, 80), (t0 + day, 9, 90)], 1):
         db.execute("INSERT INTO scans (id, scanned_at, seller, seller_id, shop_id) VALUES (?, ?, 's', ?, ?)", (sid, iso(t), seller_id, shop_id))
     for lid, (sid, item, sold) in enumerate([(1, 100, 0), (1, 200, 0), (2, 100, 1), (3, 200, 0), (4, 100, 0)], 1):

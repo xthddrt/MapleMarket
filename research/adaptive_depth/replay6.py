@@ -23,7 +23,7 @@ def run(depth, keep_n=60):
     F.half_n = (lambda n, limits: depth if limits is F.SALES else half_today(n, limits)) if depth else half_today
     F.keep = lambda limits: keep_n if limits is F.SALES else keep_today(limits)
     ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
-    known, q_lps, rows, p = [], [], [], None
+    known, q_lps, rows = [], [], []
     ns = nt = nqt = None
     nq = 0.0
     def price(t):

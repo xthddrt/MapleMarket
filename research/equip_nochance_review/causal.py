@@ -1,4 +1,4 @@
-import json, bisect, numpy as np
+import json, numpy as np
 D = "/tmp/claude-1000/s/661459137565/scratchpad/nochance/"
 ALL = json.load(open(D + "feat2.json"))
 keys = {r["key"] for r in ALL}

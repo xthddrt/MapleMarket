@@ -1,17 +1,16 @@
-"""The website's lists (owner, 2026-11-29: "lets do sales and quotes every 1 hour and no 5 min mode ... prev-quoted list
-only built when someone opens it"): Sales and Quotes remade only by the background thread, once an hour, a visit never
-waits once a copy exists; Previously quoted made only when asked for. Offline (list_gz and the clock faked).
+"""The website's lists (owner, 2026-11-29): Sales and Quotes remade only by the background thread, once an hour, a visit
+never waits once a copy exists; Previously quoted made only when asked for. Offline (list_gz and the clock faked).
 
     python tests/test_list_schedule.py      ends with FAILURES: n
 """
-import os as _os
-_os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 import os
 import sys
+import tempfile
+from conclude import conclude
 
+os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import review_server as rs  # noqa: E402
-import tempfile  # noqa: E402
 
 rs.LIST_DIR = tempfile.mkdtemp()
 
@@ -75,9 +74,4 @@ src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "centr
 checks.append(("new sales rules at start: the saved lists thrown away",
                'if state["rebuild"]:' in src and "shutil.rmtree(review_server.LIST_DIR" in src, True))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

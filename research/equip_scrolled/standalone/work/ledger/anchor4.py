@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """The ledger with each item's own two numbers taken from its OTHER copies (never the identical ones):
    finished:      the item's ladder level against the fair bet's, from its other finished copies in the same stat
    clean, roll up:   what share of the scroller's value of the roll the item's other rolled-up clean copies were paid
@@ -13,7 +12,6 @@ _W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     #
    of the same kind against the formula
 Each moved toward the item's number by n / (n + n0), n = how many other copies. causal: only copies sold EARLIER."""
 import collections
-import sys
 
 from sim import *
 import cand_ledger4 as c3
@@ -21,14 +19,12 @@ import cand_ledger4 as c3
 T, Q = std.load("sales"), std.load("quotes")
 V = vectors(T, Q)
 gp = std.groups(T)
-import os
 par = c3.fit(T, ~T.late if os.environ.get('ANCHOR_FIT') == 'early' else np.ones(T.n, bool))     # (the check: fitted on the earlier half)
 pred0 = c3.predict(T, par)
 nb, ns, mainstat, val = c3.usage(T)
 s = c3.ladder(T, "scrolled", np.where(T.seg != 1, T.tree_stat, np.nan), par)
 c1 = c3.ladder(T, "clean", np.where((T.seg == 1) & (mainstat >= 0), mainstat, np.nan), par)
 B, P, y, b = 10 ** T.b, T.price, T.y, T.b
-roll = np.where(T.weapon[:, None], par["table"][True][None, :], par["table"][False][None, :])
 x = np.where(np.isfinite(c1["E"]), c1["E"], 0.0)
 tree = np.where(np.isfinite(T.F_tree), T.F_tree, T.b)
 ok = T.ok & np.isfinite(y)

@@ -1,11 +1,10 @@
-"""Equipment too little traded to buy (owner, 2026-12-02: "for the filter lets build this at 2M and just one time remove
-all the currently filtered equipments out of the tradable list. but not a recurring updated one. i'll manually update it
-when i want"): every regular (not NX) equipment item whose market sales over the last DAYS days, all its variants
-together, came to under CUTOFF mesos (our own stores' sales as anyone's since 2026-12-15: OWNER_DECISIONS 251), written to
-equip_excluded.json. equip_feed.decide never buys those (a buy to sell to an NPC still can: buyer.npc_offer). Run by
-hand only, when the owner wants the list made again; commit the file it writes.
+"""Equipment too little traded to buy: every regular (not NX) equipment item whose market sales over the last DAYS days,
+all its variants together, came to under CUTOFF mesos (our own stores' sales as anyone's: OWNER_DECISIONS 251), written
+to equip_excluded.json. equip_feed.decide never buys those (a buy to sell to an NPC still can: buyer.npc_offer). Run by
+hand only, when the owner wants the list made again (owner, 2026-12-02), never on a schedule; commit the file it writes.
 
     .venv/bin/python tools/equip_exclude.py                    the server's whole sales list, now
+                                                               (needs MARKET_LISTS=on there: off since 2026-12-06)
     .venv/bin/python tools/equip_exclude.py --sales sales.json an /api/sales download already on disk
     options: --cutoff 2000000 --days 14 --out equip_excluded.json
 

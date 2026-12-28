@@ -1,13 +1,12 @@
-"""How a person-like a run's keys were (owner, 2026-12-03: "read through the logs of when you were attacking snails for
-the 150. check how the inputs we gave were from all mouse and keyboard inputs. because i want humanized inputs"):
+"""How person-like a run's keys were (owner, 2026-12-03: "i want humanized inputs"):
 
   keys:  from maple_island's key log (logs/island-keys-<time>.jsonl, every key down and up): presses a minute and hold
          lengths per key; the arrows' walks, how many under 0.15 / 0.25 s, the other arrow pressed within 0.5 s of one
          going up (a turn-around), the same one again within 0.2 s (a stutter);
   moves: from the display's packet recording (captures/packets/proxy-<time>.jsonl): our moves as the server saw them
-         (C 0xdb paths): walks, their lengths, stops, and changes of way a minute. The owner on Maple Island: changes of
-         way 0.4 a minute, C held a median 1.6 s (new-to-fm/docs/logic2-fight.md). mini-4 :8's snails before this
-         (2026-12-03 07:42:54-07:52:14): 336 walks in 9.3 min, a quarter under 0.25 s, 19.3 changes of way a minute.
+         (C 0xdb paths): walks, their lengths, stops, and changes of way a minute. To compare with: the owner on Maple
+         Island 0.4 changes of way a minute, C held a median 1.6 s (new-to-fm/docs/logic2-fight.md); mini-4 :8 before
+         the keys were humanized 19.3 a minute, a quarter of its walks under 0.25 s (2026-12-03).
 
     python new-to-fm/input_review.py keys logs/island-keys-20261203-074253.jsonl [HH:MM:SS HH:MM:SS]
     python new-to-fm/input_review.py moves captures/packets/proxy-20261203-072642.jsonl HH:MM:SS HH:MM:SS
@@ -117,8 +116,8 @@ def move_review(path, t0, t1):
     for end, f in frags:
         s = 0 if f is None else (f[1] > 0) - (f[1] < 0)
         # A hit's knockback: its first fragment faster than walking, then the same way slowing down (269, 134, 79, 7):
-        # none of it our keys. Counted as a walk the other way, each hit was two changes of way (mini-5 :8, 2026-12-04:
-        # 91 hits in the snails' 13.7 min). It ends at a stop, the other way, or a walk at full speed (150).
+        # none of it our keys, and counted as a walk each hit would be two changes of way. It ends at a stop, the other
+        # way, or a walk at full speed (150).
         if f is not None and abs(f[1]) > 160:
             knock = s
         elif knock and s == knock and abs(f[1]) < 150:
@@ -129,7 +128,7 @@ def move_review(path, t0, t1):
             walks.append(cur)
             stops += s == 0 and f is not None
             cur = None
-        if s and abs(f[1]) <= 160:   # (faster than walking: a hit's knockback, not our keys)
+        if s and abs(f[1]) <= 160:
             if cur is None:
                 cur = {"way": s, "t": end - f[0], "s": 0.0}
             cur["s"] += f[0]

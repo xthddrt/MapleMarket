@@ -21,7 +21,7 @@ mesos back if all sell (store.plan); the old shop becomes the buyer with the sto
 the shop's cash, the profit is set aside (M constant). Sales: an NX piece after an exponential time with mean h_piece;
 a scroll stack gets purchase events at st_rate per hour, each taking 1 + Binomial(s - 1, kq[s]) units (R(s) law).
 """
-import heapq, math, os, sys
+import heapq, os, sys
 sys.dont_write_bytecode = True
 import numpy as np, pandas as pd
 

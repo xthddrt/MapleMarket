@@ -25,9 +25,8 @@ import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LABELS = os.path.join(ROOT, "tests", "seller_labels.json")
-LABELS_MACHINE = "desk1"   # the labels are keyed by scan ids of that machine's market.db: on another
-                           # PC the same ids are other shops (2026-10-09, desk2: 'DarkScythe' -> 'Sylex')
-TOOLTIP_TIME_S = 120   # a tooltip saved within this long before its scan belongs to it
+LABELS_MACHINE = "desk1"   # the labels' keys are scan ids of that machine's market.db: other shops on another PC (desk2, 2026-10-09)
+TOOLTIP_TIME_S = 120   # a tooltip saved within this long before a scan with no start time belongs to it
 
 
 def stamp_seconds(path):
@@ -62,8 +61,7 @@ def main(argv):
     db.row_factory = sqlite3.Row
     font = sr.FONT
     changes, counts = [], Counter()
-    # Each scan's listings (position, name): a tooltip file saved before 2026-10-09 doesn't say which
-    # of a seller's listings it was, so it's used only if no other listing of the scan could have saved it.
+    # Each scan's listings (position, name): for tooltip files that don't name their slot (see listing_tooltips).
     by_scan = {}
     for sid, pos, name in db.execute("SELECT scan_id, position, item_name FROM listings"):
         by_scan.setdefault(sid, []).append((pos, name or ""))
@@ -79,8 +77,7 @@ def main(argv):
     if os.path.exists(os.path.join(ROOT, "config.local.json")):
         machine = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("machine")
     labels = json.load(open(LABELS, encoding="utf-8")) if os.path.exists(LABELS) and machine in (None, LABELS_MACHINE) else {}
-    # (not a shop read from the game server's data, packet_shop: its seller, title and rows are exact, and its images
-    #  are only one screenshot kept as evidence)
+    # (not a shop read from the game server's data, packet_shop: its seller, title and rows are exact)
     for s in db.execute("SELECT id, seller, seller_checked, seller_image, scanned_at, channel, room FROM scans "
                         "WHERE seller_image IS NOT NULL AND NOT EXISTS (SELECT 1 FROM listings sl WHERE sl.scan_id = scans.id AND sl.raw_price LIKE '%(server data)')"):
         label = labels.get(str(s["id"]))
@@ -93,9 +90,8 @@ def main(argv):
             text = fr.read_line(im, font) if im is not None else None
             if text is None:
                 continue
-            # The saved seller line keeps only the white letters: whether something covered some of
-            # them (a covered letter can read exactly as another) is in the name box saved beside it.
-            # Without that box it can't be told: left as it is.
+            # The saved seller line has only the white letters. Whether something covered some of them (a covered
+            # letter can read exactly as another) shows only in the name box saved beside it: without it, left as it is.
             box = cv2.imread(s["seller_image"].replace("_seller.png", "_sellerbox.png"))
             if box is None:
                 continue
@@ -110,13 +106,10 @@ def main(argv):
                    "seller = ?, seller_checked = 1", (new,))
 
     # ---- scans left incomplete because the scrollbar couldn't be read ----
-    # Until 2026-10-10 the thumb drawn lit (the cursor parked over the scrollbar) wasn't recognised, so the
-    # page turn at the end of a list "couldn't tell whether the list moved" and the scan was saved
-    # incomplete: left out of the sales history, and names/stats copied from the last visit un-verified
-    # (desk1's run of 2026-10-10 00:29: 1,985 shops). The screenshot saved then, after that turn
-    # (failed/HHMMSS_scroll_unknown_<seller>.png), is read again: the thumb at the bottom, and the page
-    # shown the last page read, every line exactly the same, is the end of the list. (Not when that page's
-    # rows are all alike: a bulk seller's next page could look the same.)
+    # An incomplete scan is left out of the sales history (1,985 shops of desk1's run of 2026-10-10: the thumb drawn
+    # lit under the cursor wasn't recognised). The screenshot saved after the unclear page turn (scroll_unknown_shot)
+    # is read again: the thumb at the bottom, and the page shown the last page read, every line exactly the same, is
+    # the end of the list. (Not when that page's rows are all alike: a bulk seller's next page could look the same.)
     for s in db.execute("SELECT id, seller, scanned_at, image_path FROM scans WHERE complete = 0 AND image_path IS NOT NULL"):
         shot = scroll_unknown_shot(s)
         rows_img = cv2.imread(s["image_path"]) if shot else None
@@ -129,7 +122,7 @@ def main(argv):
         state = sr.thumb_position(frame, anchor, sr.park_spot(anchor))[0] if anchor is not None else None
         n = rows_img.shape[0] // sr.ROW_TEXT_H
         if state == "none" and n == sr.VISIBLE_ROWS:
-            # no thumb on a clear track: one page, all of it read (Realtalk, 2026-10-10)
+            # no thumb on a clear track: one page, all of it read
             change("scans", s["id"], "complete (one page: no scrollbar thumb)", 0, 1, "complete = 1", ())
             continue
         if state != "bottom" or n < sr.VISIBLE_ROWS:
@@ -145,8 +138,6 @@ def main(argv):
         if s["title_checked"] and hand_checked(s, "shop_title", s["shop_title"]):
             continue   # checked by eye
         im = cv2.imread(s["title_image"])
-        # (the whole box, text after a wide gap included; a picture over the title, or a title too long
-        # for its box: see sr.read_title)
         text, exact = sr.read_title(im, guess=False) if im is not None else (None, False)
         if text is not None and exact and (text != s["shop_title"] or not s["title_checked"]):
             change("scans", s["id"], "title", s["shop_title"], text, "shop_title = ?, title_checked = 1", (text,))
@@ -160,7 +151,7 @@ def main(argv):
     for l in db.execute("""SELECT l.*, s.image_path, s.seller, s.channel, s.room, s.scanned_at, s.started_at, s.session_note FROM listings l
                            JOIN scans s ON s.id = l.scan_id ORDER BY l.id"""):
         if (l["raw_price"] or "").endswith("(server data)"):
-            continue   # (read from the game server's data, packet_shop: nothing in it came from the row image)
+            continue   # (nothing in it came from the row image)
         row = None   # (every listing's row: verified names and prices are checked against it too)
         if l["image_path"] not in images:
             im = cv2.imread(l["image_path"]) if l["image_path"] else None
@@ -171,7 +162,7 @@ def main(argv):
             row = im[l["position"] * 38:(l["position"] + 1) * 38]
         # name
         named = False
-        shown = sr.exact_lines(row)[0] if row is not None else None   # (None under a tooltip: sr.text_overlaid)
+        shown = sr.exact_lines(row)[0] if row is not None else None   # (None under a tooltip: sr.line_overlaid)
         if shown is None and row is not None:
             # its end hidden by the cursor or a tooltip: the start read exactly, left of it, can decide
             shown = sr.name_from_visible_start(row[1:20, tx:sr.TEXT_END])
@@ -180,10 +171,10 @@ def main(argv):
             name = l["item_name"]
             it = {"item_name": shown, "name_checked": True}
             sr.check_against_game(it)
-            cut = re.search(r"(\.+|…)$", it["item_name"])
+            cut = sr.CUT_OFF.search(it["item_name"])
             if cut and it.get("candidates") and not complete_from_saved_tooltip(it, l, others(l)):
                 it = None   # still cut off: leave it as it is
-            if it and not re.search(r"(\.+|…)$", it["item_name"]) and it["name_checked"] and it["item_name"] in sr.GAME_ITEMS:
+            if it and not sr.CUT_OFF.search(it["item_name"]) and it["name_checked"] and it["item_name"] in sr.GAME_ITEMS:
                 if it["item_name"] != name or not l["name_checked"]:
                     # (read from this scan's own row and tooltips: no longer a copy of an earlier scan's)
                     change("listings", l["id"], "item name", name, it["item_name"],
@@ -196,10 +187,9 @@ def main(argv):
             if full:
                 change("listings", l["id"], "item name (from its saved tooltips)", l["item_name"], full,
                        "item_name = ?, name_checked = 1" + (", reused_name = 0" if has_reuse_cols else ""), (full,))
-        # A name saved as verified that nothing backs: its row doesn't read exactly (until 2026-10-09 an
-        # OCR guess that was a game name was marked verified, and so was a cut name completed from an OCR
-        # start; 51 such names, most under a tooltip left over the list), it wasn't copied from an earlier
-        # scan (sr.unverify_stale_reuse judges those), and its saved tooltips don't confirm it.
+        # A name saved as verified that nothing backs (OCR guesses were marked so until 2026-10-09): its row
+        # doesn't read exactly, it wasn't copied from an earlier scan (sr.unverify_stale_reuse judges those),
+        # and its saved tooltips don't confirm it.
         copied_name = (l["reused_name"] == 1 or l["reused_name"] is None) if has_reuse_cols and l["reused_from"] else bool(l["reused_from"])
         if l["name_checked"] and not named and row is not None and shown is None and not copied_name:
             if full_name_from_tooltips(l, others(l)) != l["item_name"]:
@@ -235,7 +225,7 @@ def main(argv):
                     stats, ok = again, True
             if ok is not None:
                 if l["stats_checked"] is not None and not l["stats_checked"] and copied and ok and l["session_note"] != "continues":
-                    ok = False   # copied from an earlier scan of a shop since relisted: not this copy's
+                    ok = False   # copied from an earlier scan: not known to be this copy's
                     # (and one whose source no longer holds is un-verified again after the rebuild:
                     # sr.unverify_stale_reuse)
                 new = json.dumps(stats)
@@ -279,9 +269,8 @@ def main(argv):
     if filled:
         sales.rebuild(db)
         db.commit()
-    # Names and stats copied from an earlier scan whose copy no longer holds after the rebuild (the
-    # session doesn't continue, the source scan isn't usable): un-verified, and the sales worked out
-    # again with that (which can change sessions again: until nothing changes).
+    # Names and stats copied from an earlier scan whose copy no longer holds after the rebuild: un-verified, and
+    # the sales worked out again with that (until nothing changes, 3 times at most).
     for _ in range(3):
         stale = sr.unverify_stale_reuse(db)
         print(f"un-verified {stale['names']} copied names and {stale['stats']} copied stats whose source no longer holds")
@@ -290,7 +279,7 @@ def main(argv):
         db.commit()
         sales.rebuild(db)
         db.commit()
-    db.commit()   # (the last round's changes too, when it found nothing stale)
+    db.commit()   # (a round that finds nothing stale can still have filled in reused_name / reused_stats)
     print("done")
 
 
@@ -302,7 +291,7 @@ def scroll_unknown_shot(s):
         return None
     t = datetime.fromisoformat(s["scanned_at"])
     end = t.hour * 3600 + t.minute * 60 + t.second
-    tail = "_scroll_unknown_" + re.sub(r"[^\w-]+", "_", str(s["seller"])).strip("_")[:60] + ".png"
+    tail = "_scroll_unknown_" + sr.safe_file_part(s["seller"]) + ".png"
     found = [n for n in os.listdir(folder) if n.endswith(tail) and stamp_seconds(n) is not None
              and end - TOOLTIP_TIME_S <= stamp_seconds(n) <= end]
     return os.path.join(folder, max(found)) if found else None
@@ -311,8 +300,7 @@ def scroll_unknown_shot(s):
 def fix_item_ids(db):
     """The game item id of every listing whose id doesn't belong to its (corrected) name, chosen the
     way a scan does (sr.set_game_item: stats, quantity), and item_id_checked off wherever the name
-    isn't verified (until 2026-10-09 a unique id counted as verified whatever the name). Names changed
-    here didn't update it."""
+    isn't verified. Returns how many ids were set."""
     n = 0
     for lid, name, quantity, stats, name_checked in db.execute(
             """SELECT id, item_name, quantity, stats, name_checked FROM listings
@@ -333,7 +321,8 @@ def fix_item_ids(db):
 def fill_from_session(db):
     """An unverified name or stats, where another scan of the same unchanged listing (same session:
     nothing about the shop changed in between) read that slot verified, and agrees with it on
-    everything both show: the same item (the same copy, for stats), so take the verified reading."""
+    everything both show: the same item (the same copy, for stats), so take the verified reading.
+    Finds nothing since 2026-12-06: each scan is its own session (sales.record_for_scan)."""
     n = 0
     db.row_factory = sqlite3.Row   # (sales.rebuild changes it)
     for l in db.execute("""SELECT l.*, s.session_id FROM listings l JOIN scans s ON s.id = l.scan_id
@@ -342,7 +331,7 @@ def fill_from_session(db):
                                WHERE s2.session_id = ? AND s2.id != ? AND s2.excluded IS NULL AND l2.position = ?
                                AND l2.price = ? AND l2.bundle_size = ?""",
                             (l["session_id"], l["scan_id"], l["position"], l["price"], l["bundle_size"])).fetchall():
-            if (not l["name_checked"] and o["name_checked"] and not re.search(r"(\.+|…)$", o["item_name"])
+            if (not l["name_checked"] and o["name_checked"] and not sr.CUT_OFF.search(o["item_name"])
                     and sales._same_text(l["item_name"], o["item_name"], False)):
                 db.execute("UPDATE listings SET item_name = ?, name_checked = 1 WHERE id = ?", (o["item_name"], l["id"]))
                 n += 1
@@ -358,7 +347,7 @@ def fill_from_session(db):
 
 def _file_item(name):
     """An item name as it appears in a tooltip's file name (a cut-off name: its visible start)."""
-    return sr.safe_file_part(re.sub(r"(\.+|…)$", "", name))
+    return sr.safe_file_part(sr.name_start(name))
 
 
 def _compatible(file_item, name):
@@ -369,12 +358,12 @@ def _compatible(file_item, name):
 
 
 def listing_tooltips(l, others, exact_name=None):
-    """Tooltips saved for this listing shortly before its scan (paths, newest first). A tooltip saved
-    since 2026-10-09 names the listing's slot (sr.TOOLTIP_FILE): only this listing's slot counts. One
-    saved before names only the time (to the second), seller and item, and two copies of an item in one
-    shop shared one file (scans 41, 409, 484, 752): such a file is used only if no other listing of the
-    scan (others: their names) could have saved it. exact_name: the file's item part must be exactly
-    this name's (stats: another item's tooltip is no use); else any name compatible with the listing's."""
+    """Tooltips saved for this listing shortly before its scan (paths, newest first). A file saved since
+    2026-10-09 names the listing's slot (sr.TOOLTIP_FILE): only this listing's slot counts. An older one names
+    only the time, seller and item, and two copies of an item in one shop shared one file: it is used only if
+    no other listing of the scan (others: their names) could have saved it. exact_name: the file's item part
+    must be exactly this name's (stats: another item's tooltip is no use); else any name compatible with the
+    listing's."""
     folder = os.path.join(sr.CAPTURE_DIR, l["scanned_at"][:10], f"ch{l['channel']}-fm{l['room']}", "tooltips")
     if not os.path.isdir(folder):
         return []
@@ -403,18 +392,13 @@ def listing_tooltips(l, others, exact_name=None):
     return paths
 
 
-def saved_tooltips(l, item_name, others):
-    """Tooltips saved for this item of this listing shortly before the scan (paths, newest first)."""
-    return listing_tooltips(l, others, exact_name=item_name)
-
-
 def stats_from_saved_tooltip(l, stats, others):
     """Unverified stats re-read from the tooltip saved when the item was hovered. The seller may
-    sell several copies of an item, so it's used only if every saved tooltip of it whose reading
-    agrees with what was read in the scan gives the same verified stats. The stats, or None."""
+    sell several copies of an item, so it's used only if all its saved tooltips that read verified
+    and agree with what was read in the scan give the same stats. The stats, or None."""
     known = {k: v for k, v in stats.items() if k != "_unread"}
     found = set()
-    for path in saved_tooltips(l, l["item_name"], others):
+    for path in listing_tooltips(l, others, exact_name=l["item_name"]):
         box = cv2.imread(path)
         if box is None:
             continue
@@ -434,7 +418,7 @@ def stats_from_all_saved_tooltips(l, others):
     nothing read in the scan to tell a seller's copies apart, every saved tooltip of the item must
     give stats verified by the game data, and all the same. The stats, or None."""
     found = set()
-    for path in saved_tooltips(l, l["item_name"], others):
+    for path in listing_tooltips(l, others, exact_name=l["item_name"]):
         box = cv2.imread(path)
         is_eq, again, _ = sr.read_tooltip_stats(box) if box is not None else (False, {}, False)
         if not is_eq:
@@ -473,14 +457,13 @@ def full_name_from_tooltips(l, others):
     wraps) closely and clearly better than any other. The list never shows a long name whole, so
     a whole one is the tooltip's. Used only if every saved tooltip of the item agrees, at two sizes
     or more, on the same name. The name, or None."""
-    shown = re.sub(r"(\.+|…)$", "", l["item_name"]).rstrip()
+    shown = squash(l["item_name"])
     paths = listing_tooltips(l, others)
     if not paths:
         return None
     # the game names this one can be: those whose start fits what the list showed best (allowing
     # an OCR slip or two in it: "Cape Wweapon Def. Scroll")
-    s_shown = squash(shown)
-    fit = {n: difflib.SequenceMatcher(None, s_shown, sq[:len(s_shown)]).ratio() for n, sq in _squashed_names().items()}
+    fit = {n: difflib.SequenceMatcher(None, shown, sq[:len(shown)]).ratio() for n, sq in _squashed_names().items()}
     top = max(fit.values(), default=0)
     if top < 0.85:
         return None
@@ -511,7 +494,7 @@ def full_name_from_tooltips(l, others):
                         continue
                     text = squash(" ".join(texts[i:i + k]))
                     for n in possible:
-                        best = max(difflib.SequenceMatcher(None, squash(n), text[j:]).ratio()
+                        best = max(difflib.SequenceMatcher(None, _squashed_names()[n], text[j:]).ratio()
                                    for j in range(min(NAME_JUNK_MAX, len(text)) + 1))
                         score[n] = max(score.get(n, 0), best)
             ranked = sorted(score.items(), key=lambda x: -x[1])
@@ -525,9 +508,8 @@ def full_name_from_tooltips(l, others):
 
 
 def complete_from_saved_tooltip(it, l, others):
-    """A cut-off name completed from the tooltip saved when it was hovered (same seller, room and
-    slot, saved shortly before the scan; see listing_tooltips). True if that gives a verified game
-    name (sr.decide_cut_name's rule)."""
+    """A cut-off name completed from the tooltip saved when it was hovered (see listing_tooltips).
+    True if that gives a verified game name (sr.decide_cut_name's rule)."""
     cut_name, start_exact = it["item_name"], it["name_checked"]
     for path in listing_tooltips(l, others):
         box = cv2.imread(path)

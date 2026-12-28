@@ -5,8 +5,6 @@ implementation against. FORMULA.md's worked examples are this script's output.
 """
 from anchor import *
 
-Q.kind_name = "quotes"
-
 
 def find(X, name, diff, slots=None, last=True):
     """The row of X (sales T or listed copies Q) of that item with that roll / stats text ('+10 WATK') and slots left."""

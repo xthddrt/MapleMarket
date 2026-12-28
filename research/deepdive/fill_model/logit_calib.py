@@ -30,7 +30,6 @@ def sale_sets(scope):
     for r in S.itertuples():
         g = by.get(r.key)
         alts = np.array([])
-        alt_ids = np.array([], dtype=object)
         if g is not None:
             m = (g.who.values != r.who) & (g.q1.values <= r.sa + TOL) & (g.q2.values >= r.se - TOL)
             if scope in ("room", "chan"):
@@ -38,18 +37,15 @@ def sale_sets(scope):
             if scope == "room":
                 m &= g.room.values == r.room
             alts = g.pe.values[m]
-            alt_ids = (g.session_id.values[m].astype(np.int64) * 100 + g.position.values[m].astype(np.int64))
         rec.append(dict(key=r.key, mid=r.mid, sa=r.sa, se=r.se, pe=r.pe, q=r.quantity, who=r.who, channel=r.channel,
-                        room=r.room, alts=alts, alt_ids=alt_ids))
+                        room=r.room, alts=alts))
     return pd.DataFrame(rec)
 
 
 def run(scope="chan"):
-    sets_early = [s for s in choice.choice_sets(scope)]
-    # fit beta on sales whose window ends in the first 6 h only
-    ev = book.sale_events()
-    beta, *_ = choice.fit(sets_early)   # full-window fit, for reference
+    beta, *_ = choice.fit(choice.choice_sets(scope))   # full-window fit, for reference
     tape = sale_sets(scope)
+    # the beta used: fitted on sales whose window ends in the first 6 h only
     early = tape[tape.se < load.T_TEST + 0.25]
     b_early, *_ = choice.fit([(r.pe, r.alts) for r in early.itertuples() if len(r.alts)])
     iv = pd.read_pickle(load.CACHE + "/calib.pkl")

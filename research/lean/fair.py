@@ -1,5 +1,5 @@
-"""The Fair price tab, kept up from where the last refresh left it (owner, 2026-11-24: "froze every fair from when we
-last did it and only update with new data ... literally minimize all calculations and memory usage and time it takes").
+"""The Fair price tab, kept up from where the last refresh left it (owner, 2026-11-24). The model before: the server's
+refresh runs sales_fair.py since 2026-12-06 (refresh.py).
 
 What research/fairprice/export_fair.py publishes, item for item (tools/lean_compare.py checks it against that), made
 from the database itself in one process: no copy of the database, no quote store, no fair store, no pandas.
@@ -10,9 +10,9 @@ still change) and the shops whose readings had not ended by C, and goes on from 
   state.db   pred        each usable scan's previous look at the same shop (sales.previous_scan), for the next look
              crawl       the rooms' complete crawls and the shops the game listed in each (when a reading's shop is gone)
              open_scan   the scans whose readings had not ended by C
-             item        each item's fair line at C (level, trend, sigma), its sales so far, its row of the table
+             item        each item's fair line at C (level, trend, sigma), its sales so far (the line's, the table's)
   <out>/items.json, item/<key>.json   the table, and each item's rows after C (written again at every run)
-  <out>/hist/<key>.jsonl              each item's rows up to C, a line a run, only ever added to
+  <out>/hist/<key>.jsonl              each item's rows up to C, a line a run (an item drawn again: written anew)
 
     assemble(out, key)   an item's whole series, as export_fair.py's item/<key>.json (review_server.py's /api/fair/item)
 
@@ -20,8 +20,10 @@ A reading's end (quote_book.py, "When a reading's shop is still there"): its sho
 room's first complete crawl that no longer lists the shop, whichever is first. Everything of a scan's readings that
 this tab shows follows from the scan: when it ends, and whether its seller's later scans were all unreadable.
 
-If anything before C changed (a late upload, a correction: _frozen_fp), it is all built again from the start, a
-stretch of days at a time (the same code, the same memory).
+Rows before C that changed after the last run (a late upload, a correction: _frozen_fp) are left out and listed for the
+owner (_late). It is all built from the start, a stretch of days at a time (the same code, the same memory), only when
+nothing is kept yet (here or by the equipment model) or it is asked for; anything else that would need it stops the run
+(Held).
 """
 import difflib
 import json
@@ -42,12 +44,10 @@ import fairmodel as M  # noqa: E402
 import sales as SALES  # noqa: E402  (the server's own chaining of a shop's visits)
 import trade_items  # noqa: E402
 
-VERSION = 3   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
-              #  2026-11-30: every line drawn again)
-OVERLAP_H = 2.0       # (owner, 2026-11-29: "the refresh which uses last 12 hours ... is overkill". Every PC uploads its scans
-                      #  in order; in the 2 weeks to 11-29 99.9% arrived within 30 min of the newest scan, crawls end in
-                      #  seconds, sales come ~10 min after their scan. The only later ones, 91 scans in 5 episodes 5-8 h
-                      #  behind (a stopped runner's last unsent scans, sent at its next start), each build it all now)
+VERSION = 3   # (raised when the model's lines change; every run then stops (Held) until one with whole=True)
+OVERLAP_H = 2.0       # (owner, 2026-11-29. Every PC uploads its scans in order: 99.9% arrived within 30 min of the newest
+                      #  scan, crawls end in seconds, sales come ~10 min after their scan. The few later ones, a stopped
+                      #  runner's last unsent scans, are left out: _late)
 STEP_MIN = 10.0       # minutes between points of the fair line (export_fair.py --step-min)
 SLICE_DAYS = 1.0      # a build from the start works through the history this many days at a time (memory)
 TICKS_KEPT = 200      # an item's last ticks kept (the fair a day ago, for the table's 24 h change)
@@ -143,8 +143,8 @@ def set_meta(st, k, v):
     st.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, json.dumps(v)))
 
 
-def _in(db, ids):
-    """A cursor's WHERE ... IN source for any number of ids (json_each on a read-only connection too)."""
+def _in(ids):
+    """The ids for a WHERE ... IN (json_each(?)): any number of them, on a read-only connection too."""
     return json.dumps([int(i) for i in ids])
 
 
@@ -155,10 +155,10 @@ SAME_IDS_FULL_S = 86400   # the kept counts of same_item_ids checked against a w
 def same_item_ids(db, st=None, kept_ok=False, last_listing=None, log=print):
     """harness/data.py same_item_ids: {screen-era id: the server's id} of a name several game items share. With st and
     kept_ok (nothing before the last cut changed: the frozen check), from the counts kept by the last run and the listings
-    added since (owner, 2026-11-29: "keep improving": the whole count read 544 MB a run); a whole count otherwise, and
-    once a day against the kept ones (a difference is logged; the whole count is kept). The kept counts are used only when
-    the central server's log of listings changed or taken out (central_server.SID_CHANGES) has nothing new since they were
-    kept: a listing a PC sends again with another name, id or price source is counted again whole."""
+    added since (the whole count read 544 MB a run); a whole count otherwise, and once a day against the kept ones (a
+    difference is logged; the whole count is kept). The kept counts are used only when the central server's log of
+    listings changed or taken out (sid_changes; the server drops it now: central_server.OLD_LOGS) has nothing new since
+    they were kept: a listing a PC sends again with another name, id or price source is counted again whole."""
     shared = sorted(r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1"))
     sql = ("SELECT item_name, item_id, COALESCE(raw_price LIKE '%(server data)', 0), count(*) FROM listings WHERE item_id IS NOT NULL "
            "AND item_name IN (SELECT value FROM json_each(?)) {} GROUP BY 1, 2, 3")
@@ -171,7 +171,7 @@ def same_item_ids(db, st=None, kept_ok=False, last_listing=None, log=print):
         seq = (db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'sid_changes'").fetchone() or (0,))[0]
     if (kept_ok and kept and kept["shared"] == shared and last_listing is not None and seq is not None
             and kept.get("log") == seq):
-        counts = {k: v for k, v in kept["n"].items()}
+        counts = kept["n"]
         for name, iid, server, n in db.execute(sql.format("AND id > ? AND id <= ?"), (json.dumps(shared), kept["last"], last_listing)):
             k = f"{name}\t{iid}\t{server}"
             counts[k] = counts.get(k, 0) + n
@@ -191,7 +191,7 @@ def same_item_ids(db, st=None, kept_ok=False, last_listing=None, log=print):
         iid, server = int(iid), int(server)
         seen.setdefault(name, (set(), set()))[0 if server else 1].add(iid)
         n_srv[name] = n_srv.get(name, 0) + (n if server else 0)
-    every_server = set().union(*(a for a, _ in seen.values())) if seen else set()
+    every_server = set().union(*(a for a, _ in seen.values()))
     return {int(old): int(next(iter(srv))) for name, (srv, scr) in seen.items()
             if len(srv) == 1 and n_srv[name] >= 20 for old in scr - every_server}
 
@@ -211,10 +211,8 @@ def groups_of(db):
 # ---------------------------------------------------------------- the scans' chain and the rooms' crawls
 class _QuickMatcher(difflib.SequenceMatcher):
     """ratio(), but difflib's two quick upper bounds first: one under LEAST is returned as it is. sales.previous_scan only
-    asks whether two names' ratio reaches SIMILAR or SIMILAR_SELLER (both at least LEAST), so its answers are the same; a
-    seller new to a room is compared with every other seller there, and the full ratio was half the time of chaining a
-    scan (611,000 of them for 14,600 scans, 2026-11-24). Not changed in sales.py itself: the central server works every
-    sale out again when that file changes at all."""
+    asks whether two names' ratio reaches SIMILAR or SIMILAR_SELLER (both at least LEAST), so its answers are the same; the
+    full ratio was half the time of chaining a scan (a seller new to a room is compared with every other one there)."""
     LEAST = 0.8
 
     def ratio(self):
@@ -256,9 +254,9 @@ def update_pred(db, st, since, log):
 
 def update_crawls(db, st, since, next_since=None):
     """crawl: the complete crawls (channel not shown wrong) started after `since` read again. The crawls have no index
-    by their start (every run read the whole table, 215 MB): a crawl's row comes in when it starts, under a new id, so
-    those started after `since` are the ones from the first id kept by the last run (the first of those started after
-    this `since`), and this run keeps the first of those started after `next_since` for the next."""
+    by their start (the whole table: 215 MB), but a crawl's row comes in when it starts, under a new id: those started
+    after `since` are read from the first one's id, kept by the last run, and this run keeps the first id of those
+    started after `next_since` for the next."""
     lo = -1e18 if since is None else since
     first = meta(st, "crawl_from", 0) if since is not None and meta(st, "crawl_since") == since else 0
     st.execute("BEGIN")
@@ -369,12 +367,10 @@ class _Cols:
     """A table's columns filled a row at a time (numbers packed: a tuple a row took five times the memory)."""
     CODE = {np.int64: "q", float: "d", bool: "b"}
 
-    def __init__(self, spec, rows=()):
+    def __init__(self, spec):
         from array import array
         self.spec = spec
         self.c = [array(self.CODE[t]) if t in self.CODE else [] for _, t in spec]
-        for r in rows:
-            self.add(r)
 
     def add(self, row):
         for c, v in zip(self.c, row):
@@ -402,8 +398,7 @@ def load_readings(db, scan_ids, scans, ends, ids, eq, more, log):
     of stars or bullets: one unit at its full price). more: rows already made (an item drawn again: _history)."""
     cols, bad = more, 0
     cur = db.execute("SELECT l.id, l.scan_id, l.position, l.item_id, l.price, l.bundle_size, l.quantity, l.expires_at "
-                     "FROM listings l WHERE l.scan_id IN (SELECT value FROM json_each(?)) AND NOT l.sold", (_in(db, scan_ids),))
-    n_more = len(cols.c[0])
+                     "FROM listings l WHERE l.scan_id IN (SELECT value FROM json_each(?)) AND NOT l.sold", (_in(scan_ids),))
     for lid, sid, pos, item, price, bundle, qty, exp in cur:
         if item is None or price is None or bundle is None:
             continue
@@ -468,8 +463,6 @@ def duplicate_sales(db):
         "julianday(seen_at), id) AS k FROM sales WHERE prev_listing_id IS NOT NULL) WHERE k > 1")}
 
 
-
-
 # ---------------------------------------------------------------- the equipment model's part
 class NoEquip:
     """No equipment model: equipment items drawn as read, without copy details (export_fair.py without factors).
@@ -486,24 +479,6 @@ class NoEquip:
     def sale_label(self, sid): return None
     def copy_label(self, cid): return None
     def typical(self, item): return None
-
-
-class PickleEquip(NoEquip):
-    """export_equip_deviation.py's central/equip_fair.pkl (the whole pass over the snapshot; tools/lean_compare.py)."""
-    ready = True
-
-    def __init__(self, path):
-        import pickle
-        with open(path, "rb") as fh:
-            d = pickle.load(fh)
-        self.s, self.l, (self.sl, self.ll, self.typ) = d["sale"], d["listing"], d["labels"]
-
-    def cids(self, lids): return np.asarray(lids, np.int64)
-    def sale_factor(self, sid): return self.s.get(sid, (None,))[0]
-    def copy_factor(self, cid): return self.l.get(cid, (None,))[0]
-    def sale_label(self, sid): return self.sl.get(sid)
-    def copy_label(self, cid): return self.ll.get(cid)
-    def typical(self, item): return self.typ.get(item)
 
 
 # ---------------------------------------------------------------- one item's rows
@@ -528,13 +503,12 @@ def _lab(x):
     return (rnd(x[0], 4) if x[0] is not None else None, x[1]) if x else (None, None)
 
 
-def _item_rows(item, w, r, s, fin, eq, q2l, cut_old, cut_new, t_end, last):
+def _item_rows(item, w, r, s, fin, eq, cut_old, cut_new, t_end, last):
     """export_fair.py's one(): (the item's rows up to cut_new for its history file or None, its rows after it, its row
     of the table). r: its readings (the scans after cut_old and the ones still up then), fin: which are of a scan
     ended before cut_new; s: its sales after cut_old."""
     info = w["info"]
     lo = -np.inf if cut_old is None else cut_old
-    upto = t_end if last else cut_new
     timed_r = np.array([e is not None for e in r["exp"]], bool) & w["is_perm"]
     timed_s = np.array([e is not None for e in s["exp"]], bool) & w["is_perm"]
     q = {k: v[~timed_r] for k, v in r.items()}
@@ -576,9 +550,7 @@ def _item_rows(item, w, r, s, fin, eq, q2l, cut_old, cut_new, t_end, last):
     s_old = ss["t"] <= cut_new
     # the readings: each one's point (by time), and each one's row of its offer (when its scan has ended)
     new = q["t"] > lo
-    r6 = {}   # (a price each rounded once: its point and its offer's row; the same prices come up again and again)
-    for pe in set(q["pe"].tolist()):
-        r6[pe] = rnd(pe, 6)
+    r6 = {pe: rnd(pe, 6) for pe in set(q["pe"].tolist())}   # (each price rounded once: the same ones come up again and again)
     qrows = [[ms(t), r6[pe], int(n)] for t, pe, n in zip(q["t"][new].tolist(), q["pe"][new].tolist(), q["qty"][new].tolist())]
     q_old = q["t"][new] <= cut_new
     vt = np.where(np.isnan(q["vu"]) & q["unread"], q["t"], q["vu"])   # (its shop seen again but unreadable: last seen then)
@@ -634,12 +606,11 @@ def _item_rows(item, w, r, s, fin, eq, q2l, cut_old, cut_new, t_end, last):
     d1 = tab[tab[:, 0] >= T - 1]
     live = np.isnan(vt) | (vt >= T - 1e-9)
     lcode = q["code"][live]
-    last_of = np.r_[lcode[1:] != lcode[:-1], True] if len(lcode) else np.zeros(0, bool)
+    last_of = np.zeros(len(lcode), bool)
     if len(lcode):   # (each offer's latest reading still up: the readings are in time order, an offer's not side by side)
         o = np.lexsort((np.arange(len(lcode)), lcode))
-        last_of = np.zeros(len(lcode), bool)
         last_of[o[np.r_[lcode[o][1:] != lcode[o][:-1], True]]] = True
-    listed = int(q["qty"][live][last_of].sum()) if len(lcode) else 0
+    listed = int(q["qty"][live][last_of].sum())
     ask_now = rnd(q["pe"][live].min(), 6) if live.any() else None
     if recent.get("has_eq") and live.any():
         ce = [pe / f for pe, f in zip(q["pe"][live].tolist(), (eq.copy_factor(c) for c in q["qcid"][live].tolist())) if f and f > 0]
@@ -672,7 +643,7 @@ def _unblob(b, cols):
     return np.frombuffer(b, float).reshape(-1, cols) if b else np.zeros((0, cols))
 
 
-def _line_rows(r, s, is_perm, equip_item, eq, q2l):
+def _line_rows(r, s, is_perm, equip_item, eq):
     """An item's fair-line events (export_fair.py _group_events / clean_equivalent): the permanent copies' sales and
     readings; an equipment item's only those priced from 3+ identical sales, each as its clean normal copy.
     Returns (sale mask, price each, log10 price, reading mask, log10 price)."""
@@ -731,7 +702,7 @@ def step(db, st, out, eq, cut_old, cut_new, t_end, last, ctx, run, log, redraw=(
            f"s.shop_id FROM scans s WHERE {USABLE} AND ")
     scans = {r[0]: r[1:] for r in db.execute(sel + "julianday(s.scanned_at) > ? AND julianday(s.scanned_at) <= ?", (lo, upto))}
     was_open = [r[0] for r in st.execute("SELECT scan FROM open_scan")]
-    for r in db.execute(sel + "s.id IN (SELECT value FROM json_each(?))", (_in(db, was_open),)):
+    for r in db.execute(sel + "s.id IN (SELECT value FROM json_each(?))", (_in(was_open),)):
         scans[r[0]] = r[1:]
     scans = dict(sorted(scans.items(), key=lambda kv: kv[1][0]))   # (in time order: a room's crawls are read once)
     tick = Clock(log)
@@ -764,7 +735,6 @@ def step(db, st, out, eq, cut_old, cut_new, t_end, last, ctx, run, log, redraw=(
         rd.c["qcid"] = np.zeros(0, np.int64)
     eq.load(sl.c["sid"], rd.c["qcid"])
     is_final = np.array([s in final for s in rd.c["scan"].tolist()], bool)
-    q2l = None
     log(f"  {len(scans):,} scans ({len(was_open):,} still up from before, {len(final) - 1:,} ended now), {rd.n:,} readings, "
         f"{sl.n:,} sales" + (f"; {len(redraw)} items drawn again" if redraw else ""))
     items = sorted(set(have) | set(rd.at) | set(sl.at))
@@ -785,7 +755,7 @@ def step(db, st, out, eq, cut_old, cut_new, t_end, last, ctx, run, log, redraw=(
                     "cur": None, "k0": None, "hist_len": 0}
         group = groups.get(item, "other " + info["kind"])
         is_perm = item in perm
-        s_ok, s_pe, s_lp, q_ok, q_lp = _line_rows(r, s, is_perm, info["category"] == "Equip" and info["is_cash"] != 1, eq, q2l)
+        s_ok, s_pe, s_lp, q_ok, q_lp = _line_rows(r, s, is_perm, info["category"] == "Equip" and info["is_cash"] != 1, eq)
         line = _unblob(line_b, 4)
         ts, lp = np.r_[line[:, 0], s["t"][s_ok]], np.r_[line[:, 1], s_lp[s_ok]]
         mesos = np.r_[line[:, 2], s_pe[s_ok] * s["qty"][s_ok]]
@@ -845,18 +815,13 @@ def step(db, st, out, eq, cut_old, cut_new, t_end, last, ctx, run, log, redraw=(
         if len(w["ticks"]):
             sig, curs = M.sigma_ticks(w["ts"], w["miss"], w["ticks"], M.group_sigma(tabs.get(w["group"]), w["ticks"]), info["cur"])
         w["Sa"] = np.r_[w["old"][:, 2], sig]
-        hist, recent, row = _item_rows(item, w, rd.of(item), sl.of(item), is_final[slice(*rd.at.get(item, (0, 0)))], eq, q2l,
+        hist, recent, row = _item_rows(item, w, rd.of(item), sl.of(item), is_final[slice(*rd.at.get(item, (0, 0)))], eq,
                                        None if item in redraw else cut_old, cut_new, t_end, last)
-        # its history file: this run's line added (anything after what the last finished run wrote is cut off first)
+        # its history file: this run's line added (anything after what the last finished run wrote is cut off first); an
+        # item drawn again: written beside it from nothing (its hist_len is 0), switched in once this run is kept (_switch)
         path = os.path.join(out, "hist", f"{item}.jsonl")
-        if item in redraw:   # (written beside it, switched in once this run is kept: _switch)
-            with open(path + ".new", "wb") as fh:
-                if hist is not None:
-                    hist["r"] = run
-                    fh.write(json.dumps(hist, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
-                info["hist_len"] = fh.tell()
-        elif hist is not None or (os.path.exists(path) and os.path.getsize(path) != info["hist_len"]):
-            with open(path, "ab") as fh:
+        if item in redraw or hist is not None or (os.path.exists(path) and os.path.getsize(path) != info["hist_len"]):
+            with open(path + ".new", "wb") if item in redraw else open(path, "ab") as fh:
                 fh.truncate(info["hist_len"])
                 if hist is not None:
                     hist["r"] = run
@@ -888,8 +853,7 @@ def step(db, st, out, eq, cut_old, cut_new, t_end, last, ctx, run, log, redraw=(
     st.execute("COMMIT")
     if last:
         rows_out.sort(key=lambda r: r["key"])
-        # (each item's group and sub-kinds, trade_items.item_records; owner, 2026-11-28: "stars are stars and nx is nx ...
-        #  add to each item's records what subcategory it is")
+        # (each item's group and sub-kinds in its row; owner, 2026-11-28)
         recs = trade_items.item_records(db)
         for r in rows_out:
             rec = recs.get(int(r["key"])) if str(r["key"]).isdigit() else None
@@ -952,10 +916,10 @@ def _small(db):
     return [gi, other]
 
 
-# The central server's log of what can change the frozen past (central_server.FP_CHANGES: each changed scan, sale or crawl
-# row's time, before and after): with it a run asks "any change up to my cut since the last run?" instead of reading the
-# three tables whole (owner, 2026-11-29: "keep improving": 800 MB a run). Read whole as before when the log can't say:
-# no log or a trigger missing, nothing kept from a run before, or rows of it trimmed before this run read them.
+# The central server's log of what can change the frozen past (each changed scan, sale or crawl row's time, before and
+# after): with it a run asks "any change up to my cut since the last run?" instead of reading the three tables whole
+# (800 MB a run). They are read whole when the log can't say: no log or a trigger missing (the server drops both now:
+# central_server.OLD_LOGS), nothing kept from a run before, or rows of it trimmed before this run read them.
 FP_TRIGGERS = {f"fp_{t}_{w}" for t in ("scans", "sales", "crawls") for w in ("ins", "upd", "del")}
 
 
@@ -1003,16 +967,16 @@ def run(db_path, state, out, eq=None, log=print, whole=False, pred_seed=None):
 
 FAIR_META = "k NOT LIKE 'e!_%' ESCAPE '!'"   # (the equipment model keeps its own under e_)
 PAST_CHANGED = "the rows before the last cut changed (a late upload or a correction)"
-HELD_FILE = "held.json"   # (in the Fair tab's folder; the PCs tab shows it)
+HELD_FILE = "held.json"   # (in the Fair tab's folder)
 
 
 class Held(Exception):
-    """A build from the start nobody asked for (owner, 2026-12-02: "there should never be any full rebuilds without my
-    approval"): the run stops before doing anything and the tabs stay as they were, until a run with whole=True."""
+    """A build from the start nobody asked for (never without the owner's approval; owner, 2026-12-02): the run stops
+    before doing anything and the tabs stay as they were, until a run with whole=True."""
 
 
 def held(st):
-    """What waits for the owner: {"late": [rows changed before the cut, left out], "waiting": {why, since} or None}."""
+    """What waits for the owner: {"late": [rows changed before the cut, left out], "waiting": None}"""
     return meta(st, "held", {"late": [], "waiting": None})
 
 
@@ -1029,11 +993,11 @@ def write_held(st, out, h):
 
 
 def _late(db, cut, log_from, log_to, last_scan):
-    """What a run leaves out, described for the owner's call (owner, 2026-12-03: "make that notification more descriptive
-    ... so i can have a quick assessment of its worth a refit. or why it happened"): the rows changed up to `cut` since the
-    last run (the server's log; None when it couldn't say), their time span (ms; from None: every row), how many hours after
-    their own time they changed (mean, most); the scans that came in late: how many, their sales, the share of all scans
-    in their span, the machines that sent them (scans, span, hours late at most), and the items most in them."""
+    """What a run leaves out, described so the owner sees why it happened and whether it is worth a build from the start
+    (owner, 2026-12-03): the rows changed up to `cut` since the last run (the server's log; None when it couldn't say),
+    their time span (ms; from None: every row), how many hours after their own time they changed (mean, most); the scans
+    that came in late: how many, their sales, all the scans in their span, the machines that sent them (scans, span), and
+    the items most in them."""
     rows = lo = hi = late_avg = late_max = None
     if log_from is not None and log_to is not None:
         rows, lo, hi, late_avg, late_max = db.execute(
@@ -1127,8 +1091,8 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
                                    "AND id <= ? LIMIT 1", (name[0], item, meta(st, "last_listing", 0))).fetchone():
                 why = f"item {item}, with time-limited copies kept, is now also seen permanent"
                 break
-    # (only a run asked for, or one with nothing kept, builds from the start; owner, 2026-12-02: "there should never be
-    #  any full rebuilds without my approval". Rows changed before the cut stay left out, listed for the owner)
+    # (only a run asked for, or one with nothing kept, builds from the start (Held). Rows changed before the cut stay left
+    #  out, listed for the owner)
     if why is not None and why not in ("asked for", "nothing kept yet"):
         if why != PAST_CHANGED:
             raise Held(why)
@@ -1172,13 +1136,13 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
         since, last_scan = cut_old, meta(st, "last_scan")
         if last_scan is not None:
             tail_old, tail_new = _tail_fps(db, [(cut_old, last_scan), (cut_new, last_scan_now)])
-        if last_scan is not None and tail_old == meta(st, "tail_fp"):
-            first_new = db.execute("SELECT MIN(julianday(scanned_at)) FROM scans WHERE id > ?", (last_scan,)).fetchone()[0]
-            since = max(cut_old, (first_new if first_new is not None else t_end) - 1e-9)
+            if tail_old == meta(st, "tail_fp"):
+                first_new = db.execute("SELECT MIN(julianday(scanned_at)) FROM scans WHERE id > ?", (last_scan,)).fetchone()[0]
+                since = max(cut_old, (first_new if first_new is not None else t_end) - 1e-9)
         update_pred(db, st, since, log)
     tick("scans chained")
-    # (from the overlap before the last cut, not a day: a crawl ends in seconds and its rows go up in order, as the scans;
-    #  one changed before that shows in the frozen check)
+    # (from the overlap before the last cut: a crawl ends in seconds and its rows go up in order, as the scans; one changed
+    #  before that shows in the frozen check)
     update_crawls(db, st, None if cut_old is None else cut_old - OVERLAP_H / 24, cut_new - OVERLAP_H / 24)
     tick("crawls")
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(

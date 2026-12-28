@@ -15,7 +15,7 @@ pulled toward 0 by K_SHRINK pseudo-observations: a channel or room with little d
   - split halves in time: the effects fitted on the first half vs the second (correlation, and out-of-sample error
     of the second half: no location / channel+room effects / a smooth channel curve a x exp(-(ch - 1) / tau));
   - by kind (stackable / NX / equipment) and by data kind (sales seen / first sight / asks);
-  - foot traffic: sales per listing and the median time to sell, by channel and room.
+  - foot traffic: sales per listing, by channel, room and floor.
 
     MM_WORK=<frozen snapshot folder> .venv-research/Scripts/python.exe research/location/location_premium.py
         [--from-saved]   (reuse results/observations.pkl instead of rebuilding the observations)
@@ -98,7 +98,6 @@ def fit(d, k=K_SHRINK, iters=30):
     """Item + channel + room effects (alternating shrunk means). Returns (channel effects, room effects) as Series."""
     ch = pd.Series(0.0, index=sorted(d.channel.unique()))
     rm = pd.Series(0.0, index=sorted(d.room.unique()))
-    it = pd.Series(0.0, index=d.key.unique())
     for _ in range(iters):
         it = (d.res - d.channel.map(ch) - d.room.map(rm)).groupby(d.key).mean()          # (items: no shrinkage)
         r1 = d.res - d.key.map(it) - d.room.map(rm)
@@ -134,8 +133,7 @@ def mae(d, it, ch=None, rm=None):
 
 def report(d, label):
     ch, rm = fit(d)
-    n_ch, n_rm = d.groupby("channel").size(), d.groupby("room").size()
-    p, fch = smooth_channel(ch, n_ch)
+    p, _ = smooth_channel(ch, d.groupby("channel").size())
     pct = lambda v: f"{100 * (10 ** v - 1):+.1f}%"
     print(f"\n=== {label}: {len(d):,} observations, {d.key.nunique()} items")
     print("channel effects (price vs the market-wide fair):  " + "  ".join(f"ch{c} {pct(v)}" for c, v in ch.items()))
@@ -156,12 +154,10 @@ if __name__ == "__main__":
     print(f"observations: {len(d):,} ({d.src.value_counts().to_dict()}); channels {sorted(d.channel.unique())}; "
           f"rooms {sorted(d.room.unique())}; {pd.to_datetime((d.t.min() - 2440587.5) * 864e5, unit='ms')} - "
           f"{pd.to_datetime((d.t.max() - 2440587.5) * 864e5, unit='ms')} UTC")
-    res = {}
     for src in ("sale seen", "sale first sight", "ask"):
-        res[src] = report(d[d.src == src], src)
+        report(d[d.src == src], src)
     sales = d[d.src != "ask"]
-    res["all sales"] = report(sales, "all sales (seen + first sight)")
-    save_factors(d, *res["all sales"])
+    save_factors(d, *report(sales, "all sales (seen + first sight)"))
     for seg in ("Etc", "Use", "Equip", "Cash/NX"):
         x = sales[sales.segment == seg]
         if len(x) > 2000:
@@ -179,7 +175,6 @@ if __name__ == "__main__":
     print(f"out of sample, second half's sales, mean |residual| (log10): no location {mae(b, it_b):.5f} | channel + room "
           f"(first half's) {mae(b, it_b, ca, ra):.5f} | smooth channel + rooms {mae(b, it_b, smooth, ra):.5f} | "
           f"channel only {mae(b, it_b, ca):.5f} | room only {mae(b, it_b, None, ra):.5f}")
-    # foot traffic: sales per listing and median minutes to sell (seen happening) by channel / room
     print("\n=== foot traffic by channel: sales, asks (listings), sales per listing")
     for by in ("channel", "room", "floor"):
         g = d.groupby([by, "src"]).size().unstack(fill_value=0)

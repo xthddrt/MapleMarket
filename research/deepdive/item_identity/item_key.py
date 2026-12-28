@@ -12,7 +12,7 @@ Columns added to both:
                       other equipment -> primary stats delta (STR+DEX+INT+LUK + attack)
     unit_price_key  mesos per unit: price / bundle_size, except rechargeable projectiles (throwing
                     stars 207xxxx, bullets 233xxxx): price per listing (one set)
-    recharge, scrolled (slots used > 0), equip_nostats, fat_finger (sales only: 10x off the running
+    recharge, scrolled (slots used or upgrades > 0), equip_nostats, fat_finger (sales only: 10x off the running
     median of the key's earlier sales, no look-ahead), in_test, exact_qty (sales: sold/partial)
 Eligibility for a quote seen at time t: not Pet, not equip_nostats, not scrolled, and the key has
 >= K sales with t_seen < t (K = 10 recommended; see eligibility_counts.csv). Do NOT select items by

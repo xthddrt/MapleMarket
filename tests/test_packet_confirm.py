@@ -1,9 +1,9 @@
-"""Packet confirmations on the buyer's cycle (owner, 2026-11-29: "packet confirmation instead of ocr for as many things
-as possible ... ocr as a fallback"): the client's put-in-store message parsed (a real one from :8's recording) and read
-by put_since; the wait for the spawn's fall before a rush (room_mover.await_landing); a shop's close taken from the
-client's leave without the screen (room_crawler.wait_for_shop's left_after), the screen when the recording has no
-client side; a buy trip's reaction to a shop opening starts at the server's item list, while the window draws (owner,
-2026-12-04: "buy from shops packet list": room_crawler.shop_answer), off a buy trip nothing changes. Offline.
+"""Packet confirmations on the buyer's cycle, the screen only as a fallback (owner, 2026-11-29): the client's put-in-store
+message parsed (a real one from :8's recording) and read by put_since; the wait for the spawn's fall before a rush
+(room_mover.await_landing); a shop's close taken from the client's leave without the screen (room_crawler.wait_for_shop's
+left_after), the screen when the recording has no client side; a buy trip's reaction to a shop opening starts at the
+server's item list, while the window draws (owner, 2026-12-04; room_crawler.shop_answer), off a buy trip nothing changes.
+Offline.
 
     python tests/test_packet_confirm.py      ends with FAILURES: n
 """
@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -142,9 +143,4 @@ finally:
     rc.wait_for_shop, sr.react, sr.RUSH, sr.FAST = saved
     ps.FEED = None
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

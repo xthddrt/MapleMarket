@@ -1,13 +1,12 @@
-"""What every tradable item sells to an NPC for, next to its market price (owner, 2026-11-25: "i want to look into the
-price of items if they were to be sold to a npc. can you find what that is for all items that are tradable?").
+"""What every tradable item sells to an NPC for, next to its market price (owner, 2026-11-25).
 
     python tools/npc_prices.py [fair_items.json cheapest.json]    writes research/npc_prices.csv
 
 The NPC price is the game data's own (game_items.npc_price, the item's "price"; for throwing stars and bullets also
 "unitPrice", what each one in the set adds). Tradable: not trade-blocked (game_items.untradeable), not a quest item,
-not account-only, not an NX item (NX items can't be sold to an NPC), not a character's skin, face or hair. The market columns: the website's Fair tab data
-(fair_web/items.json) and the cheapest real asking price each seen in the scrapers' shop reads of the last 6 hours
-(central.db listings not marked sold; it may have sold since), both read on the server.
+not account-only, not an NX item (NX items can't be sold to an NPC), not a character's skin, face or hair. The market
+columns: the website's Fair tab data (fair_web/items.json) and the cheapest asking price each seen in the scrapers' shop
+reads of the last 6 hours (central.db listings not marked sold; it may have sold since), both read on the server.
 """
 import csv
 import json

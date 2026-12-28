@@ -1,5 +1,5 @@
-"""The Fair price tab's frozen history (owner, 2026-11-23: "each time you do one it saves the entire everything done. and
-each next refresh should be at most say 24h of latest data from previous refresh and all the new data").
+"""The Fair price tab's frozen history (owner, 2026-11-23: each refresh saves all it has done, and the next one makes only
+the latest hours again and what is new).
 
 export_fair.py works one group of items at a time (item_id % N_SHARDS): a group's rows are its frozen rows, read from
 this store, and its live rows, made at each export. Every row of the harness's tables (harness/data.py _sales_frame /
@@ -42,7 +42,7 @@ import quote_book  # noqa: E402
 
 VERSION = 3   # (3: the UNREAD columns not stored, 2026-11-24)
 N_SHARDS = 64            # groups of items (item_id % N_SHARDS): ~1/64 of the history in memory per worker
-SALES_OVERLAP_H = 12.0   # the sales of the last 12 h are made again at each export (owner, 2026-11-24; 24 h from 11-23; quote_book.OVERLAP_H)
+SALES_OVERLAP_H = 12.0   # the sales of the last 12 h are made again at each export (owner, 2026-11-24; quote_book.OVERLAP_H)
 MERGE_PIECES = 16        # a group's files merged into one when it has more (one more file per export)
 DIR = os.path.join(os.path.dirname(H.CACHE), "fair_store")
 INDEX = os.path.join(DIR, "index.pkl")
@@ -176,7 +176,7 @@ class _Keys:
         return H._keys_frame(k1)
 
 
-# (columns the harness's tables carry that export_fair.py never reads: not stored, owner 2026-11-24 "remove all the excess")
+# (columns the harness's tables carry that export_fair.py never reads: not stored, owner 2026-11-24)
 UNREAD = ["seen", "category", "is_cash", "segment", "main_delta", "shop_session"]
 
 

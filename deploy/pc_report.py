@@ -4,9 +4,10 @@ Read-only: reads market.db and saved screenshots, changes nothing, prints no sec
     python deploy/pc_report.py                          # the last 12 hours
     python deploy/pc_report.py --since 2026-10-10T01:00 --until 2026-10-10T06:50
 
-Prints: CPU, cores, RAM, graphics, Windows; then for the room crawls in the window: rooms and shops per
-hour, seconds per room and per shop (median), how many shops were hovered (tooltips) and paged; and a short
-OCR speed test on saved tooltips (the part of scraping that depends most on the CPU)."""
+Prints: CPU, RAM and system (on Windows also graphics, power plan and disks); then for the room crawls in the
+window: rooms and shops per hour, seconds per room and per shop (median), how many shops had more than 6 items, how
+many tooltips were saved (since 2026-11-24 only with room_crawler.py --learn-tooltips); and a short OCR speed test
+on saved tooltips (the part of a screen read that depends most on the CPU)."""
 import argparse
 import glob
 import json

@@ -4,7 +4,6 @@ _e = os.path.abspath(__file__)
 while os.path.basename(_e) != "equip_scrolled":
     _e = os.path.dirname(_e)
 sys.path.insert(0, os.path.join(_e, "standalone"))
-_W = os.environ.get("MM_WORK", os.path.dirname(os.path.abspath(__file__)))     # where this script's .pkl / .npy files are
 """The scroller's ledger, second version. By kind of copy:
   finished (no slot left, with points):  W(E) = plain + m (g^E - 1),  m from a fair bet on a clean copy (closed form)
   slots left (with points):              today's tree (best scroll at each step)

@@ -1,10 +1,8 @@
-"""A new character from character select to the Free Market, in one go (owner, 2026-11-27 21:1x: "consolidate the entire
-flow. from character creation to in fm"). Each stage is its own tool, run in turn; any stage that stops, stops it all
-(nothing more pressed), and --from starts again at a stage:
+"""A new character from the launcher to the Free Market, in one go (owner, 2026-11-27). Each stage is its own tool, run
+in turn; one that stops, stops it all (nothing more pressed) but for the restarts below, and --from starts at a stage:
 
   select  new-to-fm/to_character_select.py    the launcher to character select: the game's download, PLAY, Login, the
-                                          WINDIA tab, a channel (owner, 2026-12-06, mini-5 :11: "why didnt you click
-                                          play i had to do it myself": create was started on the launcher and stopped)
+                                          WINDIA tab, a channel
   create  new-to-fm/create_character.py NAME   12/5/4/4, the name, OK (at character select)
   setup   new-to-fm/setup_character.py --slot N  log in, the owner's first-login set-up (Shift jump, C attack, ...)
   route   new-to-fm/replay_route.py           the tutorial maps 0 -> 40 by the owner's keys
@@ -16,41 +14,32 @@ flow. from character creation to in fm"). Each stage is its own tool, run in tur
 Run it in its own scope: systemd-run --user --scope -p MemoryMax=2G ... (the owner types any password or code).
 
 A VPN exit that changes its address by itself (Mysterium's residential exits do, under a tunnel that stays up; the game
-server then hears nothing more from the client) is restarted as the runners do (owner, 2026-11-29: "make new to fm
-restart on vpn drift too"): exit_watch looks through the display's tunnel every 20 s. In the fm stage (tens of minutes,
-and it plays on from any map from Snail Hunting Ground I to the FM) the stage is stopped, the client restarted on a new
-exit (login.restart_client: the sandbox and the tunnel too) and logged back in, and fm started again, up to
-DRIFT_RESTARTS times. In create, setup and route (seconds to a minute; they can't take up again half-way) a drift stops
-the stage, and the log says how to go on. In create before any name was taken (nothing made) the run ends with
+server then hears nothing more from the client) is restarted as the runners do (owner, 2026-11-29): exit_watch looks
+through the display's tunnel every 20 s. In the fm stage (tens of minutes, and it plays on from any map from Snail
+Hunting Ground I to the FM) the stage is stopped, the client restarted on a new exit (login.restart_client: the sandbox
+and the tunnel too) and logged back in, and fm started again, up to DRIFT_RESTARTS times. In the other stages a drift
+stops the run, and the log says how to go on. In create before any name was taken (nothing made) the run ends with
 MOVED_UNMADE, and the runner (new_account.py) restarts the client on a new exit and runs create again by itself.
-(CobbleCinder on linux-B :6, 2026-11-29: the exit went 50.35.x.x -> 208.85.x.x at ~22:58 mid-fm; the server
-silent, its level-2 AP never answered; restarted by hand at 23:02.)
 
-A stage that stops by itself in fm, and an fm stage that still runs but gets nowhere (its position unmoved and nothing
-killed, picked up, rested, levelled or died for STALL_S, 5 min), is stuck: the stage stopped, the client and its display (Xwayland)
-restarted on the same exit, and fm started again, up to STUCK_RESTARTS times. (BreadBkr168 on mini-8 :5, 2026-12-04
-16:37: at the east edge of a Snail Hunting Ground I ledge facing left, a snail 47 px behind it to the right, the attack
-held for minutes and nothing hit; the stage's "status:" line every 10 s the same (1960, -205); owner: "it looks like
-it got stuck, have reset logic of restarting wayland when it gets stuck in new to fm and resume it".)
+An fm stage that still runs but gets nowhere (its position unmoved and nothing killed, picked up, rested, levelled or
+died for STALL_S), or whose game server sends nothing for SILENT_S (the display's packet recording, captures/packets: a
+dead connection), is stopped, the client and its display (Xwayland) restarted (on the same exit, unless it reaches
+nothing) and fm started again, up to STUCK_RESTARTS times (owner, 2026-12-04). (BreadBkr168 on mini-8 :5, 2026-12-04:
+the VPN tunnel had died under the same exit IP, so no drift was seen, and the fight swung for minutes at a world that no
+longer moved. In fm the server is never quiet a second: mobs and other players; 25 s at most on the tutorial's empty
+maps.)
 
 A stage that stops by itself on something it doesn't know (its own error: "Shanks: no dialog after the double-click", a
-name box it can't read, a Traceback) is not restarted: the run stops there and leaves the game and launcher as they are,
-the screen saved (logs/new_to_fm-STAGE-HHMMSS.png), for whoever runs it (a Claude session) to look, put it right, and go
-on --from that stage (owner, 2026-12-10: "not just shutdown everything when you run into an unknown. you can just stop
-pass it to the claude, let them figure it out and save a restart": the restart it had took ~3 min and changed nothing
-the stage didn't know). A stall and a silent server, above, still restart: those are the restart's to clear.
-
-A game server that sends nothing for SILENT_S in fm (the display's packet recording, captures/packets) is a dead
-connection: the same restart at once, not after STALL_S. (That same 16:37: the server's last message, then nothing; the
-VPN tunnel had died under the same exit IP, so no drift was seen, and the fight swung at a world that no longer moved.
-In fm the server is never quiet a second: mobs and other players; 25 s at most on the tutorial's empty maps.)
+screen not as recorded, a Traceback) is not restarted, a restart would teach it nothing: the run stops there and leaves
+the game and launcher as they are, the screen saved (logs/new_to_fm-STAGE-HHMMSS.png), for whoever runs it (a Claude
+session) to look, put it right, and go on --from that stage (owner, 2026-12-10). Only the route is tried again first
+(ROUTE_AGAIN).
 
 A game build whose island numbers aren't in packet_numbers.py (a game update; new-to-fm/island_numbers.py) is a run that
 can't finish: the fm stage stops at once with maple_island.NO_NUMBERS and the run with it, no restart (a restart can't
-bring numbers). So that the run still leaves what's needed to place them (owner, 2026-12-10: "make it robust so future
-patches it can still functional or be easily made functional"), the proxy's RECORD_ALL (packet_proxy.py) is on for the
-whole run while the game's build lacks any of them, required or optional (looked at before each stage: the build is
-known once the game is installed), and the fm stage plays a short probe first when it can't play; then
+bring numbers). So that the run still leaves what's needed to place them (owner, 2026-12-10), the proxy's RECORD_ALL
+(packet_proxy.py) is on while the build lacks any that a recording can place (numbers_check, before each stage: the
+build is known once the game is installed), and the fm stage plays a short probe before it stops; then
 new-to-fm/place_numbers.py on that recording. (An optional one missing, the fm stage plays on and the recording catches
 it where it comes: Shanks's dialog, a level-up's AP.)
 """
@@ -68,25 +57,20 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 STAGES = ["select", "create", "setup", "route", "fm"]
-# The stage a run is at (logs/new_to_fm.stage) and what --resume runs from character select for each: a run the keeper
-# cut short with the whole display (owner, 2026-12-20: Mini-2 :11's GPU hang at 11:12 in fm's snails, then the runner held
-# for a look; "fix that in the code. and get new to fm improved so it can deal with this")
-STAGE_MARK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "new_to_fm.stage")
+# The stage a run is at, and what --resume runs from character select for each, once the keeper cut the run short with the
+# whole display (owner, 2026-12-20: Mini-2 :11's GPU hang in fm)
+STAGE_MARK = os.path.join(ROOT, "logs", "new_to_fm.stage")
 RESUME_FROM = {"setup": ["setup", "route", "fm"], "route": ["setup", "route", "fm"], "fm": ["setup", "fm"]}
-RESUMABLE = {"fm"}       # stages that start again after a drift restart, from wherever the character is
+RESUMABLE = {"fm"}       # stages watched for a stall and started again after a restart, from wherever the character is
 DRIFT_RESTARTS = 3       # at most this many drift restarts in one run
-STUCK_RESTARTS = 3       # at most this many restarts of a stage that stopped by itself (stuck): owner, 2026-12-04, mini-7 :5,
-#                          stuck at 10000020's east portal (the client's Up sent the portal packet, the server never took
-#                          it): "if its getting stuck then restart the wayland and resume the route to fm"
+STUCK_RESTARTS = 3       # at most this many restarts of a stage that got nowhere or whose server went silent
 ROUTE_AGAIN = 2          # a route that stopped by itself (a map that didn't come, off the owner's way) run again this many
 #                          times from the map it's on, then once more after a client restart, before it stops for a look
-#                          (owner, 2026-12-17, mini-1 :8, stopped on map 30 with map 40's portal right there, and a plain
-#                          `--from route` then went through: "make the code smarter so it doesn't just stop for no reason")
+#                          (owner, 2026-12-17: on mini-1 :8 a plain `--from route` by hand went through)
 LOOK_S = 2.0             # how often the stage is checked for a drift (exit_watch's own look: every 20 s)
 STALL_S = 300            # fm with no progress this long is stuck: above every wait of its own that says nothing (a walk
 #                          to a portal, maple_island.walk_to, and the death on 10001020, die_and_revive: 180 s each; the
-#                          town rest says "resting" every 20 s); a snail fight kills within a minute (49 s at most
-#                          without progress in BreadBkr168's fm before it stuck)
+#                          town rest says "resting" every 20 s); a snail fight kills within a minute
 MOVED_PX = 5             # a "status:" position this far from the last one is progress
 STATUS_AT = re.compile(r"status: .*?, at \((-?\d+), (-?\d+)")
 PROGRESS = re.compile(r"killed|level \d|map \d|rest|loot|pick|mesos|portal|die|revive", re.I)
@@ -187,7 +171,8 @@ def let_go():
 
 def restart(why, force, new_exit=True):
     """The client restarted (the sandbox and the display too: fresh) and logged back in (the runners' own restart);
-    True when back in the game. new_exit: on a new VPN exit too (a moved exit); a stuck stage restarts on the same."""
+    True when back in the game. new_exit: on a new VPN exit too (a moved exit); a stuck stage restarts on the same,
+    unless it moved or reaches nothing."""
     import login
     log(f"=== {why}: restarting the client" + (" on a new VPN exit" if new_exit else ""))
     hwnd = login.restart_client(why, lambda s: log(s.strip()), fresh=True, new_exit=new_exit, force=force)
@@ -205,9 +190,8 @@ STAGE = [None]   # the stage running now, stopped with this run (stop() below)
 
 
 def stop(signum, frame):
-    """This run stopped (its PID killed, Ctrl-C): its stage too, and the keys let go. Was: the stage played on alone,
-    and the next run's stage beside it, two fights pressing keys over each other (work-1 :5, 2026-12-03 15:44-15:48:
-    every line twice, pick-ups back and forth, an Enter into the chat)."""
+    """This run stopped (its PID killed, Ctrl-C): its stage too, and the keys let go. Else the stage plays on
+    alone, and the next run's beside it, two fights pressing keys over each other (work-1 :5, 2026-12-03)."""
     p = STAGE[0]
     record_all(False, quiet=True)
     if p is not None and p.poll() is None:
@@ -234,11 +218,9 @@ def record_all(on, why="", quiet=False):
 
 
 def numbers_check():
-    """RECORD_ALL on while the game's build lacks an island number a recording can place (island_numbers.missing: the
-    required ones, whose lack stops the fm stage, and the optional ones it does without, npc_talk, ap_up, ..., of those
-    place_numbers.py has a shape for: island_numbers.shaped), off once it has them. A run on such a build so records what
-    place_numbers.py needs as it plays. (One with no shape, quest, sp_up, use_item, would keep it on every run for
-    nothing: each run ~10 MB.)"""
+    """RECORD_ALL on while the game's build lacks a required island number (the fm stage stops without it) or an optional
+    one place_numbers.py has a shape for (island_numbers.shaped: npc_talk, ap_up, ...), off once it has them. (One with
+    no shape, quest, sp_up, use_item, would keep it on every run for nothing: each run ~10 MB.)"""
     import island_numbers as isn
     build = isn.build_of_game()
     shaped = isn.shaped()
@@ -322,7 +304,7 @@ def main():
     else:
         a.stages = STAGES[STAGES.index(a.start):]
     py, tools = sys.executable, os.path.dirname(os.path.abspath(__file__))
-    # (refused here, before any stage: a name with a digit, owner 2026-12-05, "can't have any ... numbers")
+    # (refused here, before any stage: a name with a digit; owner, 2026-12-05)
     if a.name and not all(0 < len(n) <= 12 and n.isascii() and n.isalpha() for n in a.name.split(",")):
         sys.exit("a name of 12 letters at most, no digits (or several, comma-separated); none: a random made-up one")
     cmds = {"select": [py, "-W", "ignore", os.path.join(tools, "to_character_select.py")],
@@ -331,7 +313,7 @@ def main():
             "route": [py, "-W", "ignore", os.path.join(tools, "replay_route.py")],
             "fm": [py, "-W", "ignore", os.path.join(tools, "maple_island.py"), "to-fm"]}
     display_env()
-    # (one run a display: a second one's fight beside the first's pressed keys over it, work-1 :5 2026-12-03)
+    # (one run a display: two would press keys over each other, as in stop() above)
     lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
                              f"maple-new-to-fm-{os.environ.get('DISPLAY', '').lstrip(':')}.lock"), "w")
     try:
@@ -380,19 +362,18 @@ def run(a, cmds, t_all):
             if code == 0:
                 log(f"== {stage}: done in {time.time() - t0:.0f} s")
                 break
-            # (a stage that stopped by itself or got nowhere: a moved exit may be why, a look of its own through the
-            #  tunnel)
             if code == NO_NUMBERS:   # (the build has no island numbers: no restart brings them)
                 sys.exit(f"stopped at {stage}: the game's build has no island numbers (above). Place them "
                          "(new-to-fm/README.md, \"After a game update\"), then --from {stage}")
+            # (a stage that stopped by itself or got nowhere: a moved exit may be why, a look of its own through the
+            #  tunnel)
             d = code if isinstance(code, tuple) else drift(look=True)
             if not d:
                 what = {STALLED: f"no progress for {STALL_S} s",
                         SILENT: f"the game server silent for {SILENT_S} s"}.get(code, f"exit {code}")
                 log(f"== {stage}: STOPPED ({what}) in {time.time() - t0:.0f} s")
                 if stage == "route" and code not in (STALLED, SILENT):
-                    # (the route's own stop: run again from the map it's on, as `--from route` does by hand; then once
-                    #  after a client restart on the same exit, which clears a portal the server won't take)
+                    # (as ROUTE_AGAIN says; the client restart, on the same exit, clears a portal the server won't take)
                     let_go()
                     if route_again < ROUTE_AGAIN:
                         route_again += 1
@@ -408,8 +389,8 @@ def run(a, cmds, t_all):
                     sys.exit(f"stopped at {stage} for a look ({what}): the game is left as it is{snapshot(stage)}. The "
                              f"stage's last lines above say what it met; once it's put right: --from {stage}")
                 if stage in RESUMABLE and stucks < STUCK_RESTARTS:
-                    # (stuck: the whole client and its display restarted, then the stage again from wherever the
-                    #  character is; a character the server won't move on is what a restart clears)
+                    # (a restart clears a character the server won't move on: mini-7 :5, 2026-12-04, its portal packet
+                    #  sent and never taken)
                     stucks += 1
                     if not restart(f"{stage} stuck ({what}), restart {stucks}/{STUCK_RESTARTS}", True,
                                    new_exit=False):
@@ -418,9 +399,7 @@ def run(a, cmds, t_all):
                 sys.exit(f"stopped at {stage}; again from there: --from {stage}")
             log(f"== {stage}: {d[0]} ({time.time() - t0:.0f} s in)")
             if stage == "create" and not MADE[0]:
-                # (no name taken yet: nothing made, create can start over on a new exit. mini-10 :9, 2026-12-17 18:33:
-                #  the exit moved 2 s into create, and the run stopped for a look, the runner holding for the owner,
-                #  who saw nothing happen; owner: "what went wrong. what is the fix. upgrade the code and fix this")
+                # (nothing made: create can start over, no look needed; owner, 2026-12-17, mini-10 :9)
                 log(f"stopped at create: the VPN exit moved before any name was taken (nothing made): the client is "
                     f"to be restarted on a new exit, then --from create (the runner does both by itself)")
                 raise SystemExit(MOVED_UNMADE)

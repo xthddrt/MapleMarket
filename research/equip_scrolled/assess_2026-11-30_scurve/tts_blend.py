@@ -1,7 +1,6 @@
 """One sale-time estimate per kind and N from the market's data and ours together, and a backtest of how to combine
-them (owner, 2026-12-01: "some sort of average between the market's implied estimated sales time and ours ... run a quick
-backtest to see what leads to the most consistent or accurate sales time estimate ... you can directly use the meso
-weighted data point for our sales data and markets sales data to find your best fit").
+them (owner, 2026-12-01: which average of the market's estimated sale time and ours is the most accurate, fitted on
+meso-weighted data?).
 
     FW=<fair_web folder> MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python tts_blend.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 
@@ -14,14 +13,14 @@ Every candidate gives OUR middle hours to sell as c x N^-b per kind (all fits me
 Backtest: each night of ours left out in turn, every candidate fitted without it, then scored on that night's lots
 (sold: their hours; not sold: longer than held), meso-weighted: the log-likelihood (higher = better), the typical
 factor a lot's hours are off the estimate by, and realized over estimated hours (1 = no bias).
-Writes sale_time.json (the proposal's curve per kind) for speed_fit.py.
+Writes for speed_fit.py: sale_time.json (the proposal's curve per kind), tts_blend_curves.json (every candidate's).
 """
 import contextlib, io, json, math, os
 from datetime import datetime
 os.environ["NO_WRITE"] = "1"
 with contextlib.redirect_stdout(io.StringIO()):
     import market_tts as MT
-np, SF = MT.np, MT.SF
+np = MT.np
 
 KIND = {0: "stat scrolls", 1: "NX", 2: "Etc", 3: "equipment"}; LN2 = math.log(2)
 METHODS = ("market", "market slope", "ours", "blend 25% ours", "blend 50% ours", "blend 75% ours", "joint slope")
@@ -43,7 +42,7 @@ def market_profile(kind, k):
 
 def ours_profile(S, H, nmin):
     """Our lots' weighted mean log-likelihood at each slope of BG (level and shape free), and the fits."""
-    w = np.r_[S[:, 7], H[:, 7]]; fits = [MT.fit_ours(S, H, nmin, b=float(b)) for b in BG]
+    fits = [MT.fit_ours(S, H, nmin, b=float(b)) for b in BG]
     return np.array([score(S, H, nmin, med(a, bb, k), k)[0] for a, bb, k in fits]), fits
 
 
@@ -95,16 +94,16 @@ if __name__ == "__main__":
             print(f"    {m:15s} | {ll:7.3f} | x{off:4.2f} | {bias:4.2f}" + ("   <- best log-likelihood" if m == best else ""))
     print("\n===== ALL KINDS BACKTESTED (the mean over scrolls, NX, equipment): method | log-likelihood | typically off by | bias, either way")
     for m in METHODS: print(f"    {m:15s} | {TOT[m][0] / TOT[m][3]:7.3f} | x{math.exp(TOT[m][1] / TOT[m][3]):4.2f} | x{math.exp(TOT[m][2] / TOT[m][3]):4.2f}")
-    # the tests that matter for a rule that will buy OTHER items than this week's (owner, 2026-12-01: our sales are "very
-    # limited and localized to just this one period with these one sets of items"): lots of an N range or of items the fit
-    # never saw; and how far the market's own curve moves from one week to the next
+    # the tests that matter for a rule that will buy OTHER items than this week's (owner, 2026-12-01: ours are one
+    # period and one set of items): lots of an N range or of items the fit never saw; and how far the market's own
+    # curve moves from one week to the next
     print("\n===== OUT OF OUR OWN RANGE: fitted on part of our lots, scored on the lots it never saw (the market's rows always in)")
     XT = {m: [0.0, 0.0, 0.0, 0] for m in METHODS}
     for ki in (0, 1, 3):
         kind = KIND[ki]; S, H = MT.R[ki], MT.HELD[ki]; nmin = MT.NMIN[kind]; mprof = market_profile(kind, MT.OUT[ki]["k"])
         o = np.argsort(S[:, 2]); cw = np.cumsum(S[o, 7]) / S[:, 7].sum(); cut = float(S[o, 2][np.searchsorted(cw, 0.5)]); it = np.array([hash(int(i)) % 5 for i in S[:, 6]]); ith = np.array([hash(int(i)) % 5 for i in H[:, 6]])
         tests = [(f"thick N (over {cut:.0f}) -> thin", S[:, 2] >= cut, H[:, 2] >= cut), (f"thin N -> thick (over {cut:.0f})", S[:, 2] < cut, H[:, 2] < cut)] + [(f"items left out, part {j + 1}", it != j, ith != j) for j in range(5)]
-        acc = {m: [] for m in METHODS}; lab = {}
+        acc = {m: [] for m in METHODS}
         for name, ms, mh in tests:
             if ms.sum() < 20 or (~ms).sum() < 5: continue
             c = candidates(S[ms], H[mh], kind, ki, mprof); wt = S[~ms, 7].sum() + H[~mh, 7].sum(); key = name.split(",")[0] if name.startswith("items") else name

@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -41,9 +42,4 @@ checks.append(("Chrome signed in to none: None", account({}), None))
 os.remove(os.path.join(tmp, "Local State"))
 checks.append(("no Local State: None", account({}), None))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

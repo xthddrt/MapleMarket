@@ -1,7 +1,7 @@
 """Our own store's sessions: stock at opening vs stock after (closed / given in a swap): units sold per hour."""
 import json
 from datetime import datetime
-import numpy as np, pandas as pd
+import pandas as pd
 from common import ro, OUTD
 db = ro()
 inv = {r[0]: dict(machine=r[1], at=r[2], why=r[3], items=json.loads(r[4])) for r in db.execute("select id,machine,taken_at,reason,items from inventory")}

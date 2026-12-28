@@ -1,6 +1,5 @@
-"""An equipment copy that isn't selling: how long to wait before cutting its price, and to what (owner, 2026-11-27: "if an
-equip isn't selling, how long we should wait before listing it at the lower of lowest offer seen or fair or some sort of
-prev identical sale ... a simple and good generalization for all items like that").
+"""An equipment copy that isn't selling: how long to wait before cutting its price, and to what: the lower of
+the lowest offer seen, fair or an earlier identical sale? One simple rule for all such items (owner, 2026-11-27).
 
 Every equipment copy other sellers listed (central.db listings with a serial; one episode = one seller's listing of one
 copy, from its first sighting to its sale or its last sighting), priced from 3+ identical sales (the lean state's fair at
@@ -10,7 +9,7 @@ its first listing), fair 40k+:
   2. copies still unsold after a day: those whose seller cut the price 10%+ against those kept, what share sold in the
      next 2 days and at what price / fair.
     python eq_q.py <state.db>"""
-import collections, math, sqlite3, sys
+import collections, sqlite3, sys
 from datetime import datetime
 import numpy as np
 

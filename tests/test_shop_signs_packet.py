@@ -1,5 +1,5 @@
 """Shop signs set up, opened or gone while we're in a room (S shop_in_field), and our own store's sign, from the
-recording (owner, 2026-11-26: "everything that can be packeted be done as a primary"). Offline.
+recording (owner, 2026-11-26). Offline.
 
     python tests/test_shop_signs_packet.py      ends with FAILURES: n
 """
@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop as ps  # noqa: E402
@@ -70,10 +71,4 @@ checks.append(("a message of another layout: ignored", ps.own_store_sign(), "gon
 add(N["set_field"], me, t + 8)
 checks.append(("a new map: no store, not known again", ps.own_store_sign(), None))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

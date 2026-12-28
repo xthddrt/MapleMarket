@@ -6,6 +6,7 @@ _launch using them; owner, 2026-11-23). Offline: the launcher, the alerts and th
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -97,9 +98,9 @@ try:
     except ar.OwnersTurn as e:
         got = "OwnersTurn" if "no sign-in" in str(e) else str(e)
     checks.append(("... no sign-in in time: OwnersTurn (the login loop's wait, alerted)", got, "OwnersTurn"))
-    # the browser handed back ("Returning to the Launcher"), the launcher taking its time over it (Mini-5, 2026-11-29: 39 s
-    # and 59 s after it; at 30 s the CANCEL cut one short): waited for, and the log says how long it took (a missed one,
-    # CANCEL and Continue with Google again: tests/test_launcher_handback.py)
+    # the browser handed back ("Returning to the Launcher"), the launcher taking its time over it (59 s on Mini-5,
+    # 2026-11-29): waited for, and the log says how long it took (a missed one, CANCEL and Continue with Google again:
+    # tests/test_launcher_handback.py)
     events.clear()
     logs.clear()
     ar._browser_says_returning = lambda: True
@@ -123,8 +124,8 @@ try:
                    ("the game is open" in logs[-1], real_play(logs.append)), (True, 55)))
     ar.gio.find_window = lambda title: None
 
-    # A launcher that isn't going as expected is started again at once, not waited on for the owner (owner, 2026-11-28:
-    # "for these situations just restart yourself. and don't waste time"): Stuck, which run turns into a restart
+    # A launcher that isn't going as expected is started again at once, not waited on for the owner (owner, 2026-11-28):
+    # Stuck, which run turns into a restart
     def outcome(**kw):
         try:
             ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, alert_s=3600, **kw)
@@ -135,8 +136,6 @@ try:
             return "Stuck" if "isn't going as expected" in str(e) else f"Stuck: {e}"
 
     ar.LAUNCHER_STALL_S = 0
-    ar._browser_says_returning = lambda: False
-    ar._launcher_shows_play = lambda: False
     ar.sign_in_with_google = lambda account, log: None
     ar._signin_page_open = lambda: False
     checks.append(("no PLAY, no game, no sign-in page for the owner (the launcher's page blank, :7 2026-11-28): Stuck",
@@ -181,7 +180,7 @@ try:
     checks.append(("_launch on a new exit: the owner's sign-in waited for, PLAY, the exit kept as signed in",
                    (got, list(events), ar.new_exit("a@x")), (77, ["open", "google", "play"], None)))
     # Google's own check on a known exit (linux-B, 2026-11-28: "Verify it's you" on 3 of 4 restarts): the owner
-    # alerted and waited for, then PLAY, instead of OwnersTurn and the login's rounds
+    # alerted and waited for, then PLAY
     events.clear()
     recorded.clear()
     plays = iter([False, False, True])
@@ -193,7 +192,7 @@ try:
     try:
         ar._launch("a@x", logs.append)
         got = "returned"
-    except ar.OwnersTurn as e:
+    except ar.OwnersTurn:
         got = "OwnersTurn"
     checks.append(("... no sign-in page open (nothing for the owner to finish): OwnersTurn as before", got, "OwnersTurn"))
     ar._signin_page_open = lambda: True
@@ -208,15 +207,9 @@ try:
     except ar.Maintenance:
         got = "Maintenance"
     checks.append(("... maintenance: never waited for the owner, Maintenance as before", got, "Maintenance"))
-    ar.sign_in_with_google = verify
 finally:
     (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
      ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate,
      ar._signin_page_open, ar.LAUNCHER_STALL_S, ar._launcher_page) = saved
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

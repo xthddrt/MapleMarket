@@ -1,9 +1,8 @@
-"""The equipment buy curve with no losing buy and no never-resold buy, at the most profit (owner, 2026-12-01: "whatever S
-curve you buy with must have zero losers and zero never resolds. so find the fit that gets me that while maximizing total
-profit").
+"""The equipment buy curve with no losing buy and no never-resold buy, at the most profit (owner, 2026-12-01).
 
   python fit_zero.py <scratch> look      the bad offers (losing or never resold at our list) under 0.80 x base
   python fit_zero.py <scratch> fit       the search: all days, and each half fitted alone and scored on the other
+  python fit_zero.py <scratch> byN | simple | every [<days>] | trip      other rules with no bad buy, each explained below
 
 The replay and the judge are assess.py's: a copy is bought at its first listing or price cut at or under
 min(0.80, S(base)) x base; profit = 0.97 x min(our list, 0.98 x middle of the next 5 identical sales) - price; never
@@ -186,8 +185,8 @@ if MODE == "byN":
     pickle.dump(out, open(f"{S}/zero_fits_thin.pkl", "wb"))
 
 if MODE == "simple":
-    # The simplest rules with no bad buy (owner, 2026-12-01: "just give me the most simple formulation possible that has no
-    # unsold and no loss trades that maximizes profit"). fair = min(our list fair, the cheapest unsold copy); base = fair x N / (N + 2).
+    # The simplest rules with no bad buy, at the most profit (owner, 2026-12-01).
+    # fair = min(our list fair, the cheapest unsold copy); base = fair x N / (N + 2).
     fc = np.fmin(R.sell, R.sv).values
     mid_t = (T0 + T1) / 2
 
@@ -240,10 +239,9 @@ if MODE == "simple":
         print(f"   A {a:2d}: {cv(c)}   {line(rp, c)}")
 
 if MODE == "every":
-    # A price for every group (owner, 2026-12-01: "for these items there should be a price at which i buy them. at the
-    # minimum i should be willing to buy them for like 30% of fair or so"): no cut on N. A buy is judged only if the data
-    # runs H days past it (argv 3, default 4): the thin groups' resales took up to 4 days, so "never resold" in the last
-    # days of the data is only "not yet".
+    # A price for every group, at least about 30% of fair (owner, 2026-12-01): no cut on N. A buy is judged only if the
+    # data runs H days past it (argv 3, default 4): the thin groups' resales took up to 4 days, so "never resold" in the
+    # last days of the data is only "not yet".
     H = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
     end = sqlite3.connect(f"file:{S}/state.db?mode=ro", uri=True).execute("SELECT max(t) FROM e_sale").fetchone()[0]
     names = dict(sqlite3.connect("file:/home/bob/MapleMarket/central/central.db?mode=ro", uri=True).execute("SELECT item_id, name FROM game_items"))
@@ -303,9 +301,8 @@ if MODE == "every":
         print(f"     p/fair {z.pf:.2f}  N {z.N:4.1f}  price {z.p:>8,.0f}  fair {z.fc:>9,.0f}  {'never resold' if pd.isna(z.gain) else f'{z.gain:+,.0f}'}  had {z.left:.1f} d  {names.get(z.item, z.item)}")
 
 if MODE == "trip":
-    # A cost per buy trip, so cheap items get a deeper discount (owner, 2026-12-01: "i do want more of a discount for
-    # cheaper items than for more expensive items. as there is inherently a cost to each buy trip"). Two one-number forms
-    # on top of 0.80 x fair x N / (N + A): minus a fixed cost C, or times fair / (fair + K). Judged as in "every".
+    # A cost per buy trip, so cheap items get a deeper discount (owner, 2026-12-01). Two one-number forms on top of
+    # 0.80 x fair x N / (N + A): minus a fixed cost C, or times fair / (fair + K). Judged as in "every".
     H = 4.0
     end = sqlite3.connect(f"file:{S}/state.db?mode=ro", uri=True).execute("SELECT max(t) FROM e_sale").fetchone()[0]
     R["fc"] = np.fmin(R.sell, R.sv); R["left"] = (end - R.t) / D_

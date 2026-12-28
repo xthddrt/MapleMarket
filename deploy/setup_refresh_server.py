@@ -1,8 +1,6 @@
-"""The website's Fair price tab and the PCs' pricing feed refreshed ON the central server every 15 minutes (at :05, :20, :35 and :50; every 30 minutes from 2026-12-09, hourly before), and its Deviation
-and Equipment deviation tabs when asked for from their pages (mm-refresh-tabs: started by the request file's writing;
-owner, 2026-12-06: "deviations and equipments page we only refresh if i click it and request it"), so no PC has to (owner, 2026-11-24: "can you see if you can just add in there to automatically update
-deviations and equipments and fair price tabs as well? ... and the pricing feed which is so stale"; "why can't we just
-update fair price tab and immediately just use that for substitute for fair price feed").
+"""The website's Fair price tab and the PCs' pricing feed refreshed ON the central server every 15 minutes (at :05, :20,
+:35 and :50), and its Deviation and Equipment deviation tabs only when asked for from their pages (mm-refresh-tabs, started
+by the request file's writing; owner, 2026-12-06), so no PC has to.
 
     python deploy/setup_refresh_server.py            install or update (this checkout's committed code), enable the timer
     python deploy/setup_refresh_server.py --status   the timer, the last run and its log's last lines
@@ -21,15 +19,13 @@ update fair price tab and immediately just use that for substitute for fair pric
     python deploy/setup_refresh_server.py --publish STATE OUT   a lean refresh made on this PC (refresh_lean.sh) put on the
                                                      website: the tabs' folders and the feed (only what changed is sent)
                                                      and what it kept, so the server's own runs go on from it
+                                                     (out of date: see publish)
 
-One job: the lean refresh (research/lean/refresh.py --feed; owner, 2026-11-24: "froze every fair from when we last did it
-and only update with new data ... literally minimize all calculations and memory usage and time it takes"), as the
-central server's own user on the database itself: no copy of it, no upload; what it keeps between runs is in
-/srv/market/lean. The feed is the Fair tab's table again in the buyers' shape (research/lean/feed.py): a fresh one lets
-the PCs' buy checks run (buyer.py: none on a feed over 240 min old). The server has 2 CPUs and 1.9 GB of RAM, so the run
-is capped: at most 850 MB of RAM, one CPU and the lowest CPU and I/O priority, so the central server keeps answering.
-The job it replaces (mm-refresh-feed: research/optimize/refresh_scalp.py --feed --push, the whole pipeline) never
-finished a run there and is taken out. Code: `git archive HEAD` into /srv/market/refresh (commit first).
+One job: the lean refresh (research/lean/refresh.py --feed: only what is new is worked out), as the central server's own
+user on the database itself: no copy of it, no upload; what it keeps between runs is in /srv/market/lean. The feed is the
+Fair tab's table again in the buyers' shape (research/lean/feed.py); the PCs buy nothing on one over 240 min old
+(buyer.MAX_AGE_MIN). The server has 2 CPUs and 1.9 GB of RAM, so a run is capped (UNIT: 850 MB of RAM, one CPU, a low CPU
+and I/O priority) and the central server keeps answering. Code: `git archive HEAD` into /srv/market/refresh (commit first).
 """
 import argparse
 import os
@@ -51,9 +47,9 @@ After=market.service
 
 [Service]
 Type=oneshot
-User={user}
+User=market
 WorkingDirectory={app}
-Environment={env}PYTHONUNBUFFERED=1
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/flock -w {wait} {lock} {py} {args}
 Nice=15
 IOSchedulingClass=best-effort
@@ -89,15 +85,14 @@ STATE_FILE = "sales_fair.db"   # (the refresh's kept state, sales_fair.open_stat
 TABS_DIR = "/srv/market/data/tabs_refresh"   # (review_server.TABS_DIR on the server)
 WEB, KEPT = "/srv/market/app", "/srv/market/kept"   # (push_server.APP; --backup's copies of the code, by time)
 REVERT_APP = ("equip_feed.py", "review/fair.html")   # (the website's files a model's switch changes: all --revert puts back of it)
-JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the lock, when: a
-    #        calendar time, or the file whose writing starts it)
+JOBS = {   # name: (what, the command's arguments, how long to wait for the lock (s), when: a calendar time, or the file
+    #        whose writing starts it)
     "mm-refresh-fair": ("Fair price tab, the buyers' equipment table and the pricing feed",
                         f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --feed",
-                        "market", "", 900, "*-*-* *:05,20,35,50:00"),   # (owner, 2026-12-10: "set up the server to update fairs every 15min instead of 30min"; ~20 s a run)
-    # (owner, 2026-12-06: "deviations and equipments page we only refresh if i click it and request it")
+                        900, "*-*-* *:05,20,35,50:00"),   # (every 15 min: owner, 2026-12-10; ~20 s a run)
     "mm-refresh-tabs": ("Deviation and Equipment deviation tabs",
                         f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --tabs",
-                        "market", "", 1800, f"{TABS_DIR}/request"),
+                        1800, f"{TABS_DIR}/request"),
 }
 trigger = lambda when: ".path" if when.startswith("/") else ".timer"   # noqa: E731
 RETIRED = ("mm-refresh-feed",)   # (the old pipeline's feed job: stopped and switched off at each install)
@@ -130,16 +125,16 @@ def install():
     subprocess.run(["git", "-C", ROOT, "archive", "--format=tar.gz", "-o", tar, "HEAD"], check=True)
     subprocess.run(["scp", "-q", "-i", KEY, tar, f"ubuntu@{HOST}:/tmp/mm_refresh_code.tar.gz"], check=True)
     sh(SETUP)
-    for name, (what, args, user, env, wait, when) in JOBS.items():
-        unit = UNIT.format(what=what, app=APP, user=user, env=env, wait=wait, lock=LOCK, py=PY, args=args)
+    for name, (what, args, wait, when) in JOBS.items():
+        unit = UNIT.format(what=what, app=APP, wait=wait, lock=LOCK, py=PY, args=args)
         start = (PATH if trigger(when) == ".path" else TIMER).format(what=what, when=when)
         for suffix, text in ((".service", unit), (trigger(when), start)):
             subprocess.run(SSH + [f"sudo tee /etc/systemd/system/{name}{suffix} >/dev/null"], input=text.encode(),
                            check=True)
-    sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(n + trigger(JOBS[n][5]) for n in JOBS)
+    sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(n + trigger(JOBS[n][3]) for n in JOBS)
        + "; " + "; ".join(f"sudo systemctl disable --now {n}.timer 2>/dev/null; sudo systemctl stop {n}.service 2>/dev/null" for n in RETIRED)
        + "; true")
-    print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][5]} UTC)" for n in JOBS))
+    print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][3]} UTC)" for n in JOBS))
 
 
 def model():
@@ -219,7 +214,7 @@ def revert():
 
 
 def status():
-    sh("systemctl list-timers " + " ".join(f"{n}.timer" for n in JOBS if trigger(JOBS[n][5]) == ".timer") + " --no-pager; "
+    sh("systemctl list-timers " + " ".join(f"{n}.timer" for n in JOBS if trigger(JOBS[n][3]) == ".timer") + " --no-pager; "
        + "; ".join(f"echo '== {n}'; systemctl show {n}.service -p ActiveState -p Result -p ExecMainExitTimestamp; "
                    f"journalctl -u {n}.service -n 9 --no-pager -o cat" for n in JOBS)
        + "; echo '== the bid lines after each refresh (level_store.py, a process of the server at low priority)'; "
@@ -228,9 +223,11 @@ def status():
 
 
 def publish(state, out):
-    """A lean refresh made on this PC put on the website: its three folders by rsync (push_backtest's: a hard-linked copy
-    on the server, only what changed sent, switched in whole) and its kept state, with the server's own job stopped
-    meanwhile (its next run goes on from this state: the history files and the state are one refresh's)."""
+    """A lean refresh made on this PC put on the website: its folders by rsync (push_backtest's: a hard-linked copy on the
+    server, only what changed sent, switched in whole) and its kept state, with the server's own job stopped meanwhile.
+    Not kept up since 2026-12-06: it sends state.db, the state of the model before, so the server's next run goes on from
+    its own STATE_FILE, not from what was sent. Without a deviation_web in OUT (only refresh.py --tabs makes it) it stops
+    there: fair_web and equip_deviation_web already replaced on the website, the timer left off."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import push_backtest as P
     sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service")

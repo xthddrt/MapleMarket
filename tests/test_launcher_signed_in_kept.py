@@ -1,16 +1,13 @@
 """A launcher signed in already is kept, and the sign-in's Chrome closed as soon as the launcher shows it signed in
-(account_recover_mac run, _launch and play, on a display of its own). mini-10 :9, 2026-12-17 18:24: the owner had
-signed the launcher in; the runner's first fix quit it and went through Google again, then, all through the game's first
-download, each 5 s look at Google's page brought Chrome in front of the launcher and back. Owner: "i'm seeing constant
-toggling between launcher and the chrome that seems incorrect to me. especailly when the launcher is already loaded and
-logged in. you should just close the crhome. fix it". Offline: the launcher's words faked (as
-test_launcher_first_install), the clock faked.
+(account_recover_mac run, _launch and play, on a display of its own; owner, 2026-12-17). mini-10 :9 that day: the runner's
+first fix quit a launcher the owner had signed in and went through Google again, then, all through the game's first
+download, each 5 s look at Google's page brought Chrome in front of the launcher and back. Offline: the launcher's words
+faked (as test_launcher_first_install), the clock faked.
 
     python tests/test_launcher_signed_in_kept.py      ends with FAILURES: n
 """
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import account_recover_mac as ar  # noqa: E402
@@ -100,7 +97,6 @@ try:
           calls["google"] <= 1, True)
 
     # -- _launch(): a launcher run() kept (signed in already): PLAY from it; no quit, no Google
-    play = saved["play"]
     seen = {"signin": 0, "quit": 0, "noted": None}
     ar._state = dict(saved["_state"], launcher_kept=True)
     ar._launcher_signed_in = lambda: True

@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import urllib.error
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sync_client as sc  # noqa: E402
@@ -72,10 +73,4 @@ with tempfile.TemporaryDirectory() as d:
         pass
     checks.append(("no market.db and a fetch fails: none made", os.path.exists(sc.DB_PATH), False))
 
-failures = 0
-for name, got, want in checks:
-    ok = got == want
-    failures += not ok
-    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
-print(f"FAILURES: {failures}")
-sys.exit(1 if failures else 0)
+conclude(checks)

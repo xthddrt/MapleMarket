@@ -1,4 +1,4 @@
-import sys, json, pandas as pd, numpy as np
+import sys, json, pandas as pd
 r = pd.DataFrame(json.load(open(sys.argv[1])))
 r['prm'] = r.prm.apply(tuple)
 for (sp, scr, sl, M), g in r.groupby(['speed', 'scr', 'slots', 'M']):

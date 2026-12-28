@@ -1,6 +1,5 @@
 """The new fair and the same fair with ask caps (2x, 3x), side by side, for a copy of the website's Fair and Variants tabs
-(owner, 2026-12-15: "create a dashboard for me where it replicates the existing website but one it has just live fair
-new and other it has 2x cap line. for both fair and variants tab").
+(owner, 2026-12-15).
 
 Both lines are replayed on the market tape (tools/market_tape.py) with fair_formula's settings (OWNER_DECISIONS 215):
 the sales median (newest 60, half every N/8 inside 2-10) and the quote median (newest 300, 3-50), N halving every day,
@@ -36,14 +35,11 @@ DAYS, GRID = 14.0, 20 / 1440                # the window, the items' line every 
 EPS = 1e-6                                  # days: a query just after its event takes the event in
 CHUNKS = {"f": 16, "v": 48}
 MOVE = 5e-4                                 # a step kept when any line moves 0.05%
-# the cap lines, each with its own premiums and quote say (owner, 2026-12-15: "did you recalibrate what the premium is ...
-# you should recalibrate the premium"; "replot the dashboard with also the 3x cap"): its refit (half_life_grid.py --fit),
-# set by --cap X C p_stackable,p_scroll,p_NX,p_equipment (once per cap, in rising X)
-CAPS = []   # [(x, say, {kind: premium})]
-# only what the owner trades (owner, 2026-12-15: "lets reduce this fair and variant list to what i care about. equipments
-# are ones i trade that has a fair of 250k or more, items are things i trade with fairs 100k or more"): the website's fair
-# now; items on trade_items.buy_ids, equipment not on equip_feed.excluded() (equipment items' own Fair-tab rows dropped:
-# sales only, the caps can't move them; their copies are on the Variants tab)
+# the cap lines, each with the premiums and quote say of its own refit (owner, 2026-12-15; half_life_grid.py --fit), set by
+# --cap X C p_stackable,p_scroll,p_NX,p_equipment (once per cap)
+CAPS = []   # [(x, say, {kind: premium})], x rising
+# only what the owner trades, at these fairs or more on the website now (owner, 2026-12-15): items on trade_items.buy_ids,
+# equipment not on equip_feed.excluded()
 ITEM_MIN, EQUIP_MIN = 100_000, 250_000
 KINDS = ("stackable", "scroll", "NX", "equipment")
 
@@ -172,7 +168,7 @@ def main(items_path, equip_path, out):
     qg, qt = np.append(qg, ids), np.append(qt, np.full(len(ids), end + EPS))
     o = np.lexsort((qt, qg))
     qg, qt = qg[o], qt[o]
-    kinds = np.array([F.kind(g, *gi.get(g, (None, None, None))[1:]) for g in ids.tolist()])[np.searchsorted(ids, qg)]   # (the server's: sales_fair.fkind)
+    kinds = np.array([F.kind(g, *gi.get(g, (None, None, None))[1:]) for g in ids.tolist()])[np.searchsorted(ids, qg)]   # (the server's: pricing.fair_kind)
     fairs, level = lines(sales, quotes, qg, qt, kinds, False)
     inwin = quotes[1] >= start
     nq = np.bincount(np.searchsorted(ids, quotes[0][inwin]), minlength=len(ids))

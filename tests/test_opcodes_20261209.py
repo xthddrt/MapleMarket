@@ -1,16 +1,11 @@
 """The game server's message numbers after the 2026-12-09 game update (build 0x6b18b39c), on that day's recorded messages
 (client-server's recording, :6, ch17 room 17, 13:12:34): the room's set field, a shop owner's sign (PandaaBurr 'ETC'),
 the client's visit, the shop's header and list (1 slot: 1092002 at 220,000, as the screen read it), the server's close
-and the client's leave. tools/remap_packets.py on 12-09 06:14 -> 12-09 13:08: S 0x1a5..0x239 -2, S 0x576..0x62b -10,
-C 0x161..0x194 -5 (the client's shop visit and leave 0x181 -> 0x17c), the rest MapleMarket reads +0. On that recording
-all 18 shops' lists read to their end (tools/check_shop_layout.py), and the 14 the screen saved read the same 69 slots
-(item, price, quantity, bundle, sold) from these messages (tools/check_packet_shops.py).
-And the client's store message on this build: our store's puts, as Brahma (:11) listed them at 13:21 CST in channel 6
-room 4 (client-server's recording names them 0x17d, the set's shop_buy: its run 0x161..0x1a5 moved -5 like
-mini_room_action's). Four of its sixteen, each as the store's plan listed it: Steely Throwing Knives x1 at 17,699,999
-(Use tab, place 4), Overall Armor LUK Scroll: Intermediate x2 at 831,999 (place 18), Earring LUK Scroll: Lesser x4 at
-38,199 (place 13), Black Sack: Mano x2 at 191,999 (place 20). The same message with action 3 is a buy in another's shop
-(packet_shop.bought_since): none recorded yet on this build.
+and the client's leave. How the numbers moved from the build before: packet_numbers.SETS.
+And the client's store message on this build: four of our store's puts, as Brahma (:11) listed them at 13:21 CST in
+channel 6 room 4: Steely Throwing Knives x1 at 17,699,999 (Use tab, place 4), Overall Armor LUK Scroll: Intermediate x2 at
+831,999 (place 18), Earring LUK Scroll: Lesser x4 at 38,199 (place 13), Black Sack: Mano x2 at 191,999 (place 20). The
+same message with action 3 is a buy in another's shop (packet_shop.bought_since).
 
     python tests/test_opcodes_20261209.py      ends with FAILURES: n
 """
@@ -18,6 +13,7 @@ import json
 import os
 import struct
 import sys
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -92,10 +88,4 @@ checks += [
     ("Feed: no buy and no take-out read from them", (puts.buys, puts.takeouts), ([], [])),
 ]
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f": got {got}, want {want}"))
-print(f"FAILURES: {bad}")
-sys.exit(1 if bad else 0)
+conclude(checks)

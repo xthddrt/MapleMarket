@@ -2,8 +2,8 @@
 
 > **Update, 2026-11-16 evening:** the scores below are over scrolled copies only. Over every equipment sale the
 > formula alone misses by 40.6%, and pricing a copy from identical copies first brings that to 20.9%: see
-> ["Identical copies first"](#2026-11-16-evening-identical-copies-first-cellspy-the-formula-only-for-the-gaps) at the
-> end. Everything from here to that section is the earlier record, unchanged.
+> ["Identical copies first"](#2026-11-16-evening-identical-copies-first-cellspy-the-formula-only-for-the-gaps).
+> Everything from here to that section is the earlier record, unchanged.
 
 > **The baseline, 2026-11-17 (owner: "Yes, make it baseline"):** `fundamental.py`'s `baseline()`: the first-principles
 > formulation (wearer's ladder, fair-bet tree with the best scroll at each step, the ladder's level from the clean
@@ -12,17 +12,18 @@
 > 30.7%, lean +1.5%, 97% of the mesos priced; scrolled finished 18.6% (round two 17.9%), slots left 32.3% (37.0%),
 > clean normal 17.6%, clean unusual 21.5%, no points 44.7%; the later half 19.4% (20.3%). Three chosen numbers.
 > Found after the scores were seen, on under two days of full stats: rerun before trusting it. Research only,
-> nothing wired into buying. Details: the round-three section at the end.
+> nothing wired into buying. Details: the round-three section.
 
-> **On the website, 2026-11-17 (owner: "merge this into maplemarket fairpricing model for equipments"):** `model.py`
-> runs the baseline for every sale and every listed copy (data.build's `queries`, `cells.Data.real`: a copy to price
-> never counts as a sale); without the same seller's sales and asks, asks only from 3 on, no location factors: 20.7%
-> on the sales (baseline() 20.4%; with single asks 20.5%: one ask can be a 69,696,969 umbrella). It feeds the Fair
-> price tab's Stat-adjusted switch and the Equipment deviation tab (`research/optimize/export_equip_deviation.py`;
-> the repo README, "Equipment on the website"). Buying is unchanged.
+> **On the website, 2026-11-17 (owner: "merge this into maplemarket fairpricing model for equipments"), until the
+> ladder replaced it on 2026-11-20:** `model.py` runs the baseline for every sale and every listed copy
+> (data.build's `queries`, `cells.Data.real`: a copy to price never counts as a sale); without the same seller's sales
+> and asks, asks only from 3 on, no location factors: 20.7% on the sales (baseline() 20.4%; with single asks 20.5%:
+> one ask can be a 69,696,969 umbrella). It feeds the Fair price tab's Stat-adjusted switch and the Equipment
+> deviation tab (`research/optimize/export_equip_deviation.py`; the repo README, "Equipment on the website"). Buying
+> is unchanged.
 
-Where this stands, for whoever picks it up next (the owner continues on another computer). Nothing here is wired
-into buying, the feed or the website: research scripts only. Pricing is the owner's decision (CLAUDE.md).
+Where this stood on 2026-11-16: research scripts only, nothing wired into buying, the feed or the website. Pricing is
+the owner's decision (CLAUDE.md).
 
 ## What the owner asked for
 
@@ -162,8 +163,6 @@ earlier fits: the research venv (`research/requirements.txt`).
 ---
 
 ## 2026-11-16 evening: identical copies first (`cells.py`), the formula only for the gaps
-
-Still research: nothing here is wired into buying, the feed or the website.
 
 ### Why
 
@@ -317,10 +316,10 @@ before it. On the 8,408 copies it prices (clean normal copies left out):
 
 The state would be (points in stat A, points in stat B, slots left), one child per scroll kind of either stat and the
 shared failure child; end values for a combination additive in mesos (plain + curve A + curve B) or through the
-exchange rate as now. Not done in this pass. What is at stake: 210 sold scrolled copies have points in two or more
-scroll stats (10.3% of the mesos; Work Gloves attack + crit 57%, Black Napoleon 13%, Emerald Earrings 11%), and the
-current shortcut misses them by 17.0%, less than one-stat scrolled copies (32.1%). Clean copies with two rolled stats:
-255 sales, 0.7% of the mesos, 168%.
+exchange rate as now. What is at stake: 210 sold scrolled copies have points in two or more scroll stats (10.3% of the
+mesos; Work Gloves attack + crit 57%, Black Napoleon 13%, Emerald Earrings 11%), and the current shortcut misses them
+by 17.0%, less than one-stat scrolled copies (32.1%). Clean copies with two rolled stats: 255 sales, 0.7% of the
+mesos, 168%.
 
 ### What is left
 
@@ -431,9 +430,10 @@ as much; filling only the missing prices instead scores the same 20.5% overall).
   under x0.51 and a quarter over x1.41. The same relation backwards as a ceiling (a copy can't be worth more than
   what makes scrolling its priced parent a fair bet) is broken by 58% of 1,395 sales; as a cap it takes 20.5% to
   21.7%. So slots-left copies sell well under what scrolling them is worth on paper, and loosely.
-- **1d. A margin.** A margin d on the local tree's bet centres the lean at about 0.8 but does not beat round one's
-  gap price (62.5% at 0.8). The same idea on the formula works: "as it is + lam of what it could still become" alone
-  gives 64.4% at lam 0.5 with no lean, against 79.9% and a -27% lean for the formula (lam 1). Kept at 0.5 (above).
+- **1d. A margin.** A margin d (0.97-0.8) on the local tree's bet centres the lean at about 0.8 but does not beat
+  round one's gap price (62.5% at 0.8). The same idea on the formula works: "as it is + lam of what it could still
+  become" alone gives 64.4% at lam 0.5 with no lean, against 79.9% and a -27% lean for the formula (lam 1). Kept at
+  0.5 (above).
 - **1b. The per-item fitted tree** for the slots-left gap price: 42.5%; half of it and half of round one's gap price
   42.3% (each sale equal 64.5%); with the lam 0.5 formula as the other half 40.7% (kept).
 - **1c. Why identical slots-left copies sell 28-30% apart** (finished ones 9%): sellers don't agree either. The live
@@ -475,14 +475,10 @@ as much; filling only the missing prices instead scores the same 20.5% overall).
   "normal" hides stats no scroll of the type raises (55 items have 2+ clean normal cells with 5+ sales each, x1.49
   apart at the median). The lookup already keeps those cells apart; no fix made.
 
-### Tried and lost in round two (so nobody repeats it)
+### Not in scope but measured
 
-- The local tree as the gap price, beside the comparables, only where a next cell has a real price, with a margin
-  0.97-0.8; the parent-cell ceiling.
-- For slots-left copies: no asks, the lowest ask, the last 3 sales only, a heavier gap price.
-- Fallback clean prices from the fair line, similar items (plain or moved), the nearest sales as they are.
-- Not in scope but measured: counting only 0.75 of a clean copy's roll leaves the main number where it is (clean
-  unusual 21.0%) and helps the cheap ones (each sale equal 43.0% -> 38.9%); the folds split 3 / 2 for leaving it.
+- Counting only 0.75 of a clean copy's roll leaves the main number where it is (clean unusual 21.0%) and helps the
+  cheap ones (each sale equal 43.0% -> 38.9%); the folds split 3 / 2 for leaving it.
 
 ### What is left
 
@@ -572,15 +568,12 @@ two's 20.1 / 27.8 / 24.8 / 26.6 / 16.9%. With the numbers guessed before the tes
 - **Location does almost nothing**: the factors are tiny (the middle half of the 800 channel x room cells within
   0.986 - 1.003, extremes 0.970 - 1.047). Leak check on the later half: left in 20.4%, factors from every sale
   20.3%, from the earlier half only 20.2%.
-- **The top barely matters** (linear 20.7, compounding 20.8, flat 21.0).
-- **The scroll recipe is not better than round two's weights** (20.7% against 20.5%, 5 of 5 folds for the weights).
-- **The best scroll kind at each node beats one kind** in the combination (20.7% against 21.7%), mostly on slots-left
-  copies (32.8% against 44.1%).
+- **The scroll recipe is not better than round two's weights** (5 of 5 folds for the weights).
 
 ### Slots left and clean unusual (what the owner asked to be accounted for)
 
-- Slots left: overall 37.0% -> 32.8% (lean +7.0% -> +7.9%), in the gaps 43.5% -> 34.9% (each sale equal worse:
-  77% -> 90%). Clean unusual: overall 22.4% -> 21.7% (lean -4.5% -> -0.5%), in the gaps 50.1% -> 43.9%.
+- In the gaps, round two -> round three: slots left 43.5% -> 34.9% (each sale equal worse: 77% -> 90%), clean unusual
+  50.1% -> 43.9%.
 - One lam serves both, and it is ~1: the best lam in the gaps is 1.0 for slots left (34.9%; 0.6: 50.2%) and 0.9 for
   clean unusual (43.7%; 1.0: 44.0%; 0.6: 46.8%). Both still lean positive at lam 1 (sold 11% and 6% above the
   price): the formula is low there, not high.
@@ -599,8 +592,7 @@ positive lean absorb it, which is why lam 1 wins: the two errors partly cancel. 
 - **One scroll kind from here on, lam chosen again**: the anchor is right (+1.8%) and lam comes out at 0.6 (3 of 5
   folds), the discount the formulation expected; clean unusual in the gaps likes 0.6 too (44.7%). But overall it is
   worse: 21.4% (ratio 1.02), slots left 45.5%, later half 21.3% against 20.3%.
-- **Round two's weights in rule 1 and rule 3 on the gap price only**: 20.4% (ratio 0.97; 4 of 5 folds; later half
-  19.4% against round two's 20.3%). Slots left 32.3%, no points 44.7%, finished 18.6%.
+- **Round two's weights in rule 1 and rule 3 on the gap price only** (next table, last row): ratio 0.97, 4 of 5 folds.
 
 ### Post-hoc, the owner's follow-up (2026-11-17): the anchor apart from the pricing; the 60% scroll only
 
@@ -637,8 +629,8 @@ checks. Price-weighted miss; finished copies' lean in brackets; anchor = finishe
   mesos): round two 10.0%, as formulated 11.9%, with round two's weights and rule 3 on the gap price only 11.2%.
   That is rule 1 and rule 3, not the anchor. Dropping the x 1.05 does nothing (19.1%); every earlier sale alone
   19.3%.
-- So the one simple change that helps stays the last row: 20.4% overall, finished 18.6%, slots left 32.3%, later
-  half 19.4% against round two's 20.3%; three chosen numbers. Finished is closer, not back at 17.9%.
+- So the one simple change that helps stays the last row, with three chosen numbers. Finished is closer, not back at
+  17.9%.
 
 ### Honest verdict and what is left
 
@@ -1104,7 +1096,6 @@ price-weighted, typical 13.7-13.9% in all):
 | ... and the asks' weight by price | **19.38% / 26.72% / 13.38%** | **20.37% / - / 14.75%** |
 Against now, items resampled, 90%: price-weighted -0.0023 .. -0.0006 log10, each sale equal -0.0036 .. -0.0022. Shares
 where all three exist (sales / asks / ladder): under 10k 41 / 17 / 42%; 31-100k 27 / 46 / 27%; above 1M 16 / 67 / 17%.
-Waiting for the owner before it changes the website's prices.
 
 ## 2026-11-20: ablation, what the formulation can lose (NOT on the website yet)
 
@@ -1151,7 +1142,7 @@ Against the three fixes with everything kept, 90%: price-weighted -0.0034 .. -0.
 -0.0019. Lean (sold against fair): now mesos +3.9%, the typical sale -0.8%; simplified, no bounds +3.2%, -1.1%. The new
 fair against the site's now: median x1.00, a tenth of the copies above x1.09, a tenth below x0.92.
 In the blend: the asks' weight by price stays (flat 4: +0.16 price-weighted, +0.43 typical; two steps at 100k: typical
-+0.06), min(n, 2) for the sales stays (flat 2: each sale equal +0.09). Waiting for the owner.
++0.06), min(n, 2) for the sales stays (flat 2: each sale equal +0.09).
 
 ## 2026-11-20: applied to the website (owner: "yes, all of it")
 
@@ -1460,11 +1451,8 @@ known within a factor of two.
 
 ## 2026-11-20: the older scrolled sales applied to the website (owner: "older scrolled sales yes add it")
 
-`implied.UNKNOWN_K` on: a sale (or listed copy) read without its scroll count and with slots used is a scrolled copy
-when a scroll family's stat is 2 or more 100% scrolls above the best roll of the item's clean copies (510 sales), else
-left out. Checked: the repo's ladder = the tested run (79,695 sales, largest difference 0). The site's price, the full
-run before (the repository's code, the switch off) and after on the same 79,779 sales: 18.49% -> 18.11% price-weighted,
-each sale equal 26.03% -> 26.03%, typical 13.25% -> 13.24%; no identical copy 33.7% -> 31.9%; 307 more sales priced.
+`implied.UNKNOWN_K` on, for listed copies too: the rule and the site's price before and after (18.49% -> 18.11%) are in
+the Fish Spear section above. Checked: the repo's ladder = the tested run (79,695 sales, largest difference 0).
 The Fish Spear with 54 attack listed at 399,999: 628,840 -> 512,520; the one with 55 at 449,001: 978,172 -> 735,488.
 
 ## 2026-11-20: the group table restated: an exponential discount, growth per group inside the structure, more weight on the item's own sales (tested, nothing changed)
@@ -1494,12 +1482,10 @@ Why: the 1.5-a-point curve with its break-even height fits every group to about 
 a growth rate per group moves the break-even height and with it the low points, where most scrolled sales are. The
 groups differ above 8-10 points only. The item's own farther sales: every heavier weighting was worse (the current
 settings were searched on two halves of the items on 2026-11-20 and held).
-**The ask ceiling, quantified** (from `scr_walk`: a scrolled copy at most its structure x the median ask / structure
-of the item's other listed scrolled copies, other sellers, within 2 points + slots, 2 or more, listed in the 72 hours
-before): it exists for 81% of the 4,715 scrolled sales and binds on 6% (about 280); there sold / fair 0.78 -> 0.88 and
-the typical miss 39% -> 27%; all scrolled sales -0.11 price-weighted, -0.65 each sale equal, -0.11 typical; all the
-sales (scrolled ones are 5% of them, 38% of the mesos) about -0.04, -0.03 and 0.00. Four settings (quantile, distance,
-count, window) and the listed copies' asks inside the walk: not worth it for now.
+**The ask ceiling, quantified** (the comparable asks of the Scimitar section above): it binds on about 280 scrolled
+sales; over all the sales (scrolled ones are 5% of them, 38% of the mesos) it gives about -0.04 price-weighted, -0.03
+each sale equal and 0.00 typical. Four settings (quantile, distance, count, window) and the listed copies' asks inside
+the walk: not worth it for now.
 
 ## 2026-11-20: the exponential discount written cleanly, armour split or not, and armour's premium bounded (tested, NOT on the website yet)
 
@@ -1651,8 +1637,8 @@ one-failed-slot sales); Serpent's Tongue +4, 6 of 7 2.35M -> 774k; Bamboo Spear 
 `ladder.py`: a copy with failed slots only = its roll's clean price (the odd-roll rule) x V(0, L) / B of its best family;
 THETA gone (and from ladder_tune.py's search). Checked: the repo ladder against the tested run on research.db, every one
 of 82,732 sales the same (largest difference 0); the repo's website run against the tested one, the same (0). The site's
-price on central.db of 21:28, before -> after: 18.50% -> 18.46% price-weighted, 26.01% -> 25.96% each sale equal, 13.27%
-typical; Cutlus +5 attack, 6 of 7 slots 190,207 -> 5,576.
+price on central.db of 21:28, before -> after: 18.50% -> 18.46% price-weighted, 26.01% -> 25.96% each sale equal, typical
+13.27%.
 
 ## 2026-11-20: copies with 3+ identical earlier sales priced from those sales alone (tested; NOT on the website)
 

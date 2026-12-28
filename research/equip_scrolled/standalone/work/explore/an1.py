@@ -20,14 +20,13 @@ P, G = X.price(F, fu.N0, clip="gap", L=L)
 print(D.line("all", P)); print(D.line("gaps final", P, gap)); print(D.line("gaps formula alone", F, gap))
 # per row: the pair with the best fair
 n = D.n
-E = np.full(n, np.nan); m = np.full(n, np.nan); fam = np.array([""] * n, object); c60 = np.full(n, np.nan); cmin = np.full(n, np.nan)
+E = np.full(n, np.nan); m = np.full(n, np.nan); fam = np.array([""] * n, object); c60 = np.full(n, np.nan)
 best = np.full(n, -np.inf)
 val = f.w0 + fu.LAM * (f.v - f.w0)
 for k, i in enumerate(f.ri):
     j = X.sub[i]
     if val[k] > best[j]:
         best[j] = val[k]; E[j] = f.E0[k]; m[j] = f.m[k]; fam[j] = f.names[k]
-        c = f.C[k][f.ok[k]]; cmin[j] = c.min()
         c60[j] = (f.C[k][f.ok[k]] / (f.P[k][f.ok[k]] * f.G[k][f.ok[k]] * f.delta[k])).min()   # cheapest mesos per expected point
 B = 10 ** X.b
 res = D.y - F

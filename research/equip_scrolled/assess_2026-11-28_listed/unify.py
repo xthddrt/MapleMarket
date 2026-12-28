@@ -1,6 +1,6 @@
 """Walk-forward: the current equipment valuation chain (equip_feed.price) against one combined formula, each predicting
 the next identical sale's price from what was known before it."""
-import sys, math, bisect, random
+import sys, math, random
 sys.path.insert(0, "/tmp/claude-1000/-home-bob-MapleMarket/0bce0e9c-bbec-430d-b53f-15173a8f06ba/scratchpad/eq")
 from lib import *
 random.seed(0)

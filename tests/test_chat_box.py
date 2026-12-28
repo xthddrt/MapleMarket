@@ -6,6 +6,7 @@ import sys
 
 import cv2
 import numpy as np
+from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -19,11 +20,6 @@ for name in ("minimized", "expanded"):
     checks.append((f"the chat box {name}", chat_box.state(f), (name, (818, 709))))
 blank = np.full((768, 1366, 3), 40, np.uint8)
 checks.append(("no chat bar on the screen: not known (nothing clicked)", chat_box.state(blank), (None, None)))
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
 
 # After a login the chat bar is drawn a moment after the game's messages say it's in a map: waited for, then minimized
 import shop_reader as sr  # noqa: E402
@@ -46,9 +42,6 @@ try:
     nowait = len(clicks)
 finally:
     sr.grab, sr.click, store.park, chat_box.time.sleep = saved
-for name, got, want in (("drawn late after a login: waited for and clicked", late, 1),
-                        ("no wait asked (the shop's looks): not seen, nothing clicked", nowait, 0)):
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
+checks.append(("drawn late after a login: waited for and clicked", late, 1))
+checks.append(("no wait asked (the shop's looks): not seen, nothing clicked", nowait, 0))
+conclude(checks)

@@ -19,7 +19,7 @@ name = sys.argv[1]
 NOM = {"crawls_1209": ("2026-12-08T08:57:00-06:00", "2026-12-09T09:00:30-06:00"), "crawls_25h": ("2026-12-12T13:19:00-06:00", "2026-12-13T13:23:30-06:00")}
 W0, W1 = (ml.ts(x) for x in NOM[name])
 
-V = {}; inst = {}; room_vis = collections.defaultdict(list); early = late = 0; noend = 0
+V = {}; inst = {}; room_vis = collections.defaultdict(list); early = late = 0
 for r in csv.reader(gzip.open(D + name + ".csv.gz", "rt", newline="")):
     if r[0] == "C":
         t = ml.ts(r[2]); te = ml.ts(r[3]) if r[3] else None

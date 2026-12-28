@@ -1,9 +1,8 @@
-"""account_recover_mac.py: the client restart (account_recover.py) on the Mac (owner, 2026-10-14: "the only differnce
-on the mac is you choose the sallyliu168@gmail.com account"), as the owner did it on the Mac (recorded,
-captures/desktop_20261014_031501/, local only):
+"""account_recover_mac.py: the client restart (account_recover.py) on the Mac and on Linux, as the owner did it on the
+Mac (2026-10-14; recorded, captures/desktop_20261014_031501/, local only):
 
     1. close the game: its window's red close button, then OK on "Are you ready to exit?"
-    2. quit the MapleStory Launcher app (the owner: the Dock's Quit)
+    2. quit the MapleStory Launcher app
     3. open it again (/Applications/MapleStory Launcher.app; it starts in about 12 s under its Windows layer)
     4. "Continue with Google": the launcher says "Please log in on your browser" and Chrome opens Google's
        "Choose an account"
@@ -12,15 +11,15 @@ captures/desktop_20261014_031501/, local only):
     6. back in the launcher: PLAY (on the Mac its "What's New" popup shows after PLAY: closed)
     7. wait for the game's window, bring it in front; login.ensure_in_game goes on from its login screen
 
-Same rules as account_recover.py (its STOP_WORDS, the 30-minute guard in the same file, LAUNCH_TRIES): nothing is
-ever typed; a page that wants a password or a code stops it for the owner. Every step's screen is saved
+Same rules as account_recover.py (its STOP_WORDS, the restart guard, kept in the same GUARD_FILE, LAUNCH_TRIES): nothing
+is ever typed; a page that wants a password or a code stops it for the owner. Every step's screen is saved
 (captures/<day>/account_fix/). Needs the input permission (a Terminal tab's), like the scraper.
 
 Linux runs the same Nexon launcher under Wine, so the same steps (see LINUX_PORT.md), with Linux's own ways where the
 Mac's are macOS's: the launcher's windows told by their program (WM_CLASS "nexon_client.exe", ...), not an app name;
-started by config.local.json "launcher_command" (else wine with nexon_launcher.exe in the "wine_prefix"); closed by
-its windows' close request (the game's too), then what keeps running ended; the browser's sign-in page in Chrome,
-Chromium or Firefox, read from its own window (game_io.capture: under XWayland a screenshot of the screen is black).
+started only through the display's sandbox; closed by its windows' close request (the game's too), then what keeps
+running ended; the browser's sign-in page in Chrome, Chromium or Firefox, read from its own window (game_io.capture:
+under XWayland a screenshot of the screen is black).
 The browser must be an X11 window for that (under Wayland: Chrome with --ozone-platform=x11, Firefox with
 MOZ_ENABLE_WAYLAND=0, or an Xorg session); a sign-in page that can't be seen is a Stuck, alerted like any other.
 """
@@ -36,6 +35,7 @@ import cv2
 import mss
 import numpy as np
 
+import exit_watch
 import game_io as gio
 import home_line
 import shop_reader as sr
@@ -53,11 +53,11 @@ BROWSER_TOP = 140   # the browser's tabs, address bar and bookmarks bar: above t
 GAME_START_S = 240
 STOP_WORDS = ("password", "verification code", "2-step", "verify it", "confirm it", "enter the code", "try another way")
 LAUNCH_TRIES = int(os.environ.get("MM_LAUNCH_TRIES", 3))   # (monitor-filter's relax loop sets 1)
-LAUNCHER_WAIT_S = float(os.environ.get("MM_LAUNCHER_WAIT_S", 30))   # (monitor-filter's relax loop sets 5) the window and its page (Windows: 10 s); the Mac's launcher took 12 s to show its page
+LAUNCHER_WAIT_S = float(os.environ.get("MM_LAUNCHER_WAIT_S", 30))   # its window and page (own_display.sh sets 180, monitor-filter's relax loop 5)
 POLL_S = 0.3
 CLOSE_TRIES = 3
 CLOSE_WAIT_S = 30
-GUARD_S = float(os.environ.get("MM_RESTART_GUARD_MIN", 30)) * 60   # (monitor-filter's live block testing sets 0: it restarts the game every few minutes by design)
+GUARD_S = float(os.environ.get("MM_RESTART_GUARD_MIN", 30)) * 60   # (own_display.sh sets 5, monitor-filter's live block testing 0)
 GUARD_FILE = os.path.join(ROOT, "logs", "client_restart.json")
 # A VPN exit that reaches nothing restarts the game even within GUARD_S, at most DEAD_PAST_GUARD times in DEAD_PAST_GUARD_S
 # (run): a known cause, not a restart loop. More than that, the guard stands (and linux/keep_runner.sh's own looks at the
@@ -83,9 +83,7 @@ class EmailAsked(OwnersTurn):
 
 class CheckAsked(EmailAsked):
     """Google's own check ("Verify it's you", a code, 2-step, a phone): one full restart onto a new VPN exit
-    (CHECK_RESTARTS), then the owner's at that step (owner, 2026-11-30: "only do it if it is the need to type in email
-    verification. because the rest including two factor or phone number it doesn't work. so for those just do at most
-    1 restart and if still same outcome, immediately stop at that step blue pc manual intervention request")."""
+    (CHECK_RESTARTS), then the owner's at that step (owner, 2026-11-30)."""
 
 
 class SigninStalled(Stuck):
@@ -95,22 +93,20 @@ class SigninStalled(Stuck):
 
 
 class LauncherPageError(Stuck):
-    """The launcher's page didn't load (its window titled "Error 404": 2026-11-24 02:15, :7's VPN exit passed no
-    traffic): no more tries, everything restarted at once (owner: "when you see launcher can't open error message you
-    should automatically restart the entire wayland"; the sandbox's start connects a dead exit again)."""
+    """The launcher's page didn't load (its window titled "Error 404", :7's VPN exit passing no traffic, 2026-11-24; or
+    its error page, _launcher_error): no more tries, everything restarted at once (owner; the sandbox's start connects a
+    dead exit again)."""
 
 
 class ExitDead(LauncherPageError):
     """The display's VPN exit reached nothing while the launcher was read or the game waited for after PLAY: no more
-    launcher tries (none can work), everything restarted at once onto a new exit (run, _exit_dead). (:6, 2026-12-04:
-    its exit went dead at 17:05; the sandbox's start resumed it at 17:07 and it died again within 5 min; the launcher's
-    page said "Something went terribly wrong" while PLAY's 240 s ran out, try after try; owner: "see why you are
-    stalled. add logic to code to restart faster in these kinds of stalled situation")"""
+    launcher tries (none can work), everything restarted at once onto a new exit (run, _exit_dead). (:6, 2026-12-04: an
+    exit resumed after it died was dead again within 5 min, and PLAY's 240 s ran out try after try)"""
 
 
 class Maintenance(OwnersTurn):
     """The launcher says the game is under maintenance (maintenance.py): this restart stops, the login's next round tries
-    again at :10 or :40 (owner, 2026-10-15: "try every half hour until you get in"; 2026-12-17: at those minutes)."""
+    again at :10 or :40 (owner, 2026-12-17)."""
 
 
 def _cfg():
@@ -122,8 +118,7 @@ def _cfg():
 
 def _account():
     """config.local.json's google_account, else, on a display of its own (MM_CHROME_DIR), the one account its Chrome is
-    signed in to (:7 was built without one and sat ~1 h at the launcher's Google sign-in after its VPN exit moved,
-    2026-12-05)."""
+    signed in to (:7, built without one, sat ~1 h at the launcher's Google sign-in, 2026-12-05)."""
     acc = _cfg().get("google_account")
     if acc or not os.environ.get("MM_CHROME_DIR"):
         return acc
@@ -177,9 +172,8 @@ HIDDEN_LAUNCHER_WINDOW = "NexonLauncher"   # (800 x 300, nothing drawn: what sho
 
 
 def _launcher_windows():
-    """The launcher's windows that draw something (its page, its What's New popup). Not its invisible helper window:
-    read as part of the launcher, the app behind it was read too (2026-10-15: the Claude window's text, its 'PLAY'
-    could have been clicked)."""
+    """The launcher's windows that draw something (its page, its What's New popup). Not its invisible helper window: the
+    app behind it was read as the launcher (2026-10-15), and a 'PLAY' there could be clicked."""
     owner = (lambda o: any(p in o.lower() for p in LAUNCHER_PROCESSES)) if LINUX else (lambda o: o == LAUNCHER_APP)
     return [w for w in _windows(owner)
             if w["title"] != HIDDEN_LAUNCHER_WINDOW and not (not w["title"] and (w["w"], w["h"]) == (800, 300))]
@@ -211,17 +205,12 @@ def _chrome_profile(account):
 
 
 def _account_profile_in_front(account, log):
-    """Linux: the launcher hands Google's page to Chrome, which opens it in its last active profile window (2026-11-11:
-    Richard's Default profile, after a re-login). A window of the account's own profile, opened just before, makes it
-    that one (owner: "go to the one you are supposed to")."""
+    """Linux, on the desktop (not a display of its own): the launcher hands Google's page to Chrome, which opens it in
+    its last active profile window (2026-11-11: another account's). A window of the account's own profile, opened just
+    before, makes it that one."""
     profile = _chrome_profile(account)
     if not profile:
         log(f"  account fix: no Chrome profile is signed in as {account}; the page opens where Chrome puts it")
-        return
-    open_ = _windows(_is_browser) if LINUX and gio.linux.NESTED else []
-    if open_:   # (a display of its own: its one Chrome is this profile's; another window each try only piled them up)
-        _front(open_[0])
-        log(f"  account fix: Chrome's {account} profile ({profile}) in front, for Google's page")
         return
     # (--ozone-platform=x11: a Chrome started here must be an X11 window, which _windows finds under XWayland)
     # (MM_SANDBOX: inside the display's sandbox, with the launcher it signs in for: linux/sandbox.sh)
@@ -242,8 +231,8 @@ _grabber = {"s": None}
 
 
 def _grab(wins):
-    """(the picture of the area the windows cover, in points, its screen left, top): the screen as it is there, so
-    the window must be in front."""
+    """(the picture of the area the windows cover, in points, its screen left, top). On the Mac the screen as it is
+    there, so the window must be in front."""
     l, t = min(w["x"] for w in wins), min(w["y"] for w in wins)
     r, b = max(w["x"] + w["w"] for w in wins), max(w["y"] + w["h"] for w in wins)
     l, t, r, b = int(max(0, l)), int(max(0, t)), int(r), int(b)
@@ -291,8 +280,7 @@ _BLANK = {"since": None, "clicked": 0.0}
 
 
 def _page_white(img):
-    """The launcher's page area (its middle) mostly white: drawn around, not loaded (2026-11-12 18:10: after the sign-in
-    the frame and its title showed, the page stayed white, no PLAY, three launches in a row)."""
+    """The launcher's page area (its middle) mostly white: its frame and title drawn, the page not loaded."""
     if img is None or img.size == 0:
         return False
     h, w = img.shape[:2]
@@ -301,9 +289,9 @@ def _page_white(img):
 
 
 def _nudge_if_blank(win, ws, img=None):
-    """A display of its own (MM_NESTED): the launcher's page can stay white until it's clicked (owner, 2026-11-12: "if
-    you click it it will load and you can move forward"; a click on its title bar didn't). Blank (no words read) for 2 s:
-    a click in its page, as the owner's, at most every 4 s; never once it shows anything (no button under it)."""
+    """A display of its own (MM_NESTED): the launcher's page can stay white until it's clicked (owner, 2026-11-12; a
+    click on its title bar doesn't help). Blank (no words read, or white) for 2 s: a click in its page, at most every
+    4 s; never once it shows anything."""
     if not (LINUX and gio.linux.NESTED) or (ws and not _page_white(img)):
         _BLANK["since"] = None
         return
@@ -324,11 +312,10 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
     """Click the first text that test() accepts on the windows get_wins() returns (brought in front); waits up to
     timeout. ready: a phrase that must show first (the page loaded); min_y: text above this is never clicked (as in
     account_recover: desk1's bookmark matched the account while the page loaded). steady: only once the text has stayed
-    at one place STEADY_S (a page still loading moves; owner, 2026-12-03, :6: "click use another account instaed of the
-    email to use and it lead you to enter new email": Google's "Choose an account" read while loading, its account 32 px
-    lower than once loaded, and the click landed in the "Use another account" row under it). Raises Stuck (screen saved)
-    if it never shows, or OwnersTurn if a stop word shows. done: looked at every DONE_LOOK_S; what it returns (a reason)
-    ends the wait with False, nothing clicked (_signed_in_meanwhile)."""
+    at one place STEADY_S (a page still loading moves: a click on the account in Google's "Choose an account" landed in
+    the "Use another account" row, :6 2026-12-03). True once clicked. Raises Stuck (screen saved) if it never shows, or
+    CheckAsked if a stop word shows. done: looked at every DONE_LOOK_S; what it returns (a reason) ends the wait with
+    False, nothing clicked (_signed_in_meanwhile)."""
     end, img, seen, done_at = time.time() + timeout, None, None, 0.0
     while time.time() < end:
         if done and time.time() - done_at >= DONE_LOOK_S:
@@ -350,8 +337,7 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
         bad = next((s for s in stop_words if s in joined), None)
         if bad:
             _shot(img, f"stuck_{what.replace(' ', '_')}")
-            # (Google's check already up at the account's choice: restarted onto a new exit as any check, CheckAsked;
-            #  :6 at 23:47, the "Verify it's you" page left open from the try before)
+            # (e.g. Google's "Verify it's you" page left open from the try before: restarted as any check)
             raise CheckAsked(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
                              "typed")
         if ready and _letters(ready) not in _letters(joined):   # (OCR drops spaces: 'Chooseanaccount')
@@ -375,39 +361,23 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
     raise Stuck(f"{what}: not seen in {timeout} s")
 
 
-# Google's sign-in page left open (owner, 2026-11-29: "see how the launching process is stalling ... make it not stall
-# so much i want launch to be fast. but don't over fit"; then "when it asks for email that is when you prompt me to
-# enter it ... that just needs manual intervention for now"): its "Email or phone" page (Google forgot the account after
-# its choice) stalled 6 launches on linux-home-2 that day, 90-200 s each, unseen: the launcher, raised over Chrome, hid
-# it while PLAY was waited for 180 s (:5 at 19:02 and 20:52, the white launcher on :5), and the address click missed the
-# box's shrunk label (:7, 3 times). Now it's looked at in front, and it's the owner's: alerted and waited for
-# (_owner_verifies), the launcher left open.
+# Google's sign-in page left open while PLAY is waited for: looked at in front (_google_words), as the launcher raised
+# over Chrome hid its "Email or phone" page (Google forgot the account after its choice) and launches stalled 90-200 s
+# unseen (linux-home-2, 2026-11-29).
 SIGNIN_PAGE_TITLE = lambda t: "google" in _page(t) or "nexon" in _page(t)   # noqa: E731
 GOOGLE_STALL_S = 40   # Google's sign-in page open this long while PLAY is waited for, nothing asked of the owner: again
-CHOOSER_RECLICK_S = 15   # "Choose an account" still up this long after the account's click (owner's wait): clicked again
+CHOOSER_RECLICK_S = 15   # "Choose an account" up this long in the owner's wait: the account clicked again, once
 EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the owner enters it"
 # ... but first everything restarted (the display, the sandbox, a new VPN exit) and the sign-in tried again, this many
-# times (owner, 2026-11-29: "you completely restart the wayland and try again. not just the client. and i say you should
-# try this 3 times before showing account input needed blue dot on the pc tab for me to manually intervene"). The page
-# came right after a restart onto a new exit both times it was seen that day (linux-home-2-C :7 at 22:59, its account
-# clicked while Google's "Choose an account" page was still loading; work-1 :6 at 20:57), and a full restart onto
-# another exit got through with nothing typed both times (:7 at 23:13, work-1 at 23:05). The retries' log lines aren't
-# the PCs tab's "needs sign-in" (central_server.SIGNIN_WAIT): only the hand-over after the last one is. Any check Google
-# asks for too ("Verify it's you", a code), and 5 times (owner, 2026-11-29: "you should be restarting wayland 5 times
-# until none goes through then you call for me", "try it where any verification you restart it"; :6 at 23:38, on a new
-# exit: "Verify it's you", the account's recovery phone recently changed).
-EMAIL_RESTARTS = int(os.environ.get("MM_EMAIL_RESTARTS", 3))   # (0: the owner's at once, owner 2026-11-30: "i'll do it")
-# (3, was 5: owner, 2026-11-30: "lower the ask for email from 5 to 3 tries")
-# Google's own check (CheckAsked): a full restart helped it only rarely (two factor, a phone, "Verify it's you": the same
-# page again on new exits, :5 and :6 2026-11-29/30), so one, then the owner's at once
+# times (owner, 2026-11-29 and 30): the page came right after a restart onto a new exit, and another exit got through with
+# nothing typed. The retries' log lines aren't the PCs tab's "needs sign-in"
+# (central_server.SIGNIN_WAIT): only the hand-over after the last one is.
+EMAIL_RESTARTS = int(os.environ.get("MM_EMAIL_RESTARTS", 3))   # (0: the owner's at once)
+# Google's own check (CheckAsked): a full restart helps it only rarely, so one, then the owner's at once
 CHECK_RESTARTS = min(1, EMAIL_RESTARTS)
 # Google's page that never hands back (SigninStalled): everything restarted at once (the display, the sandbox, Chrome;
-# the same VPN exit), not the launcher quit and opened again, this many times, then given up (alerted) (owner,
-# 2026-11-29: "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up"). linux-home-2-C :7
-# at 23:26, on an exit losing 15% of its packets (2.5-4.5 s a request to Google): the account was clicked on "Choose an
-# account" (its row highlighted) and the page never moved on, 4 times; each launcher try (~1 min) left one more of its
-# tabs open in the same Chrome. The runner's own full restart, a fresh Chrome on the same exit, got through at once
-# (back in the game 23:31:20, nothing typed).
+# the same VPN exit), this many times, then given up (alerted; owner, 2026-11-29). Not the launcher opened again: each such
+# try left one more tab in the same stuck Chrome, and a fresh Chrome on the same exit got through at once (:7 that day).
 STALL_RESTARTS = 5
 
 
@@ -429,7 +399,7 @@ def _google_words():
 # ---------- the steps ----------
 
 def _press_close_button(hwnd):
-    """The game window's red close button, by Accessibility (as the owner clicked it); else a click where it is."""
+    """The game window's red close button, by Accessibility; else a click where it is. Linux: its close request."""
     info = gio.window_info(hwnd)
     if info is None:
         return
@@ -453,7 +423,7 @@ def _game_open(hwnd):
     return gio.window_info(hwnd) is not None
 
 
-def _close_once(hwnd, log):
+def _close_once(hwnd):
     """One try: the game in front, its close button, OK on its box ("Are you ready to exit?" on its login screens,
     "Are you sure you want to quit?" in the game), read and clicked with the game's own capture and clicks. True once
     its window is gone."""
@@ -466,8 +436,8 @@ def _close_once(hwnd, log):
     end, clicked = time.time() + CLOSE_WAIT_S, 0
     while time.time() < end and _game_open(hwnd):
         try:
-            # (the pointer off the box first: resting on its OK, as the logout's last OK left it, the button is drawn
-            #  lit and isn't read, so nothing was clicked; HOME-2 :11, 2026-12-15 20:00, the box up ~60 s)
+            # (the pointer off the box first: with it resting on OK, as the logout leaves it, the button is drawn lit and
+            #  isn't read; HOME-2 :11, 2026-12-15)
             left, top, _, _ = sr.client_rect(hwnd)
             sr.move_mouse(left + 683, top + 150)
             f = sr.grab(hwnd)
@@ -496,16 +466,14 @@ def close_game(log):
     for attempt in range(1, CLOSE_TRIES + 1):
         log("  account fix: closing the game (its close button, then OK)" + (f": try {attempt} of {CLOSE_TRIES}"
                                                                              if attempt > 1 else ""))
-        if _close_once(hwnd, log):
+        if _close_once(hwnd):
             log("  account fix: the game is closed")
             return
         try:
             _shot(sr.grab(hwnd), f"game_didnt_close_{attempt}")
         except Exception:   # noqa: BLE001
             pass
-    # (Linux: its box left unanswered, e.g. the trader runner's turn-off after its logout stuck at "Are you ready to
-    #  exit?" on HOME-2, 2026-12-15: its processes ended, as the shift swap quits the whole game; owner, 2026-12-14:
-    #  "you can just exit out and quit the entire wayland and application")
+    # (Linux: its box left unanswered, HOME-2 2026-12-15: its processes ended; owner, 2026-12-14)
     if end_leftover_game(log, "didn't close by its box"):
         return
     raise Stuck(f"the game didn't close ({CLOSE_TRIES} tries, {CLOSE_WAIT_S} s each)")
@@ -524,10 +492,9 @@ def _game_running():
 
 
 def end_leftover_game(log, why="still runs without its window"):
-    """The game's main window gone but its process still running (2026-11-17 12:36: after a login-server cut it closed
-    its window and left only "You have been disconnected from the login server" with OK; the launcher's PLAY then only
-    spun, as the game was still running, and every restart failed): ended, so PLAY starts a new one. True once ended
-    (False: none was running, or it still runs)."""
+    """The game's main window gone but its process still running (2026-11-17, after a login-server cut; the launcher's
+    PLAY then only spins and every restart fails): ended, so PLAY starts a new one. True once ended (False: none was
+    running, or it still runs)."""
     left = _game_running()
     if not left:
         return False
@@ -545,8 +512,8 @@ _VPNS = {}
 
 def _vpn_script(n):
     """linux/vpn_netns.sh as this PC's sudo runs it: this checkout's copy, else the PC's own (~/MapleMarket), whichever
-    `sudo -n ... signed_in N` answers (some PCs allow only the PC's: Mini-1 and Mini-2, 2026-12-03, a display moved into
-    ~/MapleMarket-5 got "a password is required"); this checkout's when neither does (its error then says why)."""
+    `sudo -n ... signed_in N` answers (some PCs allow only the PC's: Mini-1 and Mini-2, 2026-12-03); this checkout's when
+    neither does (its error then says why)."""
     if n not in _VPNS:
         mine = os.path.join(ROOT, "linux", "vpn_netns.sh")
         pcs = os.path.join(os.environ.get("MM_MAIN") or os.path.expanduser("~/MapleMarket"), "linux", "vpn_netns.sh")
@@ -564,16 +531,15 @@ def _vpn_script(n):
 
 def new_vpn_exit(disp, log):
     """The display's VPN tunnel (mm<N>) taken down, its sandbox already stopped: the sandbox's next start finds it down
-    and connects a new exit (linux/sandbox.sh: vpn_netns.sh up, then connect: the fastest of 3, the account's own
-    cities first). For an exit that moved its address under the tunnel (login.exit_drift): the old one is gone for the
-    game anyway, and its node moves again (Mini-5 2026-11-29). True when taken down; False (nothing done) without a VPN
-    of its own (config vpn_netns false) or when it couldn't be (the sandbox then starts on the tunnel as it is)."""
+    and connects again (linux/sandbox.sh: vpn_netns.sh up, then connect). For an exit that is dead, moved its address
+    under the tunnel (login.exit_drift), or where Google's sign-in didn't go through (EmailAsked). True when taken down;
+    False (nothing done) without a VPN of its own (home_line.py) or when it couldn't be (the sandbox then starts on the
+    tunnel as it is)."""
     n = disp[1:] if disp.startswith(":") else ""
-    if not n.isdigit() or home_line.uses_home_line(_cfg()):   # (this PC's own line: a buyer/seller, home_line.py)
+    if not n.isdigit() or home_line.uses_home_line(_cfg()):   # (this PC's own line: home_line.py)
         return False
     try:
-        # ("new": the exit IP left out of the next connects, linux/vpn_netns.sh AVOID; the fastest place gave the same
-        #  one back each time otherwise)
+        # ("new" does nothing any more: since 2026-11-30 linux/vpn_netns.sh may connect to the exit just dropped again)
         r = subprocess.run(["sudo", "-n", _vpn_script(n), "down", n, "new"],
                            capture_output=True, text=True, timeout=90)
         ok, why = r.returncode == 0, (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
@@ -592,7 +558,7 @@ def _own_display():
 
 def _display_keeper():
     """linux/own_display.sh's watch on this display is running (it opens the display again within 5 s): its pid in
-    MM_DISPLAY_KEEPER, still a process of own_display.sh. None for a run started without it (new-to-fm, by hand)."""
+    MM_DISPLAY_KEEPER, still a process of own_display.sh. False for a run started without it (new-to-fm, by hand)."""
     try:
         with open(f"/proc/{int(os.environ.get('MM_DISPLAY_KEEPER', ''))}/cmdline", "rb") as f:
             return b"own_display.sh" in f.read()
@@ -603,10 +569,9 @@ def _display_keeper():
 def restart_everything(log, new_exit=False):
     """Linux, the game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
     sign-in Chrome and Wine's server in it) and the display too, then waited for the display to be back (own_display.sh
-    opens it again within 5 s; the scraper's X connection reconnects, game_io/linux._d; the sandbox starts again with
-    the launcher). For a launch that failed every try (owner, 2026-11-17: "if it gets stuck like this to restart
-    everything including wayland"). new_exit: the VPN tunnel taken down between, so the sandbox starts on a new exit
-    (new_vpn_exit). False when not on such a display (nothing done)."""
+    opens it again within 5 s) and the sandbox started again. For a launch that failed every try (owner, 2026-11-17).
+    new_exit: the VPN tunnel taken down between, so the sandbox's start connects again (new_vpn_exit). True once all is
+    back, Stuck when it doesn't come back, False when not on such a display (nothing done)."""
     sandbox, disp = os.environ.get("MM_SANDBOX"), os.environ.get("DISPLAY", "")
     if not _own_display():
         return False
@@ -620,17 +585,15 @@ def restart_everything(log, new_exit=False):
     end = time.time() + 10
     while time.time() < end and up():   # (gone first: else the old server is taken for the new one)
         time.sleep(POLL_S)
-    # (waited for only while own_display.sh's watch runs to open it: with none, 60 s for nothing, every time:
-    #  new-to-fm's stuck restart on mini-8 :5, 2026-12-04 16:44:01-16:45:01; owner: "speed it up to the max of what
-    #  time it takes")
+    # (waited for only while own_display.sh's watch runs to open it: with none, 60 s for nothing)
     keeper = _display_keeper()
     end = time.time() + (60 if keeper else 0)
     while time.time() < end and not up():
         time.sleep(1)
     if not up():
-        # (nothing brought it back: a run outside own_display.sh, new-to-fm's stuck restart, 2026-12-04, mini-7 :5, whose
-        #  display stayed gone. Started here as own_display.sh does: apart from this run, -ac, -noreset; and its
-        #  backing store, without which the launcher comes back white where Chrome covered it, linux/backing_store.py)
+        # (nothing brought it back, e.g. a run outside own_display.sh, as new-to-fm's: started here as own_display.sh does,
+        #  apart from this run, with its backing store, without which the launcher comes back white where Chrome covered
+        #  it, linux/backing_store.py)
         log(f"  account fix: the display {disp} " + ("didn't come back by itself" if keeper else
                                                      "has no own_display.sh watch to open it again") + ": starting it")
         env = dict(os.environ, WAYLAND_DISPLAY=os.environ.get("WAYLAND_DISPLAY") or "wayland-0")
@@ -649,8 +612,8 @@ def restart_everything(log, new_exit=False):
         raise Stuck(f"the display {disp} didn't come back after it was restarted")
     log(f"  account fix: the display {disp} is back")
     gio.linux.reconnect()   # (the old X connection is to the server that was ended)
-    # (the sandbox started here, not by the launcher's opening: its start connects a dead VPN exit again, 80 s at 15:31
-    #  on 2026-11-27, and the launcher's 3 tries ran out before it was up, 08:38 and 15:32: a whole fix more each time)
+    # (the sandbox started here, not by the launcher's opening: its start may connect a dead VPN exit again, 80 s on
+    #  2026-11-27, and the launcher's 3 tries ran out before it was up)
     try:
         r = subprocess.run([sandbox, "true"], capture_output=True, text=True, timeout=SANDBOX_START_S)
         problem = r.returncode and (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
@@ -662,13 +625,13 @@ def restart_everything(log, new_exit=False):
     return True
 
 
-SANDBOX_START_S = 420   # (sandbox.sh waits up to 300 s for another start, then its VPN may connect again up to 8 times)
+SANDBOX_START_S = 420   # (sandbox.sh waits up to 300 s for another start, then its VPN may have to connect again)
 
 
 def vpn_dead():
     """True when this display's VPN exit reaches nothing (linux/sandbox_exit.py's look at 1.1.1.1 from inside mm<N>,
-    one try): the game's connection went silent with it (2026-11-27 15:27:52 on :6, and 08:38; the 3 launcher tries
-    can't work then, only the sandbox's start connects it again: restart_everything first). False when not known."""
+    one try): the game's connection goes silent with it and no launcher try can work, only the sandbox's start connects it
+    again (restart_everything first). False when not known."""
     disp = os.environ.get("DISPLAY", "")
     if not (LINUX and os.environ.get("MM_SANDBOX") and disp[1:].isdigit()) or home_line.uses_home_line(_cfg()):
         return False
@@ -684,8 +647,7 @@ def vpn_dead():
 
 def _exit_dead(e):
     """A launch that failed for a dead VPN exit (ExitDead, or a launcher page that didn't load with the exit reaching
-    nothing now): its drop noted (vpn_quality: an exit that lived under SHORT_MIN is skipped by the next connects), and
-    True: everything restarts onto a new exit, not onto the sandbox's resume of the one that just died."""
+    nothing now): its drop noted (vpn_quality), and True: everything restarts with the tunnel taken down (new_vpn_exit)."""
     dead = isinstance(e, ExitDead) or (isinstance(e, LauncherPageError) and vpn_dead())
     if dead:
         try:
@@ -697,16 +659,14 @@ def _exit_dead(e):
 
 
 def _launcher_error(ws, img):
-    """The launcher's own error page ("Something went terribly wrong. Please click RESTART to restart the launcher.",
-    :6 2026-12-04 17:12, its exit dead): ExitDead when the exit reaches nothing, else Stuck at once (the launcher quit
-    and opened again, as its RESTART would), not the rest of the wait. Nothing when the page isn't that."""
+    """The launcher's own error page ("Something went terribly wrong. Please click RESTART to restart the launcher."):
+    ExitDead when the VPN exit reaches nothing, else LauncherPageError: everything restarted either way, not only the
+    launcher (owner, 2026-12-16). Nothing when the page isn't that."""
     if "somethingwentterriblywrong" not in _letters(" ".join(w for w, _, _ in ws)):
         return
     _shot(img, "launcher_error")
     if vpn_dead():
         raise ExitDead("the launcher's error page (Something went terribly wrong), the VPN exit reaching nothing")
-    # (any time it shows: everything restarted, not the launcher again; owner, 2026-12-16: "if you see that just fully
-    #  restart the wayland ad dit in code")
     raise LauncherPageError("the launcher's error page (Something went terribly wrong)")
 
 
@@ -720,9 +680,8 @@ def _launcher_running():
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
     pids = [line.split(None, 1)[0] for line in out.splitlines()
             if any(p in line.lower() for p in LAUNCHER_PROCESSES) or f"{LAUNCHER_APP}.app/Contents/MacOS/" in line]
-    # Linux: only this game copy's (its Wine prefix): a second scraper on the same PC has a launcher of its own, and
-    # ending that one (2026-11-12 15:21: the :6 scraper's sign-in ended the :5 launcher just after its PLAY) left the
-    # other game unstarted
+    # Linux: only this game copy's (its Wine prefix): the PC's other displays have launchers of their own (:6's sign-in
+    # ended :5's, 2026-11-12)
     return [p for p in pids if _own_prefix(p)] if LINUX else pids
 
 
@@ -737,8 +696,7 @@ def _own_prefix(pid):
 
 
 def close_launcher(log):
-    """The app quit (as the owner did: the Dock's Quit; Linux: its windows' close request); whatever of it keeps running
-    ended, so it opens fresh."""
+    """The app quit (Linux: its windows' close request); whatever of it keeps running ended, so it opens fresh."""
     if _launcher_windows() or _launcher_running():
         log("  account fix: quitting the " + ("Nexon launcher" if LINUX else "MapleStory Launcher"))
         if LINUX:
@@ -760,15 +718,15 @@ def close_launcher(log):
 
 
 def _open_linux_launcher(log):
-    """config.local.json "launcher_command" (a command line, e.g. a wrapper script or "lutris lutris:rungame/..."), else
-    wine with nexon_launcher.exe in the game's prefix; started on its own (it outlives this run, as on the Mac)."""
+    """The launcher through the display's sandbox; without one, config.local.json "launcher_command" (a command line, e.g.
+    a wrapper script or "lutris lutris:rungame/..."), else wine with nexon_launcher.exe in the game's prefix. Started on
+    its own (it outlives this run, as on the Mac)."""
     cmd, env = _cfg().get("launcher_command"), dict(os.environ)
     sandbox = os.environ.get("MM_SANDBOX")
     if sandbox:
-        # On the game's own display: the sandbox's own linux/nexon-launcher, through the sandbox, whatever
-        # "launcher_command" says. A value left on monitor-filter's kf-launcher by a killed block loop (it starts Wine
-        # through sudo), or no value (plain wine, below), started the launcher and the game OUTSIDE the sandbox: on this
-        # PC's own address, with its own hardware (code review, 2026-11-22)
+        # Whatever "launcher_command" says: a value left on monitor-filter's kf-launcher (it starts Wine through sudo), or
+        # plain wine (below), would start the launcher and the game OUTSIDE the sandbox, on this PC's own address, with
+        # its own hardware
         cmd = [sandbox, os.path.join(os.path.dirname(sandbox), "nexon-launcher")]
     elif cmd:
         cmd = shlex.split(os.path.expanduser(cmd)) if isinstance(cmd, str) else [os.path.expanduser(c) for c in cmd]
@@ -782,7 +740,7 @@ def _open_linux_launcher(log):
     log("  account fix: opening the Nexon launcher")
     try:
         # MM_WINE_LOG: Wine's own output (with WINEDEBUG, e.g. warn+seh,+loaddll: where a crash happened) appended there,
-        # not thrown away (monitor-filter, 2026-11-13: the game crashed under the block loop and left no trace)
+        # not thrown away
         out = open(os.environ["MM_WINE_LOG"], "ab") if os.environ.get("MM_WINE_LOG") else subprocess.DEVNULL
         subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
     except OSError as e:
@@ -813,15 +771,8 @@ def open_launcher(log):
 
 def _launcher_shows_play():
     """PLAY on one of the launcher's windows, each read by itself: on Linux a window's own picture, kept while it is
-    covered (linux/backing_store.py), so its What's New popup over the page doesn't hide PLAY. (2026-11-27 21:31 on :5,
-    a new VPN exit: Google signed in by itself, and the launcher showed PLAY under What's New; read as one picture with
-    the popup, the owner's wait took it for a launcher still waiting for the browser and looked for CANCEL twice, 2 min,
-    the second time with PLAY in plain view. Owner: "why are you not pressing the play button on launcher yourself")"""
-    for w in _launcher_windows():
-        img, _, _ = _grab([w])
-        if any(word.strip().upper() == "PLAY" for word, _, _ in _words(img)):
-            return True
-    return False
+    covered (linux/backing_store.py), so its What's New popup over the page doesn't hide PLAY."""
+    return any(word.strip().upper() == "PLAY" for w in _launcher_windows() for word, _, _ in _words(_grab([w])[0]))
 
 
 DONE_LOOK_S = 3   # how often a sign-in step's wait looks whether it's signed in meanwhile
@@ -829,9 +780,8 @@ DONE_LOOK_S = 3   # how often a sign-in step's wait looks whether it's signed in
 
 def _signed_in_meanwhile():
     """Signed in without the step waited for: the game's window open (PLAY pressed, by the owner or before) or the
-    launcher's games page (its hand-back taken). (mini-5 :8, 2026-12-04 15:48: Google signed in by itself, the launcher
-    took the hand-back and the owner pressed PLAY; the account's choice was still waited for, its 90 s ran out, and the
-    launcher was quit and the owner's game ended. Owner: "why did launcher shut down when i pressed play. fix it")"""
+    launcher's games page (its hand-back taken). Without this look the step's wait ran out and the launcher was quit,
+    ending the game the owner had just started (mini-5 :8, 2026-12-04)."""
     if gio.find_window(GAME_TITLE):
         return "the game is open"
     if _launcher_page() == "signed in":
@@ -864,11 +814,10 @@ def sign_in_with_google(account, log):
         raise OwnersTurn("the launcher wants a Google sign-in and there's no google_account in config.local.json")
     if LINUX and not gio.linux.NESTED:
         # (a display of its own: no Chrome opened first; the launcher's page opens in that display's own Chrome, its one
-        # profile, through linux/xdg-open; owner, 2026-11-12: "just go from launcher to signin with google to gmail
-        # click login")
+        # profile, through linux/xdg-open; owner, 2026-11-12)
         _account_profile_in_front(account, log)
-    # (a display of its own: the launcher's first page after the display came up took over 30 s, 2026-11-12 14:07;
-    # quitting and opening it again only showed the owner more launchers)
+    # (a display of its own: a longer wait, as the launcher's first page is slow after the display came up, and quitting
+    # and opening it again doesn't help)
     if not _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log,
                            timeout=30 if LINUX and gio.linux.NESTED else 5, done=_signed_in_meanwhile):
         return
@@ -877,7 +826,7 @@ def sign_in_with_google(account, log):
         if _launcher_shows_play() or gio.find_window(GAME_TITLE):   # (Google may sign in without asking)
             log("  account fix: signed in (Google didn't ask for the account)")
             return
-        err = _launcher_error_window()   # (the launcher's error while Google's page was waited for: :9 2026-12-16 06:53)
+        err = _launcher_error_window()
         if err:
             raise LauncherPageError(f"the launcher's error page ({err!r}) while Google's page was waited for")
         time.sleep(1)
@@ -893,12 +842,12 @@ def sign_in_with_google(account, log):
         wins = _signin_page()
         if not wins:
             break
-        _front(wins[0])   # (the launcher, raised over Chrome, hid Google's next page: 2026-11-29)
+        _front(wins[0])   # (the launcher, raised over Chrome, hides Google's next page)
         img, _, _ = _grab(wins[:1])
         joined = " ".join(w for w, _, _ in _words(img)).lower()
         if "email or phone" in joined and not backed:
             # (the click may have landed on "Use another account": back to "Choose an account" and the account again,
-            #  once, as the owner did, 2026-12-03 on :6: "i pressed back and pressed the account and it got you signed in")
+            #  once, as the owner did, :6 2026-12-03)
             _shot(img, "google_asks_email_back")
             log("  account fix: Google asks for the address: back, and the account again")
             backed = True
@@ -917,14 +866,12 @@ def sign_in_with_google(account, log):
             end = time.time() + 20
             continue
         if "email or phone" in joined:
-            # (Google forgot the account after its choice and asked for the address again: the owner's, 2026-11-29)
             _shot(img, "google_asks_email")
             raise EmailAsked(EMAIL_ASKED)
         if any(s in joined for s in STOP_WORDS):
             _shot(img, "stuck_google")
             raise CheckAsked("Google asks for more than the account choice: stopped, nothing typed")
-        # (not "nexon" in the title: Google's own "Sign in to continue to Nexon account" has it, and was taken for the
-        #  hand-back, 2026-11-23 20:46 on :7)
+        # (not "nexon" in the title: Google's own "Sign in to continue to Nexon account" has it)
         if "returning" in joined or "launcher" in joined or "returning" in wins[0]["title"].lower():
             log("  account fix: the browser says it's returning to the launcher")
             break
@@ -937,13 +884,13 @@ def _whats_new_close(ws):
     return None
 
 
-POPUP_TRIES = 3   # a What's New popup's Close clicked at most this many times in one PLAY step, then left open
+POPUP_TRIES = 3   # _close_popup clicks a What's New popup's Close at most this many times in one PLAY step
 
 
 def _popup_close(wins):
     """(the popup window, the screen point of its Close) of a What's New popup that is a window of its own, each
-    launcher window read alone, or None. Read with the page as one picture, it was under the page's window, which each
-    look brings in front: the popup stayed open over the download, 2026-12-03 14:14 on :5 (owner: "you are stalled")."""
+    launcher window read alone, or None. (Read as one picture with the page, it was under the page's window, which each
+    look brings in front, and stayed open over the download, 2026-12-03)"""
     if len(wins) < 2:
         return None
     for w in wins:
@@ -955,9 +902,9 @@ def _popup_close(wins):
 
 
 def _close_popup(wins, tries, log):
-    """A What's New popup of its own closed: brought in front first (under the page's window, which each look brings in
-    front, a click on its Close went to the page: 46 clicks in a row, then no PLAY and everything restarted, work-1 :5
-    2026-12-03 15:15), at most POPUP_TRIES a PLAY step (then left: PLAY is on the page). True when it clicked."""
+    """A What's New popup of its own closed: brought in front first (under the page's window a click on its Close went to
+    the page: 46 in a row, work-1 :5 2026-12-03), at most POPUP_TRIES a PLAY step (then left: PLAY is on the page). True
+    when it clicked."""
     if tries[0] >= POPUP_TRIES:
         return False
     pop = _popup_close(wins)
@@ -971,26 +918,28 @@ def _close_popup(wins, tries, log):
     return True
 
 
+def _percent(ws):
+    """The first progress figure ("28%") among a launcher picture's words, or None."""
+    return next((t.strip() for t, _, _ in ws if t.strip().endswith("%") and t.strip()[:-1].isdigit()), None)
+
+
 def _launcher_next(ws, w, h, pick_classic=False):
     """The launcher's page with no PLAY on it: (what, (x, y)) to click next, as the owner does on a new display, ("wait",
     None) while the game downloads, or None. ws: its words, (text, x, y) in its picture, w x h.
-      - its games page (a new display's launcher opens there; owner, 2026-12-03: "if you look at the launcher bottom left
-        there is a maplestory button. you have to click that to get to the launcher's play button"): the bar's MapleStory
+      - its games page (a new display's launcher opens there): the MapleStory tab in the bar at its bottom left
       - MapleStory's page, pick_classic: its "Classic World" switch (the game this runner plays), before PLAY or DOWNLOAD
       - MapleStory's page with DOWNLOAD (the game not installed: a display built from nothing), or PLAY NOW (the same
-        button for a Nexon account that never played, 2026-12-03 on :5): it, then in the Download window it opens
+        button for a Nexon account that never played): it, then in the Download window it opens
         (C:\\Nexon\\Library\\maplestorycw, the folder linux/setup_own_display.sh checks) Download
-      - UPDATE in PLAY's place (a patch after maintenance; owner, 2026-12-10, :5 and :9 restarted round it for 15 min: "if
-        there is a patch or update or download you let it finish and then immediately continue"): taken as DOWNLOAD, no
-        Download window after it. Only where PLAY stands (left, upper half): a news tile's "UPDATE" isn't it
+      - UPDATE in PLAY's place (_update_button: a patch after maintenance, let finish, never restarted round; owner,
+        2026-12-10, OWNER_DECISIONS 150): taken as DOWNLOAD, no Download window after it
       - its progress ("Downloaded ... / 1.08 GB", "Installed ...", a %, "Verifying"): waited for, then PLAY"""
     joined = _letters(" ".join(t for t, _, _ in ws))
     if "changefolder" in joined or "diskspacerequired" in joined:   # (the Download window)
         # (its button "Download", the lowest of its words so: its title is one too, the page's DOWNLOAD behind it isn't)
         btn = max(((y, x) for t, x, y in ws if t.strip() == "Download"), default=None)
         return ("the Download window's Download", (btn[1], btn[0])) if btn and "cancel" in joined else None
-    if (any(t.strip().endswith("%") and t.strip()[:-1].isdigit() for t, _, _ in ws) or "downloaded" in joined
-            or "verifying" in joined):
+    if _percent(ws) or "downloaded" in joined or "verifying" in joined:
         return "wait", None
     if pick_classic:
         pill = next(((x, y) for t, x, y in ws if _letters(t) == "classicworld" and x < w * 0.45 and y < h * 0.5), None)
@@ -1008,22 +957,20 @@ def _launcher_next(ws, w, h, pick_classic=False):
 
 
 NEXT_GAP_S = 4             # between two of _launcher_next's clicks (each page's time to come up)
-DOWNLOAD_GAP_S = 30        # DOWNLOAD (PLAY NOW) clicked again only this long after, and never once its window's Download
-#                            was: its window took over 5 s to open, and DOWNLOAD went in 3 times (:5, 2026-12-03 14:13)
-INSTALL_MAX_S = 60 * 60    # the game's first download (about 1.1 GB, through the display's VPN) waited for at most this
+DOWNLOAD_GAP_S = 30        # DOWNLOAD (PLAY NOW) clicked again only this long after (its window can take over 5 s to
+#                            open), and never once its window's Download was
+INSTALL_MAX_S = 60 * 60    # a download (the game's first: about 1.1 GB) waited for at most this, unless its % still moves
 
 
 def play(log):
     """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window. No PLAY: the
     launcher's next page (_launcher_next: the MapleStory tab, Classic World, the game's first download, waited for).
     Google's sign-in page still open meanwhile (no hand-back): looked at every 5 s, in front: the address or a check
-    asked for, OwnersTurn (the owner's: _launch waits for them); open GOOGLE_STALL_S with nothing asked, Stuck (started
-    again) instead of the whole LAUNCHER_WAIT_S (180 s on a game display). PLAY clicked only once it has stayed at one
-    place STEADY_S, as _find_and_click's steady (owner, 2026-12-06, Illusionists on :9: "why is it not pressing play
-    sooner"): the launcher's page lays itself out after the sign-in, PLAY first dim and to the right (x 96-300 of 1024)
-    then sliding in to x 51-250, and a click before it settles is often lost: 6 of the 13 PLAYs clicked while it moved
-    (135 starts on linux-home-2, 2026-11-27 to 12-06) started no game and waited PLAY_AGAIN_S (45 s) for a second PLAY,
-    against 2 of about 100 clicked where it settles (:9 at 21:06:03, PLAY again at 21:06:50)."""
+    asked for, EmailAsked or CheckAsked; open GOOGLE_STALL_S with nothing asked, SigninStalled, instead of the whole
+    LAUNCHER_WAIT_S (180 s on a game display). PLAY clicked only once it has stayed at one place STEADY_S, as
+    _find_and_click's steady: the launcher's page lays itself out after the sign-in, PLAY first dim and to the right,
+    then sliding left, and a click before it settles often starts no game (6 of 13, against 2 of about 100 once settled;
+    each cost PLAY_AGAIN_S; linux-home-2, 2026-12-06)."""
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
     google_since, google_look, play_seen, play_moved = None, 0.0, None, False
     navigated, classic, next_at, install_end, said_pct = False, False, 0.0, None, None
@@ -1053,9 +1000,8 @@ def play(log):
         wins = _launcher_windows()
         if not wins:
             if LINUX and not reopened and not _launcher_running():
-                # (2026-11-09 22:26: after Google's "Returning to the Launcher" the launcher was gone, no window and no
-                # process, and the wait ran out; the sign-in is kept by the browser, so a fresh launcher comes up
-                # signed in, with PLAY)
+                # (no window and no process after Google's "Returning to the Launcher", 2026-11-09: the browser keeps the
+                # sign-in, so a fresh launcher comes up signed in, with PLAY)
                 log("  account fix: the launcher closed after the sign-in: opening it again")
                 open_launcher(log)
                 reopened, end = True, time.time() + LAUNCHER_WAIT_S
@@ -1083,11 +1029,9 @@ def play(log):
         step = _launcher_next(ws, size[1], size[0], pick_classic=navigated and not classic)
         p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
         if LINUX and gio.linux.NESTED and not signin_closed and (p or _launcher_signed_in_words(ws)):
-            # (the launcher signed in: its games page, PLAY or the game's download. The sign-in's Chrome is closed now,
-            #  not once the game starts: each 5 s look at Google's page brought Chrome in front of the launcher and
-            #  back, all through a first download. mini-10 :9, 2026-12-17 18:26; owner: "i'm seeing constant toggling
-            #  between launcher and the chrome ... especailly when the launcher is already loaded and logged in. you
-            #  should just close the crhome. fix it")
+            # (its games page, PLAY or the game's download. The sign-in's Chrome is closed now, not once the game starts:
+            #  each 5 s look at Google's page brings Chrome in front of the launcher and back, all through a first
+            #  download; owner, 2026-12-17)
             signin_closed = True
             close_signin_browser(log)   # (a display of its own: its Chrome, only for the sign-in, by its processes)
             google_since = None
@@ -1106,8 +1050,7 @@ def play(log):
             break
         if step and step[0] == "wait":   # (a download or a patch: as long as it moves, INSTALL_MAX_S at least)
             install_end = install_end or time.time() + INSTALL_MAX_S
-            pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()),
-                       "verifying" if "verifying" in _letters(" ".join(w for w, _, _ in ws)) else None)
+            pct = _percent(ws) or ("verifying" if "verifying" in _letters(" ".join(w for w, _, _ in ws)) else None)
             if pct and pct != said_pct:   # (linux/keep_runner.sh reads this line: no restart mid-patch)
                 log(f"  account fix: the launcher is downloading the game ({pct})")
                 said_pct = pct
@@ -1143,17 +1086,14 @@ def play(log):
             for w in [w for w in gio.list_windows(True) if _is_browser(w["owner"])][:1]:
                 _shot(_grab([w])[0], "no_play_browser")
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
-    # After PLAY (as account_recover.play, desk1 ab84277; owner, 2026-10-15, after the maintenance: PLAY first
-    # downloaded the patch, the launcher showing its %, then PLAY came back and a second PLAY started the game): the
-    # launcher read every UPDATE_LOOK_S while we wait: its What's New popup closed (on the Mac it shows after PLAY);
+    # After PLAY the launcher is read every UPDATE_LOOK_S while we wait (a patch may download first, its % showing, then
+    # PLAY comes back and a second PLAY starts the game): its What's New popup closed (on the Mac it shows after PLAY);
     # "under maintenance" -> Maintenance at once (the login's next round at :10 or :40); a download or install in
     # progress -> waited for, up to UPDATE_MAX_S and for as long as its % moves; PLAY (or UPDATE, _update_button) back
     # after an update (or PLAY_AGAIN_S without one) -> clicked again.
-    # Never a restart while the download moves (mini-10 :6, 2026-12-10 00:16: the 12-09 patch at 28% and moving, and
-    # the 10-s look at the exit, curl to 1.1.1.1 through the tunnel the download filled, said "reached nothing": ExitDead,
-    # everything restarted, and the update cut off left UPDATE in PLAY's place for every start after it; owner: "you
-    # shouldnt interrupt it and restart it when its downloading"): the exit is looked at only once the % has stood still
-    # DOWNLOAD_STALL_S, a download that moves proving the exit works better than the look can.
+    # Never a restart while the download moves (owner, 2026-12-10, OWNER_DECISIONS 153): the look at the exit (vpn_dead)
+    # can fail through a tunnel the download fills, and an update cut off leaves UPDATE in PLAY's place for every start
+    # after it (mini-10 :6). So the exit is looked at only once the % has stood still DOWNLOAD_STALL_S.
     import maintenance
     end, hard_end = time.time() + GAME_START_S, time.time() + UPDATE_MAX_S
     plays, said_pct, looked, last_play, updating = 1, None, 0.0, time.time(), False
@@ -1161,7 +1101,7 @@ def play(log):
     while time.time() < end:
         if maintenance.close(log):
             # (a maintenance, a banned IP or a bad connection, it doesn't say which: the launcher opened again at once,
-            #  _launch, and in a maintenance it says so: :10, 2026-12-17, the popup at 07:04:15, its words at 07:04:49)
+            #  _launch, and in a maintenance it says so)
             raise Stuck("the game's popup 'You cannot access the game' came up after PLAY")
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:
@@ -1206,7 +1146,7 @@ def play(log):
                 _click(l + dl[1][0], t + dl[1][1])
                 hard_end = max(hard_end, time.time() + INSTALL_MAX_S)
                 continue
-            pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
+            pct = _percent(ws)
             if (pct is not None or "downloaded" in text.lower() or "installed" in text.lower()
                     or "verifying" in _letters(text)):
                 updating = True
@@ -1249,9 +1189,8 @@ PLAY_AGAIN_S = 45         # PLAY seen again this long after a click, with no upd
 
 def _update_button(ws, w, h):
     """The launcher's UPDATE where PLAY stands (x, y), or None: a patch not downloaded yet, or one that stopped before it
-    finished (mini-10 :6, 2026-12-10 00:21-00:33: the 12-09 patch cut off at 28%, UPDATE in PLAY's place after it). Only
-    in the left of the page, upper half, where PLAY is: a news tile's "Update" and a banner's "V.3 UPDATE PATCH NOTES"
-    are lower or to the right. ws: the launcher's words, (text, x, y) in its w x h picture."""
+    finished. Only in the left of the page, upper half, where PLAY is: a news tile's "Update" and a banner's "V.3 UPDATE
+    PATCH NOTES" are lower or to the right. ws: the launcher's words, (text, x, y) in its w x h picture."""
     return next(((x, y) for t, x, y in ws if t.strip() == "UPDATE" and x < w * 0.3 and y < h * 0.5), None)
 
 
@@ -1262,47 +1201,30 @@ def _last_restart():
         return 0.0
 
 
-# A new VPN exit needs the owner's own sign-in (owner, 2026-11-23: "with each new vpn ip address used per account i need
-# to fully sign in for the account. so you need to flag it and prompt me to sign in wait for that then restart
-# scraper"): Google asks to verify on an address it hasn't seen for the account. Each account's signed-in exits are
-# kept in SIGNED_EXITS_FILE; on a new one the launcher is opened once, the owner alerted (alerts.py: the log and a
-# desktop notification, again every OWNER_SIGNIN_ALERT_S), and the runner waits for PLAY, up to OWNER_SIGNIN_WAIT_S,
-# without quitting the launcher under the owner. It waits only while there is something for the owner to do (Google's or
-# Nexon's page open in the sign-in browser); a launcher that isn't going as expected is started again at once instead
-# (owner, 2026-11-28: "for these situations just restart yourself. and don't waste time. make the restart happen soon
-# if launcher isn't going as expected"; :7 that evening: the launcher missed the browser's hand-back, its CANCEL never
-# showed, and the runner sat waiting for the owner with no sign-in page anywhere and the launcher's page blank).
+# Google may ask to verify on an address it hasn't seen for the account (owner, 2026-11-23: flag a new VPN exit, wait for
+# the sign-in, then go on). Each account's signed-in exits are kept in SIGNED_EXITS_FILE; on a new one the launcher is
+# opened once, the owner alerted (alerts.py: the log again every OWNER_SIGNIN_ALERT_S, a desktop notification at most
+# every REPEAT_MIN), and the runner waits for PLAY, up to OWNER_SIGNIN_WAIT_S, without quitting the launcher under the
+# owner. It waits only while there is something for the owner to do (Google's or Nexon's page open in the sign-in
+# browser); a launcher that isn't going as expected is started again at once instead (owner, 2026-11-28).
 SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
 OWNER_SIGNIN_WAIT_S = 2 * 3600
 OWNER_SIGNIN_ALERT_S = 10 * 60
-# The browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back. 120 s, was 30,
-# for a slow exit: on Mini-5 :5 at 20:16 (2026-11-29, a residential exit that kept moving its address, ~290 ms to the
-# game with 5 s spikes) Nexon's own callback page took 60 s to load, the CANCEL at 30 s may have cut the hand-back short,
-# and its Continue with Google, not back in 30 s, restarted the sandbox and the display (~7 min lost). On a good exit the
-# hand-back takes ~8 s (20:34 that day, the log line below), so the longer wait costs only on a real miss (2026-11-24
-# 11:10 on :5: 9 min), which is still redone. The log says how long each hand-back took. (2cb0766 gave 40-60 s as the
-# usual time: those were to the recorded sign-in, which comes after PLAY and the game's window, not to PLAY.)
+# The browser says "Returning to the Launcher" but the launcher shows no PLAY: the launcher is read (_launcher_page).
+# Signed in: the owner's wait is over (play closes What's New and presses PLAY). Still its "Please log in on your browser"
+# page RETURN_STUCK_S on: it missed the hand-back, so CANCEL and Continue with Google again. Neither page (blank)
+# RETURN_LOST_S on: everything restarted (SigninStalled). A hand-back takes 6-13 s on a good exit, up to 59 s on a slow
+# one (Mini-5, 2026-11-29), so both waits must stay above that: a CANCEL at 30 s may have cut one short. The log says
+# how long each took.
 RETURN_STUCK_S = 120
-RETURN_REDO_MAX = 3    # ... CANCEL and Continue with Google again this many times, then the launcher started again
-LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this long: the launcher started again
-# ... but the launcher read first (_launcher_page), and RETURN_STUCK_S and its CANCEL only when it still shows its
-# "Please log in on your browser" page (owner, 2026-11-30: "reccommend the single best fix. and then do that one"; :5's
-# refresh at 00:02 took 13 min). Of the 7 times on linux-home-2 (2026-11-28 to 30) the launcher was taken to have
-# missed the hand-back, CANCEL was never there: twice it had taken the hand-back (signed in, its games page under What's
-# New, or its MapleStory page with PLAY still loading: :8 at 14:52 and 15:03 on 11-29) and was restarted from scratch
-# anyway; the other times its page was blank (white, :5 at 00:11 on 11-30) or empty (:7 at 19:50 on 11-28), and the
-# 120 s plus CANCEL's 15 s only came before the same full restart. Hand-backs that went through took 6-13 s. Now: signed
-# in, the owner's wait is over (play closes What's New and presses PLAY); neither page, everything restarted
-# (SigninStalled, STALL_RESTARTS) RETURN_LOST_S after the browser's hand-back: above the slowest hand-back seen (59 s,
-# Mini-5 on a slow exit), as a page still loading may yet take it.
+RETURN_REDO_MAX = 3    # CANCEL and Continue with Google again this many times, then the launcher started again
 RETURN_LOST_S = 75
+LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this long: the launcher started again
 LAUNCHER_SIGNED_IN = ("buynx", "activategame", "whatsnew")   # (its games page's top bar and foot, its What's New popup)
 LAUNCHER_WAITING = ("loginonyourbrowser", "cancel")          # (its page while the browser signs in)
 # Nexon's "Verify Your Account" page: a code sent to the account's email, which only the owner can read. Counted in a row
-# (logs/nexon_code.json, kept across the runner's restarts); the CODE_STOP-th in a row stops every retry and waits for
-# the owner, shown blue on the PCs tab (central_server.CODE_WAIT). Owner, 2026-12-24: "add a section which is blue on PC
-# tab when I get that verification code for sign in sent to Gmail as a different popup and when you see that say 3 times
-# in a row you just stop and show that" (work-1 :7, 12-23: 65 restarts in 16 h, each one a new code mailed).
+# (logs/nexon_code.json, kept across the runner's restarts), as each retry mails a new one; the CODE_STOP-th in a row stops
+# every retry and waits for the owner, shown blue on the PCs tab (central_server.CODE_WAIT; owner, 2026-12-24).
 LAUNCHER_CODE = ("verifyyouraccount", "verificationcodehasbeensent")
 CODE_STOP = 3
 CODE_SAY_S = 600   # the wait's line again this often (linux/keep_runner.sh's waits_on_purpose reads its last 40 lines)
@@ -1315,7 +1237,7 @@ def _code_words(ws):
 
 
 def _code_file():
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "nexon_code.json")
+    return os.path.join(ROOT, "logs", "nexon_code.json")
 
 
 def _code_count(account):
@@ -1327,7 +1249,7 @@ def _code_count(account):
 
 
 def code_reset():
-    """The game reached (PLAY pressed, or the game open): the codes in a row start again from none."""
+    """PLAY pressed: the codes in a row start again from none."""
     try:
         os.remove(_code_file())
     except OSError:
@@ -1384,9 +1306,10 @@ def _launcher_signed_in():
 
 
 def _launcher_page():
-    """What the launcher shows while the browser hands back: "code" (Nexon's emailed-code page, _code_page), "signed in" (its games page or What's New: the hand-back
-    taken, PLAY to come), "waiting" (its "Please log in on your browser" page, with CANCEL), else "lost" (blank, white
-    or empty: nothing to wait for or click). Each of its windows read by itself, as _launcher_shows_play."""
+    """What the launcher shows while the browser hands back: "code" (Nexon's emailed-code page, _code_page), "signed in"
+    (its games page or What's New: the hand-back taken, PLAY to come), "waiting" (its "Please log in on your browser"
+    page, with CANCEL), else "lost" (blank, white or empty: nothing to wait for or click). Each of its windows read by
+    itself, as _launcher_shows_play."""
     texts = []
     for w in _launcher_windows():
         try:
@@ -1405,12 +1328,12 @@ def _launcher_page():
 
 def _signin_page_open():
     """A Google or Nexon page open in the sign-in browser (something the owner may be doing there)."""
-    return bool(_windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t)))
+    return bool(_signin_page())
 
 
 def _browser_says_returning():
     """Nexon's "Returning to the Launcher" page in the sign-in browser (the owner's sign-in went through)."""
-    wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
+    wins = _signin_page()
     if not wins:
         return False
     img, _, _ = _grab(wins[:1])
@@ -1419,7 +1342,7 @@ def _browser_says_returning():
 
 def current_exit():
     """The VPN exit IP this display's sandbox goes out by (Linux, a display of its own), or None: as the internet sees it
-    (linux/vpn_netns.sh status, "seen from inside"; the IP mystvpn says can be stale, 2026-11-23 15:52), else the record
+    (linux/vpn_netns.sh status, "seen from inside"; the IP mystvpn says can be stale), else the record
     linux/sandbox_exit.py wrote at the sandbox's start."""
     disp = os.environ.get("DISPLAY", "")
     if not (LINUX and disp.startswith(":") and disp[1:].isdigit()):
@@ -1448,9 +1371,9 @@ def _signed_exits():
         return {}
 
 
-def new_exit(account, ip=None):
+def new_exit(account):
     """The exit IP if the account has never signed in on it, else None (none known, or no account)."""
-    ip = ip or current_exit()
+    ip = current_exit()
     return ip if ip and account and ip not in _signed_exits().get(account, {}) else None
 
 
@@ -1470,19 +1393,15 @@ def note_signed_in(account, ip=None):
     os.replace(tmp, SIGNED_EXITS_FILE)
 
 
-def _masked(ip):
-    return ".".join(ip.split(".")[:2] + ["x", "x"]) if ip and ip.count(".") == 3 else ip
-
-
 def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
     """A new exit: the launcher opened and taken as far as it goes by itself (Continue with Google, the account), the
     owner alerted, and PLAY waited for while the owner signs in (Google's verification); OwnersTurn if it never comes.
     Stuck (run starts everything again at once) when the launcher isn't going as expected and nothing waits for the
-    owner: a sign-in step failed with no sign-in page open, the hand-back missed RETURN_REDO_MAX times or its CANCEL
-    not there, or LAUNCHER_STALL_S with no PLAY, no game and no sign-in page."""
+    owner: a sign-in step failed with no sign-in page open, the hand-back missed more than RETURN_REDO_MAX times or its
+    CANCEL not there, or LAUNCHER_STALL_S with no PLAY, no game and no sign-in page."""
     wait_s = OWNER_SIGNIN_WAIT_S if wait_s is None else wait_s
     alert_s = OWNER_SIGNIN_ALERT_S if alert_s is None else alert_s
-    msg = (f"{account} is on a new VPN exit ({_masked(ip)}): sign in on the game's display "
+    msg = (f"{account} is on a new VPN exit ({exit_watch.masked(ip)}): sign in on the game's display "
            f"{os.environ.get('DISPLAY', '')} (Google, and any check it asks for); the runner waits, then plays")
     log(f"=== new VPN exit for {account}: waiting for the owner to sign in")
     import alerts
@@ -1499,7 +1418,7 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
         if not _signin_page_open():
             raise Stuck(f"the launcher isn't going as expected ({e}; no sign-in page for the owner)") from e
         log(f"  account fix: {e}; waiting for the owner (Google's page is open)")
-    _await_owner(account, log, msg, "new_vpn_exit", "on the new exit", f"a new VPN exit ({_masked(ip)})", wait_s, alert_s)
+    _await_owner(account, log, msg, "new_vpn_exit", "on the new exit", f"a new VPN exit ({exit_watch.masked(ip)})", wait_s, alert_s)
 
 
 def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
@@ -1512,25 +1431,22 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
     flagged = False   # (the "needs sign-in" line written once in this wait)
     if LINUX and _own_display() and _state.get("email_restarts_left", 0) <= 0:
         # (every full restart used: the owner's now, whatever the page shows; the PCs tab's "needs sign-in" reads this
-        #  line, central_server.SIGNIN_WAIT. Owner, 2026-11-30: "after 5 full restarts ... it is a manual intervention
-        #  needed ... make sure that is when it shows on the pc tab blue for manual intervention")
+        #  line, central_server.SIGNIN_WAIT; owner, 2026-11-30)
         log(f"  account fix: no full restart left ({EMAIL_RESTARTS} done): Google's sign-in is the owner's; "
             "waiting for the owner")
         flagged = True
     handed_at = None   # (the browser's hand-back first seen, for the log: how long the launcher takes, RETURN_STUCK_S)
     took = lambda: f", {time.time() - handed_at:.0f} s after the browser's hand-back" if handed_at else ""  # noqa: E731
     while time.time() < end:
-        # (2026-11-25 on :6: the owner signed in and the game opened; the launcher's PLAY then only spins, and this
-        #  waited for it: owner, "when its stuck get it up and running asap")
+        # (the game opened by the owner: the launcher's PLAY then only spins, never shown; :6, 2026-11-25)
         if gio.find_window(GAME_TITLE):
             log(f"  account fix: signed in {where} (the game is open{took()})")
             return
         if _launcher_shows_play():
             log(f"  account fix: signed in {where} (the launcher shows PLAY{took()})")
             return
-        # (Google asking more after the 20 s look of sign_in_with_google, a slow exit: home-1-B :5 at 23:43, "Email or
-        #  phone" a minute after the account's click, then the owner waited for. While this fix has full restarts left,
-        #  any such page restarts onto a new exit as there, owner, 2026-11-29: "any verification you restart it")
+        # (Google asking more only after the 20 s look of sign_in_with_google, on a slow exit: while this fix has full
+        #  restarts left, any such page restarts onto a new exit as there; owner, 2026-11-29)
         if LINUX and _own_display() and not flagged:
             joined = _google_words()
             if joined and "returning" not in joined:
@@ -1545,9 +1461,8 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
                         + ": no full restart left for it; waiting for the owner")
                     flagged = True
                     continue
-                # (the account's click lost, made while the page still loaded: home-1-C :6 at 23:53, "Choose an
-                #  account" open 4 min with 3 of its tabs, waited for the owner): clicked again once after
-                #  CHOOSER_RECLICK_S; still there after GOOGLE_STALL_S, a restart onto a new exit as for a check
+                # (the account's click lost, made while the page still loaded: clicked again once after
+                #  CHOOSER_RECLICK_S; still there after GOOGLE_STALL_S, a restart onto a new exit as for a check)
                 if "hooseanaccount" in _letters(joined) and _state.get("email_restarts_left", 0) > 0:
                     chooser_since = chooser_since or time.time()
                     if not reclicked and time.time() - chooser_since >= CHOOSER_RECLICK_S:
@@ -1565,8 +1480,7 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
                                          f"{GOOGLE_STALL_S} s, the account clicked twice)")
                 else:
                     chooser_since = None
-        # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
-        #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
+        # (the browser handed back; what the launcher makes of it: RETURN_STUCK_S's comment)
         if _browser_says_returning():
             returning_since, idle_since = returning_since or time.time(), None
             handed_at = handed_at or returning_since
@@ -1605,10 +1519,9 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
                 _code_page(log)
                 continue
             elif _launcher_page() == "signed in":
-                # (its games page with DOWNLOAD, not PLAY: a display built from nothing, the game never installed;
-                #  play() downloads it. mini-3 :8, 2026-12-13 00:37: signed in, then this waited for PLAY, stalled
-                #  60 s and restarted everything onto a new exit, 3 times, each asking the owner to sign in again.
-                #  Owner: "how com you aren't starting scraper which is new to fm and signed in yet")
+                # (its games page with DOWNLOAD, not PLAY: a display built from nothing, the game never installed; play()
+                #  downloads it. Waited for PLAY here, it stalled and restarted onto a new exit 3 times, mini-3 :8,
+                #  2026-12-13)
                 log(f"  account fix: signed in {where} (the launcher shows its games, PLAY to come{took()})")
                 return
             else:
@@ -1624,12 +1537,10 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
 
 
 def _owner_verifies(account, err, log):
-    """Google asked for its own check on a known exit (sign_in_with_google's OwnersTurn, its page left open): the owner
-    alerted, and PLAY waited for as on a new exit, so the game starts the moment the owner is through (owner,
-    2026-11-28: "why does the verifications keep happening to this wayland"; linux-B's Google account had its recovery
-    phone changed, and Google asked "Verify it's you" on 3 of 4 restarts on the same exit; each time the runner gave
-    up, sat out 5 login tries and 30 min, and the owner's verification then waited for that). Re-raised when no
-    sign-in page is open (nothing for the owner to finish) or for Maintenance."""
+    """Google asked for its own check, or the account's address, on a known exit (sign_in_with_google's or play's
+    OwnersTurn, its page left open): the owner alerted, and PLAY waited for as on a new exit, so the game starts the
+    moment the owner is through (owner, 2026-11-28). Re-raised for Maintenance, while a full restart is left for it
+    (_launch_restarting), or when no sign-in page is open (nothing for the owner to finish)."""
     if isinstance(err, Maintenance) or _email_restart_left(err) or not _signin_page_open():
         raise err
     msg = (f"Google asks {account} for its own check ({err}): verify on the game's display "
@@ -1677,10 +1588,8 @@ def _launch(account, log):
                 hwnd = play(log)
             note_signed_in(account)   # (signed in by itself on this exit: kept as signed in)
             return hwnd
-        except OwnersTurn:
+        except (OwnersTurn, LauncherPageError):   # (LauncherPageError: run restarts everything at once)
             raise
-        except LauncherPageError:
-            raise   # (run: everything restarted at once)
         except Stuck as e:
             if isinstance(e, SigninStalled) and _state.get("stall_restarts_left") is not None:
                 raise   # (everything restarted at once, _launch_restarting: not the launcher again)
@@ -1741,22 +1650,19 @@ def _launch_restarting(account, log):
 
 def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new_exit=False, force=False):
     """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
-    finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts, unless force (login.exit_drift: the
-    VPN exit moved, a known cause, not a restart loop). fresh: everything restarted (the sandbox and the display,
-    restart_everything) after the game and launcher are closed, before the launcher opens (login.drop_in_a_row: the
-    game's connection dropping again and again). new_exit: with fresh, the VPN tunnel taken down on the way, so the
-    sandbox's start connects a new exit."""
+    finish). An open game is restarted at most once per GUARD_S, kept in GUARD_FILE across runner restarts, unless force
+    (e.g. login.exit_drift: the VPN exit moved, a known cause, not a restart loop) or its VPN exit is dead
+    (DEAD_PAST_GUARD). fresh: everything restarted (the sandbox and the display, restart_everything) after the game and
+    launcher are closed, before the launcher opens (e.g. login.drop_in_a_row: the game's connection dropping again and
+    again). new_exit: with fresh, the VPN tunnel taken down on the way, so the sandbox's start connects again."""
     account = _account()   # (None: fine while the launcher stays signed in; see sign_in_with_google)
-    # (no game open: always started again through the launcher, no guard, as account_recover's 0703342; owner,
-    # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
-    # stops a restart loop on an open game; the login loop's rounds already space the tries half an hour apart)
+    # (no game open: always started again through the launcher, no guard: it only stops a restart loop on an open game,
+    #  and the login loop's rounds already space out the tries; owner, 2026-10-15)
     game_open = gio.find_window(GAME_TITLE) is not None
-    dead = None   # (vpn_dead: asked here when the guard would stop the fix, else below)
+    dead = False   # (vpn_dead: asked here when the guard would stop the fix, else below)
     if game_open and not force and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
-        # (a VPN exit that reaches nothing is a known cause, not a restart loop: nothing else brings the game back.
-        #  Mini-1 :5, 2026-12-04 16:35-17:12: its exit died 5 times, twice within 5 min of a restart, and each time the
-        #  runner tried channel changes on the dead connection, ~20 s a round, till the guard ran out ~2 min later;
-        #  owner: "add logic to code to restart faster in these kinds of stalled situation")
+        # (a VPN exit that reaches nothing is a known cause, not a restart loop: nothing else brings the game back, and
+        #  the runner would try channel changes on the dead connection till the guard ran out; Mini-1 :5, 2026-12-04)
         now = time.time()
         _state["dead_past_guard"] = [t for t in _state["dead_past_guard"] if now - t < DEAD_PAST_GUARD_S]
         dead = not new_exit and len(_state["dead_past_guard"]) < DEAD_PAST_GUARD and vpn_dead()
@@ -1778,17 +1684,16 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
     except OSError:
         pass
     log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account or '(no account set)'}, PLAY)")
-    # (a fresh restart looks too, unless it takes the tunnel down anyway (new_exit): the dead exit noted, so the
-    #  sandbox's connect doesn't resume it; login's restart of a game that showed no login screen, 2026-12-04)
-    if not new_exit and (dead or (dead is None and vpn_dead())):
+    # (a fresh restart looks too, unless it takes the tunnel down anyway, new_exit: login's restart of a game that showed
+    #  no login screen, 2026-12-04)
+    if not new_exit and (dead or vpn_dead()):
         # (its tunnel taken down on the way too, new_vpn_exit: the sandbox's start connects afresh, resuming this exit
-        #  only if vpn_quality hasn't found it unreliable. Left up, a tunnel that came back by the sandbox's start was
-        #  kept as it was: Mini-1 :5 got the same Quebec exit 5 times from 16:47 to 17:10 on 2026-12-04, each dead
-        #  within 5 min)
+        #  only if it answers then. A tunnel left up that came back by then would be kept as it was: Mini-1 :5 got the
+        #  same exit 5 times in 25 min, each dead within 5 min, 2026-12-04)
         log("  account fix: the VPN's exit reaches nothing: everything restarted first, its tunnel taken down (the "
             "sandbox's start connects one again, passing over this exit if it dropped young)")
         fresh = new_exit = True
-        try:   # (an unreliable exit, skipped by the next connects: vpn_quality)
+        try:   # (the exit's record; skipping such exits is off: BAD_SKIP, linux/vpn_netns.sh)
             import vpn_quality
             vpn_quality.note_drop(os.environ.get("DISPLAY", ":")[1:], "reached nothing")
         except Exception:   # noqa: BLE001
@@ -1802,9 +1707,7 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
                 raise
             unclosed = e   # (restart_everything below ends it with the sandbox)
         if not fresh and not game_open and LINUX and gio.linux.NESTED and _launcher_signed_in():
-            # (the launcher signed in already, PLAY or a game to download: kept, not quit and signed in again through
-            #  Chrome. mini-10 :9, 2026-12-17 18:24: the owner had signed it in, and the runner's first fix quit it and
-            #  went through Google again; owner: "especailly when the launcher is already loaded and logged in")
+            # (PLAY, or a game to download: kept, not quit and signed in again through Chrome; owner, 2026-12-17)
             log("  account fix: the launcher is open and signed in already: kept (no quit, no sign-in again)")
             _state["launcher_kept"] = True
         else:
@@ -1816,7 +1719,7 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
         _state["email_restarts_left"] = EMAIL_RESTARTS if _own_display() else 0
         _state["check_restarts_left"] = CHECK_RESTARTS if _own_display() else 0
         _state["stall_restarts_left"] = STALL_RESTARTS if _own_display() else None
-        if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
+        if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15)
             log(f"  waiting {pause_s:g} s before starting the game again")
             time.sleep(pause_s)
         try:
@@ -1848,10 +1751,10 @@ SIGNIN_TITLES = ("google accounts", "nexon account", "returning to the launcher"
 
 
 def close_signin_browser(log):
-    """The sign-in's browser, once the game is starting (owner, 2026-11-12: "close all sign-in chromes after you are in
-    the client", ~1.7 GB each). On a display of its own (MM_CHROME_DIR): that display's Chrome, all of it (it's only
-    for the sign-in; the next one starts it again). On the desktop: only the sign-in's windows (Google's and Nexon's
-    pages), never the owner's own browsing."""
+    """The sign-in's browser closed, once the launcher is signed in or the game is starting (owner, 2026-11-12: ~1.7 GB
+    each). On a display of its own (MM_CHROME_DIR): that display's Chrome, all of it (it's only for the sign-in; the next
+    one starts it again). On the desktop: only the sign-in's windows (Google's and Nexon's pages), never the owner's own
+    browsing."""
     data = os.environ.get("MM_CHROME_DIR")
     if data and gio.linux.NESTED:
         pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "--", f"--user-data-dir={data}"],   # ("--": the

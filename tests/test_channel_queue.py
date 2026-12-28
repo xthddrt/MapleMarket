@@ -1,13 +1,12 @@
-"""The channel queue (central_server.claim_channel; owner, 2026-12-05: "i want it simple and correct and addresses the
-main edge cases"): the channels stand in one line by when each was last taken by a PC that then scraped it; a PC asking
-gets the first in line no other PC is in; a channel refused or abandoned keeps its place; and the runner walks the
-line by itself when the server is silent (room_mover.walk_line). Temp folder, no game, no network.
+"""The channel queue (owner, 2026-12-05; its rules, numbered as below, stand above central_server.claim_channel), and the
+runner walking the line by itself when the server is silent (room_mover.walk_line). Temp folder, no game, no network.
 
     python tests/test_channel_queue.py      ends with FAILURES: n
 """
 import os
 import sys
 import tempfile
+from conclude import conclude
 
 TMP = tempfile.mkdtemp()
 os.environ["MARKET_ROOT"] = TMP
@@ -57,13 +56,12 @@ checks.append(("...the answer's line: 2, 3, 4 (free, oldest first), then 5 and 6
 checks.append(("while a tries 1, b (scraped 5) gets the next in line, 2", ask("b", 5)["channel"], 2))
 checks.append(("a gives up on 1 (not scraped; 1 left out of its ask): 3", ask("a", None, [2, 3, 4, 5, 6])["channel"], 3))
 checks.append(("...and 1 kept its place: c (scraped 6) gets it", ask("c", 6)["channel"], 1))
-# rule 3: a PC that stops mid-channel: its channel is its own CLAIM_IDLE_S, then first in line again
+# rule 3: a PC with no crawl in its channel holds it CLAIM_FIRST_S, then the channel is first in line again
 age("b", cs.CLAIM_IDLE_S + 60)
 age("a", 100)
 checks.append(("b stopped in 2, 9 min ago, no crawl there: a (scraped 3) gets 2, never told scraped",
                ask("a", 3)["channel"], 2))
-# a runner stopped right after its claim, before its first crawl there: CLAIM_FIRST_S, not CLAIM_IDLE_S (owner, 2026-12-17:
-# "ok make it a 2min hold yes")
+# a runner stopped right after its claim, before its first crawl there: CLAIM_FIRST_S, not CLAIM_IDLE_S (owner, 2026-12-17)
 age("a", cs.CLAIM_FIRST_S - 30)
 checks.append(("a claimed 2 90 s ago, no crawl yet: still a's", ask("c", None, [2])["channel"], None))
 age("a", cs.CLAIM_FIRST_S + 30)
@@ -120,9 +118,4 @@ rm.LINE[0] = None
 checks.append(("...no line yet (just started): one of the candidates", rm.walk_line([3, 4]) in (3, 4), True))
 rm.LINE[0] = None
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
-print("FAILURES:", bad)
+conclude(checks)

@@ -1,5 +1,5 @@
-"""Check of the A, C choice (owner, 2026-12-01: "show me all the A, C sets for one and two accounts that were near the
-best for retain 95% of profits ... it is intuitively wrong that A is ever smaller for 1 account vs 2 accounts").
+"""Check of the A, C choice (owner, 2026-12-01: show every A, C set near the best that keeps 95% of the profit, for one and
+two accounts; an A smaller for one account than for two is intuitively wrong).
 
     TTS_FILE=sale_time.json MM_SELL=0.99 EQ_ROWS=rows_all.pkl WIN_DAYS=14 TAIL_DAYS=3 <repo>/.venv-research/bin/python ac_check.py <repo> <cache dir> <equipment scratch> <lean state.db folder>
 

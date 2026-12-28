@@ -1,7 +1,7 @@
 """Sale prices far from the item's typical price: how many, what they look like (raw price text, verified flags),
 and whether they look like misreads (digit drop/insert) or real cheap/expensive listings."""
 import numpy as np, pandas as pd
-from q import q, T_END
+from q import q
 s = q("""select id, kind, item_id, item_name, category, is_cash, unit_price, bundle_size, 1.0*unit_price/bundle_size pe,
                 quantity, quantity_assumed, raw_price, price_verified, name_verified, stats is not null has_stats, seller, channel, room,
                 julianday(seen_at) se, scan_id, listing_id from sales""")

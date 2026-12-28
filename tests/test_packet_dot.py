@@ -10,6 +10,7 @@ before the next portal), never once on the next floor (an Up there would climb o
 import os
 import sys
 import time
+from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import login  # noqa: E402
@@ -146,9 +147,4 @@ checks.append(("... the first Up ignored: pressed again, up without walking", up
 checks.append(("... the floor comes 0.4 s late: no second press meanwhile", up_screen(0, takes_s=0.4), (True, 1, 0)))
 checks.append(("... every Up ignored: gives up after UP_HERE_S (the walk to the spot follows)", up_screen(99)[0], False))
 
-bad = 0
-for name, got, want in checks:
-    good = got == want
-    bad += not good
-    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
-print("FAILURES:", bad)
+conclude(checks)

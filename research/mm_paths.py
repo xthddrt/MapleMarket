@@ -129,10 +129,9 @@ def fingerprint(db=None, keying=KEYING, lean=None):
               "realpath": os.path.realpath(_db_path(db)),
               "lean": bool(LEAN if lean is None else lean),
               "keying": str(keying)}
-        # One pass over each table (review 2026-11-22: a SELECT per sum read listings 3 times, sales 9 and scans twice,
-        # 2.4 s with the file in memory and 53 s when it wasn't, at every step of the refresh): the same sums, together.
-        # content sums of the other columns the caches read (review follow-up: an upsert or recomputation that
-        # writes no correction row still changes the fingerprint). A column an older snapshot lacks gives None.
+        # All the sums of a table in one SELECT: a SELECT per sum took up to 53 s at every step of the refresh
+        # (2026-11-22). _CONTENT_SUMS catch an upsert or recomputation that writes no correction row; a column an
+        # older snapshot lacks gives None.
         cols = {t: _columns(con, t) for t in ("listings", "scans", "sales")}
         base = {"scans": [("last_scan", "MAX(scanned_at)"), ("last_scan_jd", "MAX(julianday(scanned_at))"), ("scans_n", "COUNT(*)"),
                           ("scans_max_id", "MAX(id)"), ("scans_excluded_n", "COUNT(excluded)")],
@@ -147,15 +146,10 @@ def fingerprint(db=None, keying=KEYING, lean=None):
         for name, table, col, expr in _CONTENT_SUMS:
             fp.setdefault(name, None)
         for t, extra in (("corrections", ", MAX(at)"), ("auto_exclusions", ""), ("deleted", "")):
-            if _has_table(con, t):
-                r = one(f"SELECT COUNT(*){extra} FROM {t}")
-                fp[t + "_n"] = r[0]
-                if extra:
-                    fp[t + "_max_at"] = r[1]
-            else:
-                fp[t + "_n"] = None
-                if extra:
-                    fp[t + "_max_at"] = None
+            r = one(f"SELECT COUNT(*){extra} FROM {t}") if _has_table(con, t) else (None, None)
+            fp[t + "_n"] = r[0]
+            if extra:
+                fp[t + "_max_at"] = r[1]
         return fp
     finally:
         if close:

@@ -1,21 +1,19 @@
-"""Buy orders between the accounts (owner, 2026-10-11): three accounts scrape, one of them holds the mesos (the money
-account). A scraping PC without the mesos that sees a buy (buyer.py's rules, the same on every PC) sends a buy order to
-the central server; the money account drops what it's doing at once (between two shops), goes to that channel (trying
-again until it gets in) and room, opens the shop, buys it by its own reading and rules, reports, and goes back to what
-it was scraping (room_mover.serve_orders).
+"""Buy orders between the accounts (owner, 2026-10-11). A display without the mesos that sees a buy (buyer.py's rules, the
+same on every PC) sends a buy order to the central server; the account that holds the mesos (the money account) drops
+what it's doing at once, goes to that channel and room, opens the shop, buys the offer as sent (the buy rule asked once
+more before the trip: buyer.order_units), reports, and goes back to what it was doing (room_mover.serve_orders).
 
 config.local.json, per PC (never print it: it holds the upload token):
-    "money_account": true       this PC holds the mesos: it buys what it sees itself ("buy_live": true) and serves
-                                orders from the other PCs
-    "send_buy_orders"           a scraping PC without the mesos: its buys become orders (the default since 2026-11-25;
-                                false: dry runs only)
+    "money_account": true       this PC holds the mesos: it serves orders (and buys only with "buy_live": true) and sends
+                                none, but on the buyer's patrol (PATROL)
+    "send_buy_orders"           a scraping PC without the mesos: its buys become orders (the default; false: dry runs only)
     "scrape_only": true         scrape and send buy orders, nothing else (owner, 2026-10-25): overrides the keys above
                                 and "account" (never the money account, never buys, no store, no swaps)
-    "money_channel_retry_min"   how long the money account keeps trying a full or busy channel for an order
-                                (default 30): then that order is reported failed, so one dead channel can't hold it
+    "money_channel_retry_min"   how long a full or busy channel is tried (default 30), for channel changes without a
+                                limit of tries (e.g. the store's); an order's has one (room_mover.ORDER_CHANNEL_TRIES)
 
-Server endpoints (central_server.py): POST /api/orders, POST /api/orders/claim, POST /api/orders/result,
-GET /api/orders/pending.
+Server endpoints (central_server.py): POST /api/orders, /api/orders/claim, /api/orders/result, /api/orders/closed,
+GET /api/orders/pending, /api/orders/cancelled.
 """
 import json
 import os
@@ -26,17 +24,15 @@ from datetime import datetime
 import sync_client
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-POLL_S = 0.5               # the money account asks the server for waiting orders this often (in the background)
-POLL_TIMEOUT_S = 3        # one poll request's limit (was 10: a hung request held the poll 10 s)
-POLL_TRIES = 4            # a failed poll tried again at once, this many tries in all
+POLL_S = 0.5              # the pause between two polls while orders wait, or when the server doesn't hold the poll
+POLL_TIMEOUT_S = 3        # one poll request's limit, on top of the server's hold
+POLL_TRIES = 4            # a failed poll is tried again at once, this many tries in all (owner, 2026-10-15)
 POLL_RETRY_S = 0.5        # the pause between tries (a server restart is back within ~1 s)
-HOLD_S = 20               # while none wait, the server holds the poll up to this long and answers the moment one comes
-                          # (owner, 2026-11-25: "the fastest shortest reaction possible"; was a 0.5 s poll: up to 0.5 s
-                          # late, ~0.25 s on average)
+HOLD_S = 20               # while none wait, the server holds the poll up to this long (25 at most) and answers the moment
+                          # one comes (owner, 2026-11-25: the shortest reaction possible)
 ORDER_LOG = os.path.join(ROOT, "logs", "orders.jsonl")
-CLAIM_TIMEOUT_S = 300     # a claim's answer waited for this long (was 120 s): a slow server still hands the orders over
-                          # (owner, 2026-12-04, orders 1252/1253: the claim written at 120 s just as the runner gave up,
-                          # held as ours for 10 min with nobody going; "the simplest fix with 80% of the results")
+CLAIM_TIMEOUT_S = 300     # a claim's answer is waited for this long: given up sooner, a slow server's claim still counts as
+                          # ours, with nobody going (orders 1252/1253, 2026-12-04, at 120 s: held for 10 min)
 _state = {"open": 0, "polling": False, "warned": None}
 WAKE = threading.Event()  # set while orders wait: the buy-order runner's idle loop wakes on it (wait)
 
@@ -57,23 +53,20 @@ def is_money():
     return bool(c.get("money_account")) and not c.get("scrape_only")
 
 
-PATROL = [False]   # True while the buyer walks its patrol (buyer_patrol.py): what it sees goes out as orders like a
-#                    scraper's, and comes back to it by the server's routing (buys come from orders alone, 2026-11-24)
+PATROL = [False]   # True while the buyer walks its patrol (buyer_patrol.py): what it doesn't buy on the spot goes out as a
+#                    scraper's orders do (OWNER_DECISIONS 203)
 
 
 def sends_orders():
     c = _cfg()
-    # (on by default: every scraper that isn't a money account sends its buys as orders, owner 2026-11-25: "set it up so
-    #  all scrapers automatically send buy orders"; "send_buy_orders": false turns it off)
+    # (on by default for every PC that isn't a money account: owner, 2026-11-25)
     return (bool(c.get("scrape_only")) or PATROL[0]
             or (bool(c.get("send_buy_orders", True)) and not c.get("money_account")))
 
 
 def still_open(result):
-    """True for an order's result that may leave its offer still up, so the order stays open for any account (owner,
-    2026-12-02: "if a buy order was not acted on for whatever reason. or acted on and not completed and is still active,
-    then it just stays as an outstanding buy order which whichever account can get it should go to get it within the 60
-    minutes its last seen"): failed, an error, no box, can't afford, the login limit. Not: bought, sold (before we got
+    """True for an order's result that may leave its offer still up, so the order stays open for any account until its hour
+    is over (owner, 2026-12-02): failed, an error, no box, can't afford, the login limit. Not: bought, sold (before we got
     there or the click), not seen there, too old or cancelled (skipped), declined by the buy rule, our own store."""
     r = (result or "").lower()
     return not (r.startswith(("bought", "skipped", "declined")) or "sold" in r or "not seen" in r
@@ -81,9 +74,7 @@ def still_open(result):
 
 
 def max_age_s():
-    """Orders seen longer ago than this aren't served: config order_max_age_min, 60 by default (owner, 2026-10-14: 1 h,
-    was 30 min; 2026-10-13: "stale after 30 min"; 2026-10-12: 3 min). The newest are served first (the server's
-    claim)."""
+    """Orders seen longer ago than this aren't served: config order_max_age_min, 60 by default (owner, 2026-10-14)."""
     return 60.0 * float(_cfg().get("order_max_age_min") or 60)
 
 
@@ -117,15 +108,13 @@ def _warn(msg):
 # A buy order goes the moment it's seen, on a thread of its own: never behind the minute's upload (sync_client, its own
 # process) nor the scraper's next step, and from this PC's own line (the runner is outside the sandbox and its VPN). On
 # the server it goes into ops.db under ops_lock, not behind the uploads' write_lock on central.db.
-# A send that fails is sent again, whatever the failure but the server's own refusal: the server keeps one order per
-# offer while it's open or claimed (central_server.post_orders: the same channel, room, seller, slot, item and price give
-# back the same id), so a send that did arrive and only lost its answer (a timeout, a 500, a reset) makes no second
-# order. Was: only a send that surely never arrived (502, 503, refused) was sent again, after 3 and 10 s; any other
-# failure lost the order until the scraper read that shop again, maybe hours later, and one try could hang 120 s (owner,
-# 2026-11-29: "buy orders are most important to get right. and sent fast and immediately and correct").
-SEND_TIMEOUT_S = 20          # one try's limit (the server answers in ~0.1 s; 30 s at its slowest, 2026-11-29 07:05, and
-                             # the order a timed-out try carried is still made: the next try gets its id)
-SEND_RETRY_S = (2, 5, 15, 30)   # waits before each try again: ~2.5 min of a server down, restarting or overloaded
+# A send that fails is sent again, whatever the failure but the server's own refusal (owner, 2026-11-29): the server keeps
+# one order per offer while it's open or claimed (central_server.post_orders: the same channel, room, seller, slot, item
+# and price give back the same id), so a send that did arrive and only lost its answer (a timeout, a 500, a reset) makes
+# no second order.
+SEND_TIMEOUT_S = 20          # one try's limit (the server answers in ~0.1 s; the order a timed-out try carried is still
+                             # made: the next try gets its id)
+SEND_RETRY_S = (2, 5, 15, 30)   # waits before each try again: 52 s in all, ~2.5 min with a server that doesn't answer
 
 
 def _retryable(e):
@@ -169,9 +158,8 @@ LOG_BOUGHT_TIMEOUT_S = 5   # the after-the-fact order's one try at once (then se
 
 def log_bought(order, result):
     """An offer the buyer's patrol bought on the spot, sent after the fact as a done order with its result
-    (central_server.post_orders "bought"; owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it as a buy
-    order so server logs it after the fact"). Returns its order id, or None when the server didn't answer at once (then
-    sent in the background, retried as any order)."""
+    (central_server.post_orders "bought"; owner, 2026-12-13, OWNER_DECISIONS 203). Returns its order id, or None when the
+    server didn't answer at once (then sent in the background, retried as any order)."""
     o = dict(order, bought=result)
     try:
         r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [o]}, timeout=LOG_BOUGHT_TIMEOUT_S)
@@ -184,12 +172,9 @@ def log_bought(order, result):
 
 
 # ---------- a scraping PC: its orders' shops closing in sight ----------
-# (owner, 2026-12-13, order 4845, a 1-mesos shop shut 0.5 s after mini-1.2 opened it: "can we track like the time of shop
-# being close after we visit if we are in the room at time of scrape. because if they lightning close it then thats
-# important information for us to know. so in the buyers tab you can say shop not there. and if you have the info like
-# closed in .5 s"): every order sent is kept until we have left its room; then, for any whose shop went while we were
-# still there (the packets: packet_shop.Feed.gone_since), how long after we were in the shop it went goes to the server,
-# beside the order (shop_closed_s: the Buyers tab). A shop that goes after we left isn't seen: nothing is sent for it.
+# Every order sent is kept until we have left its room; then, for any whose shop went while we were still there (the
+# packets: packet_shop.Feed.gone_since), how long after we were in the shop it went goes to the server, beside the order
+# (shop_closed_s: the Buyers tab; owner, 2026-12-13). A shop that goes after we left isn't seen: nothing is sent for it.
 _SENT_HERE = []   # (the order's seen_at, the shop owner's account, time_ns we were in the shop from, channel, room)
 
 
@@ -211,11 +196,9 @@ def watch_close(order):
     return t0
 
 
-# A shop that closes the moment we've looked into it is gone before any buyer gets there (owner, 2026-12-15, order 5482, its
-# shop closed 0.12 s after mini-5-13 was in it: "anything like it where we see the shop close before we left the room and it
-# closed within 1 second of us being in it, we should just cancel the buy order instead of following through on it"). Told
-# after the room (report_closes), it came a minute or two late: the buyer was there after 7 s. So each order's own thread
-# looks for its shop's close for that first second and tells the server at once.
+# A shop that closes within a second of our looking into it is gone before any buyer gets there: its order is cancelled
+# (owner, 2026-12-15, OWNER_DECISIONS 247). report_closes tells it only after the room, a minute or two later, and a buyer
+# can be there after 7 s: so each order's own thread looks for that close for the first second and tells the server at once.
 CLOSED_AT_ONCE_S = 1.0   # central_server.CANCEL_CLOSED_S: a close this soon cancels the order
 CLOSE_LAG_S = 1.0        # ... looked for this much longer: the sweep reads the packets between its steps
 
@@ -279,7 +262,7 @@ def report_closes(log=print):
             try:
                 sync_client.post(sync_client.load_config(), "/api/orders/closed", body, timeout=SEND_TIMEOUT_S)
                 _log({"closes": closes})
-            except Exception as e:   # noqa: BLE001  (a note on the Buyers tab only: not sent again)
+            except Exception as e:   # noqa: BLE001  (a Buyers tab note, or a cancel not told at once: not sent again)
                 _log({"closes_failed": closes, "error": f"{type(e).__name__}: {e}"})
         threading.Thread(target=go, daemon=True).start()
     return closes
@@ -287,7 +270,7 @@ def report_closes(log=print):
 
 # ---------- the money account: watch, claim, report ----------
 def start_polling():
-    """Ask the server every POLL_S whether orders wait (a background thread; pending() reads the answer)."""
+    """Keep asking the server whether orders wait (a background thread; pending() reads the answer)."""
     if _state["polling"] or not is_money() or not sync_client.configured():
         return
     _state["polling"] = True
@@ -295,8 +278,6 @@ def start_polling():
     threading.Thread(target=resend_unreported, daemon=True).start()   # (results a stopped runner never sent)
 
     def ask(first=False):
-        # (owner, 2026-10-15: "we need order polls to always work": a short timeout and quick tries again, so one slow
-        # request or a server restart (a 502 for ~1 s while desk1 deploys) costs a second, not a 10 s poll)
         last = None
         hold = 0 if first or _state["open"] else HOLD_S   # (orders waiting: asked every POLL_S, to see them go)
         for attempt in range(POLL_TRIES):
@@ -317,7 +298,8 @@ def start_polling():
             return
         _warn(f"couldn't ask the server for orders, {POLL_TRIES} tries ({type(last).__name__}: {last})")
 
-    ask(first=True)   # (the first answer now: the 2026-10-12 test order waited a whole walk to room 1, 59 s, for the thread's)
+    ask(first=True)   # (the first answer now: left to the thread it can come just after we set off, and the order waits a
+    #                   whole walk to room 1: 59 s, 2026-10-12)
 
     def loop():
         while True:
@@ -338,8 +320,8 @@ def wait(timeout):
 
 def _for_me():
     """The pending count's ?account=: this money account's own orders (for_account) count for it; racing (two buyers,
-    no shop) also &race=1&machine=: an order the other buyer claimed still counts while this one can race for it
-    (owner, 2026-10-14: order 334, desk1's poll dropped to 0 when desk2 claimed it and desk1 never went)."""
+    no shop) also &race=1&machine=: an order the other buyer claimed still counts while this one can race for it, or the
+    poll drops to 0 at that claim and this one never goes (order 334, 2026-10-14)."""
     import money_swap
     import traders
     from urllib.parse import quote
@@ -373,7 +355,7 @@ def noticed_note():
     return f" (the poll saw it {time.time() - since:.2f}s ago)" if since else ""
 
 
-LATER = []   # batches claimed during a trip that it doesn't take (room_crawler.more_here): the next trips, _serve_orders
+LATER = []   # batches claimed during a trip that it doesn't take (room_crawler.more_here): the next trips, serve_orders
 
 CANCELLED = {}         # {order id: why}: the orders of our trips the server cancelled on the way (watch_cancel)
 CANCEL_WATCH_S = 10    # a trip's orders are watched this long: the buyer is in the shop ~7 s after it's off
@@ -387,7 +369,7 @@ def cancelled(order):
 def watch_cancel(batch):
     """As a trip starts: hear from the server, in the background, the moment one of its orders is cancelled
     (central_server.cancelled_orders holds the answer until then), so the trip can turn back (room_mover.order_trip asks
-    cancelled() before each step: a dict, no wait). No answer, or a server from before it: the trip goes on as before."""
+    cancelled() before each step: a dict, no wait). No answer: the trip goes on."""
     ids = [o["id"] for o in batch if isinstance(o.get("id"), int)]
 
     def go():
@@ -407,11 +389,11 @@ def watch_cancel(batch):
 
 
 def claim(shop=None):
-    """The next trip's orders: the oldest open one and the others in its channel and room ([] if none). Orders older
-    than max_age_s() are reported "skipped" (so they don't stay open) and the next batch claimed. None claimed by a
-    money account that doesn't take the orders now (two money accounts: money_swap.serves_orders).
+    """The next trip's orders: the open ones of the channel and room the server picks (central_server.claim_orders; [] if
+    none). Orders older than max_age_s() are reported "skipped" (so they don't stay open) and the next batch claimed.
+    None claimed by an account that doesn't take orders now (_serves).
     shop: {"channel", "room", "seller"}: that shop's open orders only (room_crawler.more_here, the buyer in it), one
-    try. A server from before 2026-12-07 doesn't know it and answers as for any claim: the caller checks."""
+    try. The caller checks that what it got is from there."""
     if not _serves():
         return []
     while True:
@@ -453,14 +435,14 @@ def claim(shop=None):
 def report(batch, results, passing=False, to_account=None, units=None, release=False, retry=False):
     """results: {order id: text}. passing: this account couldn't afford them and leaves them to the other buyer (two
     buyers, neither the shop: the orders stay open for it; central_server.order_results). Returns {order id (str):
-    [machines that have passed it]} for passed orders ({} otherwise, or if the server couldn't be told). release: we
-    can't afford them: open again for any account that can (central_server._goes_to). retry: our own trip was cut short
-    (a restart, an error) before it could look: open again for every account, this one too (central_server.order_results;
-    owner, 2026-12-06: "orders are never just dropped randomly ... after the restart the buyer should be going for it").
-    A retry is also sent as a release, so a server from before retry still opens it again, for the other accounts."""
+    [machines that have passed it]} for orders passed or open again ({} otherwise, or if the server couldn't be told).
+    release: not got, the offer maybe still up (still_open): open again for any account that can take it
+    (central_server._goes_to). retry: our own trip was cut short (a restart, an error) before it could look: open again
+    for every account, this one too (owner, 2026-12-06: no order is dropped before someone went for it), and sent as a
+    release too, which the server takes it for after MAX_RETRIES."""
     extra = {**({"pass": True} if passing else {}), **({"to_account": to_account} if passing and to_account else {}),
              **({"release": True} if release or retry else {}), **({"retry": True} if retry else {})}
-    units = units or {}   # ({order id: units left}: a partly bought order's whole bundles handed on, 2026-10-15)
+    units = units or {}   # ({order id: units left}: a partly bought order's whole bundles handed on)
     body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra,
                              **({"units": units[o["id"]]} if o["id"] in units else {})) for o in batch],
             "machine": _cfg().get("machine")}   # (to_account: handed to that account, open for it only)
@@ -481,9 +463,8 @@ RESEND_DAYS = 7   # an order claimed this recently with no result sent is report
 
 def resend_unreported(log=print):
     """The orders this PC claimed whose result never reached the server, reported now from what logs/buys.jsonl says
-    (outcomes): a runner stopped between a buy and its report left the order claimed for good (audit 2026-11-29: order
-    257, bought 2026-11-28 04:24:54, its runner gone 30 s later). Run once as the money account starts polling. Returns
-    the order ids reported."""
+    (outcomes): a runner stopped between a buy and its report left the order claimed for good (order 257,
+    2026-11-28). Run once as the money account starts polling. Returns the order ids."""
     claimed, sent = {}, set()
     try:
         with open(ORDER_LOG, encoding="utf-8") as f:
@@ -509,21 +490,22 @@ def resend_unreported(log=print):
             left.append((o, made.astimezone().isoformat(timespec="seconds")))
     done = []
     for o, since in left:
-        res = outcomes([o], since)
-        cut = res[o["id"]].startswith("not seen") or still_open(res[o["id"]])
+        why = outcomes([o], since)[o["id"]]
+        unseen = why.startswith("not seen")
+        cut = unseen or still_open(why)
         if cut:   # (nothing in the buy log, or not got: the runner stopped before or during its trip, so nobody looked;
-            #  open again for every account, this one too: owner, 2026-12-06, order 1650 claimed 3 s before a restart and
-            #  closed "not seen" at the next start, the Black Yellow-Lined Shoes at 9,999 lost)
-            res = {o["id"]: f"open again: {('the runner stopped before its trip' if res[o['id']].startswith('not seen') else res[o['id']])}"}
-        if report([o], res, retry=cut) is not None:
+            #  open again for every account, this one too: owner, 2026-12-06, order 1650, claimed 3 s before a restart)
+            why = f"open again: {'the runner stopped before its trip' if unseen else why}"
+        if report([o], {o["id"]: why}, retry=cut) is not None:
             done.append(o["id"])
-            log(f"  order {o['id']} ({o.get('item_name')}): its result sent again: {res[o['id']]}")
+            log(f"  order {o['id']} ({o.get('item_name')}): its result sent again: {why}")
     return done
 
 
 def outcomes(batch, since):
     """{order id: what the money account's buyer did with it}, from logs/buys.jsonl since the trip started: "bought ..."
-    when it bought that seller's item at that price, else its last skip or outcome for it, else "not seen"."""
+    when a record of that order (none: of that seller's item, naming no order) is a buy, else its last skip or outcome
+    for it, else "not seen"."""
     import buyer
     recs = []
     try:
@@ -539,13 +521,13 @@ def outcomes(batch, since):
         pass
     out = {}
     for o in batch:
-        # (a record of another order's buy is never this one's: 2026-12-14 05:39, 11 Snowball orders in one shop, the
-        #  shop closed after 3 were bought and the 7 never tried were each reported "bought 4", the others' buys)
+        # (a record of another order's buy is never this one's: 7 orders never tried in a shop that closed were each
+        #  reported "bought 4", the others' buys, 2026-12-14)
         free = [r for r in recs if r.get("order_id") in (None, o["id"]) and r.get("test_order") in (None, o["id"])]
         mine = ([r for r in recs if r.get("test_order") == o["id"]]       # (a test order: its own record)
                 or [r for r in recs if r.get("order_id") == o["id"]]       # (the order's own buy: buy_order_now)
                 # (else that seller's item in the order's slot, then anywhere: two orders for the same item in one shop,
-                # 2026-10-13 orders 319/320, Bunny Ears in slots 7 and 8, were each reported "bought 2")
+                #  slots 7 and 8, were each reported "bought 2", 2026-10-13)
                 or [r for r in free if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]
                     and r.get("slot") == o.get("slot")]
                 or [r for r in free if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]])

@@ -1,6 +1,5 @@
-"""Which fair formulation fits best, by kind of item (owner, 2026-11-22: "re-assess with our improved data what fair
-formulation is most optimal ... split it by scrolls, nx, stars and clean equipments and all others ... test what is
-the best fit for the items first").
+"""Which fair formulation fits best, by kind of item: scrolls, NX, stars, clean equipment, all others (owner's
+question on the improved data, 2026-11-22).
 
 The fair price's job: say what the item sells for next. So each formulation is scored on every sale against the fair
 it gave just before that sale (only data from before it), by kind of item:
@@ -14,10 +13,9 @@ trend on 15-minute ticks. Tried here, one change at a time from today's, then th
     thin   what is added to S under 3 asks          alpha  the smoothing
 Chosen on the sales before SPLIT, reported on those after it (out of sample).
 
-    MM_DB=<snapshot> .venv-research/bin/python refit.py [out.pkl]
+    MM_DB=<snapshot> .venv-research/bin/python refit_groups.py [out.pkl]
 """
 import collections
-import itertools
 import multiprocessing
 import os
 import pickle

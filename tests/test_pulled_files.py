@@ -1,4 +1,4 @@
-"""The two files every PC pulls every 5 minutes (/api/feed, /api/equip-feed; owner, 2026-12-09: "Build it"): the server
+"""The two files every PC pulls every 5 minutes (/api/feed, /api/equip-feed; owner, 2026-12-09): the server
 answers 304 with no body when the PC holds its copy (sync_client.get_new sends the Last-Modified back), and the whole
 file again once the refresh rewrites it; sync_client asks for gzip and unpacks it (the website's Caddy compresses).
 A local server on a temp folder; ends with "FAILURES: n".
@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from conclude import conclude
 
 TMP = tempfile.mkdtemp(prefix="mm_pulled_")
 os.environ["MARKET_ROOT"] = TMP
@@ -47,7 +48,7 @@ for path, rel in (("/api/feed", "feed_web/items.json"), ("/api/equip-feed", "equ
     d, lm = sync_client.get_new(CFG, path, None)
     checks.append((f"{path}: the first pull, whole, with its stamp", (d["meta"]["snapshot_ms"], bool(lm)), (1, True)))
     checks.append((f"{path}: the same copy again: 304, nothing sent", sync_client.get_new(CFG, path, lm), (None, lm)))
-    write(rel, {"meta": {"snapshot_ms": 2}, "items": []}, 1_800_001_800)   # (the next refresh, 30 min on)
+    write(rel, {"meta": {"snapshot_ms": 2}, "items": []}, 1_800_001_800)   # (a later refresh, 30 min on)
     d2, lm2 = sync_client.get_new(CFG, path, lm)
     checks.append((f"{path}: rewritten: whole again, a new stamp", (d2["meta"]["snapshot_ms"], lm2 != lm), (2, True)))
     checks.append((f"{path}: get() as before", sync_client.get(CFG, path)["meta"]["snapshot_ms"], 2))
@@ -95,10 +96,4 @@ threading.Thread(target=gz.serve_forever, daemon=True).start()
 checks.append(("asks for gzip and unpacks it", sync_client.get({"server": f"http://127.0.0.1:{gz.server_address[1]}", "token": "t"},
                                                                "/x"), {"ok": 1}))
 
-fails = 0
-for name, got, want in checks:
-    ok = got == want
-    fails += not ok
-    print(("ok  " if ok else "FAIL") + f" {name}" + ("" if ok else f" | got {got!r} want {want!r}"))
-print(f"FAILURES: {fails}")
-sys.exit(1 if fails else 0)
+conclude(checks)

@@ -4,7 +4,6 @@ vs before it; and an NX-anchored index (mesos per NX) over time. Read-only.
     /Users/sallyliu/MapleMarket/.venv/bin/python research/deepdive/game_mechanics/drift_check.py
 """
 import sqlite3
-import numpy as np
 import pandas as pd
 
 DB = "file:/Users/sallyliu/MapleMarket/central/research.db?mode=ro"

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, '/Users/sallyliu/MapleMarket/research/deepdive/quotes_fairprice')
-from data import load, Book, next_visit_outcomes, OUT, T_TEST, T_END  # noqa: E402
+from data import load, Book, next_visit_outcomes, OUT, T_TEST  # noqa: E402
 from features import SalesHist  # noqa: E402
 
 pd.set_option('display.width', 250)

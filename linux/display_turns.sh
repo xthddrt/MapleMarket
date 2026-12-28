@@ -1,6 +1,5 @@
 #!/bin/bash
-# Two displays on this PC take turns on one Mysterium sign-in, 12 h each (owner, 2026-12-05, mini-1: "i will give you a new
-# account which you will later cycle 12h between the two. they share the same mysterium vpn access"). One sign-in in two
+# Two displays on this PC take turns on one Mysterium sign-in, 12 h each (owner, 2026-12-05, mini-1). One sign-in in two
 # tunnels at once breaks both (linux/vpn_netns.sh take), so only one of the two runs at a time. At each turn the one running
 # is stopped fully (its keeper, runner, upload, sandbox and X server), the sign-in moves to the other's tunnel, and the
 # other's runner and keeper start. Everything else stays each display's own (walled off, linux/new_display.sh): its
@@ -14,9 +13,9 @@
 #
 # Paused: display_turns_off.txt in the PC's checkout (~/MapleMarket): the timer's turns do nothing (one by hand still
 # passes). A PC that was off or logged out at a turn's time: no catch-up; the next turn on time.
-# Log: logs/display_turns.log in the PC's checkout. Exit: 0 passed (or paused); 1 not passed (the log says why); 2 usage.
+# Log: logs/display_turns.log in the PC's checkout. Exit: 0 passed (or paused); 1 not passed (why: log or stderr); 2 usage.
 set -u
-usage() { sed -n '8,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 A=${1:-}; B=${2:-}; shift 2 2>/dev/null || usage
 case "$A" in [5-9]|1[0-9]) ;; *) usage ;; esac
 case "$B" in [5-9]|1[0-9]) ;; *) usage ;; esac
@@ -42,15 +41,10 @@ mkdir -p "$MAIN/logs"
 say() { local l; l="$(date '+%F %T') $*"; echo "$l"; [ -n "$DRY" ] || echo "$l" >> "$LOG"; }
 do_() { if [ -n "$DRY" ]; then echo "  would: $*"; else "$@"; fi; }
 checkout() { python3 "$HERE/display_walls.py" checkout "$1" 2>/dev/null; }
-VPNS=
 vpn() {   # linux/vpn_netns.sh through sudo: whichever copy this PC's sudo allows (Mini-1 and Mini-2: only ~/MapleMarket's)
-    if [ -z "$VPNS" ]; then
-        local s; for s in "$MAIN/linux/vpn_netns.sh" "$HERE/vpn_netns.sh"; do
-            [ -x "$s" ] && sudo -n "$s" signed_in "$A" >/dev/null 2>&1 && { VPNS=$s; break; }
-        done
-        [ -n "$VPNS" ] || return 2
-    fi
-    sudo -n "$VPNS" "$@"
+    local s; for s in "$MAIN/linux/vpn_netns.sh" "$HERE/vpn_netns.sh"; do
+        [ -x "$s" ] && sudo -n "$s" signed_in "$A" >/dev/null 2>&1 && { sudo -n "$s" "$@"; return; }
+    done; return 2
 }
 holder() {   # the display whose tunnel holds the sign-in: A or B; "none" or "both" otherwise; "?" when sudo can't tell
     local a b; a=$(vpn signed_in "$A" 2>/dev/null) || { echo "?"; return; }; b=$(vpn signed_in "$B" 2>/dev/null) || { echo "?"; return; }
@@ -182,10 +176,9 @@ else
         { say "the sign-in didn't move to mm$TO (exit $rc): :$TO not started; :$FROM is stopped"; exit 1; }
 fi
 
-# -- 3. :TO's runner, then its keeper (the runner's log says who started it: not one of the keeper's unplanned restarts on
-#    the PCs tab)
-#    (9>&-: not this turn's lock; the runner and keeper inherited it and held it for their whole turn, so the next turn
-#    found "another turn is passing now", mini-1 2026-12-05 11:39)
+# -- 3. :TO's runner, then its keeper (the runner's log says who started it: "by the 12 h turn")
+#    (9>&-: not this turn's lock: they would hold it for their whole turn, and the next one would find "another turn is
+#    passing now", mini-1 2026-12-05)
 t=$(date +%H%M%S)
 [ -n "$DRY" ] || echo "=== $(date '+%F %T') display turns: :$TO's turn begins" >> "$CT/logs/own_display_run.log"
 do_ systemd-run --user --scope -q --unit="mm$TO-runner-turn$t" bash -c \

@@ -1,4 +1,4 @@
-import json, pandas as pd, numpy as np, sqlite3
+import json, pandas as pd
 R='/Users/sallyliu/MapleMarket'
 o=[json.loads(l) for l in open(f'{R}/logs/orders.jsonl')]
 rows=[]

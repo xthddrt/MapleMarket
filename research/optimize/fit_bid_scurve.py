@@ -5,10 +5,10 @@ Why and how, step by step: research/optimize/DEVIATION_SCURVE.md.
     <repo>/.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png
         --fresh   first: the server's data now (deploy/fetch_central.py), frozen as the research snapshot
                   (refresh_scalp.py --freeze-only), and its asks (quote_book.py --pkl-only --incremental: only what's new); without it, the snapshot as is
-        --chart   the 1% points, the fitted curves and what they buy, as a picture
+        --chart   the points, the fitted curves and what they buy, as a picture
         --ceiling 0.80   the cap: never a bid over it (owner, 2026-11-27); --floor-stackable / --floor-nonstackable only
                          start the fit since then (the floors are fitted)
-        --min-fair-stackable 2500 --min-fair-nonstackable 100000          (fit only right of the divot; the defaults)
+        --min-fair-stackable 2500 --min-fair-nonstackable 100000          (fit only right of the divot; default 0: every lot)
         --out     the numbers, the points and the shares bought as JSON
     It ends with the line to put into review/deviation.html (const CURVE = ...).
 
@@ -25,15 +25,13 @@ Why and how, step by step: research/optimize/DEVIATION_SCURVE.md.
     first seen; the quarter by the item's units), each against the Fair tab's fair just before it (fair_simple); each
     lot weighs its mesos at fair, units x fair (the price paid would make the bargains count less).
   - Kinds: stackable (the game's stack limit over 1; stars and bullets not, one set a slot) and non-stackable.
-  - The fit: the owner sets the ceiling and each kind's floor (at or under the kind's lowest 1% point, checked here);
-    the half-way fair and the steepness minimize the mesos-weighted 1% quantile (pinball) loss over every lot of the
-    kind: the curve that best buys the cheapest 1% of its mesos (owner: "the entire curve is to optimize mesoweighed 1%
-    curve minimal deviation"). Not fitted to the points: the points are for looking (and for the floor check).
-  - The points: the mesos-weighted 1% every 0.05 decade of fair (a Gaussian window in log fair, widened only where
-    thin), their 16-84% range by resampling items.
-On the 2026-11-19 11:59 snapshot (2026-11-11 to 11-19): stackable (138 stat scrolls) half-way 19,976, steepness 0.93,
-buys 0.93% of its mesos; non-stackable (291 NX, 8 stars) 78,801, 0.67, 0.95%. Read-only, apart from --fresh's refresh of
-central/ (central.db, research.db) and the caches.
+  - The fit minimizes the mesos-weighted quantile (pinball) loss at SHARE over every lot of the kind: the curve that best
+    buys the cheapest SHARE of its mesos (the owner's aim). Not fitted to the points: they are for looking.
+  - The points: the mesos-weighted SHARE quantile every 0.05 decade of fair (a Gaussian window in log fair, widened only
+    where thin), their 16-84% range by resampling items.
+On the 2026-11-19 11:59 snapshot (2026-11-11 to 11-19), by fit() at 1%: stackable (138 stat scrolls) half-way 19,976,
+steepness 0.93, buys 0.93% of its mesos; non-stackable (291 NX, 8 stars) 78,801, 0.67, 0.95%. Read-only, apart from
+--fresh's refresh of central/ (central.db, research.db) and the caches.
 """
 import argparse
 import json
@@ -57,10 +55,10 @@ import mm_paths                 # noqa: E402
 
 CEILING = 0.80                                        # the owner's (2026-11-26; 0.75 on 11-19), both kinds
 FLOOR = {"stackable": 0.20, "non-stackable": 0.50}    # the owner's (2026-11-26; stackable 0.25 on 11-19)
-# fit only on lots at or over this fair: the owner, 2026-11-26, "cut it off at the bottom of the divot so all left of it is
-# just not used as fitting data" (the points left of it are still drawn, and the curve still buys there)
-MIN_FAIR = {"stackable": 0, "non-stackable": 0}   # (since 2026-11-27 the fit under the cap takes every lot: 0 = no cutoff;
-#  it was 2,500 / 100,000, "cut it off at the bottom of the divot", for the fits with the floors set by hand)
+# fit only on lots at or over this fair (the points left of it are still drawn, and the curve still buys there). 0: every
+# lot, since the fit under the cap (2026-11-27); 2,500 / 100,000, the bottom of the divot, for the fits with the floors
+# set by hand (owner, 2026-11-26)
+MIN_FAIR = {"stackable": 0, "non-stackable": 0}
 SHARE = 0.02                    # the cheapest 2% of the mesos (owner, 2026-11-27: "we will run the 2% fit"; 1.5% that
                                 #  morning, 1% until then)
 OFFER_SHARE = 0.25              # an item's offers below fair: its cheapest quarter (by units)
@@ -147,7 +145,7 @@ def load(db):
 
 
 def points(d, rng, boot=BOOT):
-    """The mesos-weighted 1% points of a kind: log10 fair, the 1% point, the window's mesos, the 16-84% range."""
+    """The mesos-weighted SHARE points of a kind: log10 fair, the point, the window's mesos, the 16-84% range."""
     d = d.sort_values("x")
     x, r, w = d.x.values, d.r.values, d.w.values
     keys, kinv = np.unique(d.key.values, return_inverse=True)
@@ -176,9 +174,8 @@ def points(d, rng, boot=BOOT):
 
 def fit_capped(x, r, w, cap, starts):
     """(floor, top, log10 half-way, steepness, loss) minimizing the mesos-weighted pinball loss at SHARE of the bid we run,
-    min(cap, S): every number of the S fitted for the capped curve (owner, 2026-11-27: "i like the fit of C: fit with the
-    cap in the fit. at 2%"; research/optimize/scurve_cap_fit.py: fitting freely then capping, or dropping the lots over the
-    cap first, fit worse)."""
+    min(cap, S): every number of the S fitted for the capped curve (owner, 2026-11-27; research/optimize/scurve_cap_fit.py:
+    fitting freely then capping, or dropping the lots over the cap first, fit worse)."""
     ws = w / w.sum()
 
     def loss(th):
@@ -192,8 +189,8 @@ def fit_capped(x, r, w, cap, starts):
 
 
 def fit(x, r, w, lo, hi):
-    """(log10 half-way, steepness) minimizing the mesos-weighted pinball loss at SHARE: the curve whose cheapest-1%-of-
-    mesos line fits best (a 1% quantile regression with the floor and ceiling fixed)."""
+    """(log10 half-way, steepness) minimizing the mesos-weighted pinball loss at SHARE: a quantile regression with
+    the floor and ceiling fixed."""
     ws = w / w.sum()
 
     def loss(th):

@@ -1,5 +1,5 @@
-"""The server's scans, listings and sales of any window and any items, kept in a local database (owner, 2026-12-09:
-"so we don't have to pull all each time"; "dont limit me"): GET /api/rows (market_rows.py), the rows put in as they come.
+"""The server's scans, listings and sales of any window and any items (GET /api/rows, market_rows.py), kept in a local
+database, so that not everything is pulled each time (owner, 2026-12-09).
 
     .venv/bin/python tools/fetch_rows.py <local.db> --from <time> [--to <time>] [--items id,id,...] [--config <file>]
 
@@ -15,8 +15,8 @@ whole each run, /api/reference), and fetches (one row a run: its window, items, 
 version, whether it ended). A run makes its window as the server holds it now, for its items: every read it sends is
 put in again whole for those items, and the local reads of the window the server no longer has lose those items' rows
 (and the read itself, when no items were named). So a window fetched again, or one that overlaps an earlier, is never
-counted twice, and the database grows by what is new. A run cut off keeps the reads that came whole, says so and exits
-1: a run again puts it right.
+counted twice. A run cut off keeps the reads up to its last commit (one about every 50,000 rows), says so and exits 1:
+a run again puts it right.
 """
 import argparse
 import datetime as dt
@@ -143,7 +143,7 @@ def fetch(cfg, path, lo, hi, items=None, timeout=600, log=print):
     except (OSError, ValueError, EOFError) as e:   # (the connection dropped, or a line or the gzip cut in two)
         err = f"{type(e).__name__}: {e}"
     if end is None:
-        db.execute("ROLLBACK")   # (the read being put in when it was cut off: the reads before it stay, whole)
+        db.execute("ROLLBACK")   # (back to the last commit: the reads before it stay, whole)
         db.execute("BEGIN")
     else:
         a, b = lo / JD_MS + 2440587.5, hi / JD_MS + 2440587.5

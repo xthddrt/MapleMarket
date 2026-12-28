@@ -1,9 +1,9 @@
-"""The equipment buy trigger, checked by eye (owner, 2026-12-09: "pull up the top 50 variants with atleast 1 sale in the
-last 7 days and 3 identical sales in its history. and show me plots of its sales and quotes and our fair ... where i can
-click a radio box and comment if i think we should have bought something").
+"""The equipment buy trigger, checked by eye (owner, 2026-12-09: the top 50 variants, their sales, quotes and
+our fair, to mark where we should have bought).
 
   variant  an equipment copy's item, stats and slots left (equip_feed.copy_key); its identical sales: other sellers'
-  top 50   by the mesos of its identical sales in the last 7 days, with 1+ there and 3+ in all the data
+  top 50   by the mesos of its identical sales in the last 7 days, with 1+ there and 3+ in all the data; with
+           --fair-table also the top 50 by its fair
   replay   the real refresh (research/lean/sales_fair.py) brought up hour by hour over the last DAYS days, as
            research/four_metrics/replay_equip.py: each hour's table (equip_feed.json, what a PC holds) gives the
            variant's line (equip_feed.price: fair, our list price, bid) and judges every other seller's copy listed in
@@ -34,7 +34,7 @@ SALES = """
 SELECT x.item_id, x.unit_price, julianday(x.seen_at), l.stats, l.serial, x.seller FROM sales x LEFT JOIN listings l
 ON l.id = x.listing_id WHERE x.unit_price > 0 AND l.stats IS NOT NULL"""
 TOP, MIN_SALES = 50, 3
-LINE = 0.875   # the live buy line (low_offers.LINE)
+LINE = 0.875   # the buy line live then (now pricing.BUY_LINE)
 
 
 def bid1(p):
@@ -49,11 +49,11 @@ def main():
     opt = lambda name, d: type(d)(args[args.index(name) + 1]) if name in args else d   # noqa: E731
     src, work, out_json = args[:3]
     show = opt("--show", 14.0)
-    days = opt("--days", show)   # (owner, 2026-12-09: "i want it to be for the entire timeline")
+    days = opt("--days", show)   # (the whole time shown; owner, 2026-12-09)
     fair_table = opt("--fair-table", "")   # (a table as of the end: also the top 50 by its fair; owner, 2026-12-09)
     db = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
     end = db.execute("SELECT julianday(MAX(scanned_at)) FROM scans").fetchone()[0]
-    if show <= 0:   # (--show 0: from the data's first hour; owner, 2026-12-09: "the buy logic for the entire time period")
+    if show <= 0:   # (--show 0: from the data's first hour; owner, 2026-12-09)
         show = days = (math.floor((end - db.execute("SELECT julianday(MIN(scanned_at)) FROM scans").fetchone()[0]) * 24) - 1) / 24   # (an hour after the first scan: the job needs one)
     equip = {i for (i,) in db.execute("SELECT item_id FROM game_items WHERE category = 'Equip' AND COALESCE(is_cash, 0) = 0")}
     names = dict(db.execute("SELECT item_id, name FROM game_items"))
@@ -143,13 +143,13 @@ def main():
             if (sk, price) in seen:   # (each copy at each price once: its first reading)
                 continue
             seen.add((sk, price))
-            ok, why, p = EF.decide(table, item, stats, price, seller, serial, now_ms=SF.jd_ms(jd))
+            ok, why, p = EF.decide(table, item, stats, price, seller, serial, now_ms=t)
             if ok and not BR.lot_pays(False, p["sell"], price):
                 ok, why = False, f"brings {BR.list_profit(p['sell'], price):,.0f} at our list, under {BR.MIN_PROFIT:,}"
             # proposal 1 (2026-12-09): the bid without the cheapest-unsold-copy cap, under the 12.5% line
             one = (p is not None and (p["sell"] >= EF.MIN_FAIR or EF.BASE_ANY_FAIR.get(item) == ck(stats))
                    and BR.lot_pays(False, p["sell"], price) and price <= bid1(p))
-            pick[key]["offers"].append([SF.jd_ms(jd), price, bool(ok), why, sk, round(p["bid"]) if p else None]
+            pick[key]["offers"].append([t, price, bool(ok), why, sk, round(p["bid"]) if p else None]
                                        + ([p["stood"] and round(p["stood"]), round(p["sell"]), round(p["chance"], 4)] if p else [None] * 3)
                                        + [low, int(one) + int(one and low is not None and price > LINE * low)])
         if k % 12 == 0 or k == len(edges) - 2:

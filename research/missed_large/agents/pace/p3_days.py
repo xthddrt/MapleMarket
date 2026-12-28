@@ -23,11 +23,9 @@ def sh(q, flag, mes=False):
     return 100 * (sum(d["ep"] for d in q if d[flag]) / sum(d["ep"] for d in q) if mes else sum(d[flag] for d in q) / len(q))
 print("A. PER DAY (CST). scr = scrapers active; /1000 = deals per 1,000 first reads of a shop; un = read unsold, bt = bought (% by count / by mesos)")
 print("   day                 scr  first reads | ALL n  /1000   un c/m    bt c/m | LARGE n     M  /1000   un c/m    bt c/m | top3 share of large M | bt M without top 3 | bought given ordered (large, c/m)")
-rows = {}
 for s in segs:
     q = [d for d in X if d["seg"] == s]; b = sorted([d for d in q if d["big"]], key=lambda d: -d["ep"]); M = sum(d["ep"] for d in b); rest = b[3:]
     o = [d for d in b if d["unsold"]]
-    rows[s] = (len(q), sh(q, "unsold"), sh(b, "got", True), len(b), M)
     print(f"   {s:19s} {st.mean(eff[s]):4.1f} {fr[s]:6d} | {len(q):4d} {1000*len(q)/fr[s]:5.1f}  {sh(q,'unsold'):3.0f}/{sh(q,'unsold',1):3.0f}  {sh(q,'got'):3.0f}/{sh(q,'got',1):3.0f} | {len(b):3d} {M/1e6:6.1f} {1000*len(b)/fr[s]:5.2f}  {sh(b,'unsold'):3.0f}/{sh(b,'unsold',1):3.0f}  {sh(b,'got'):3.0f}/{sh(b,'got',1):3.0f} | {100*sum(d['ep'] for d in b[:3])/M:3.0f}% | {sh(rest,'got',1):3.0f}% | {sh(o,'got'):3.0f}/{sh(o,'got',1):3.0f} (n {len(o)})")
 print("\n   the three largest deals of each day (M, kind, item, price / fair, what happened):")
 for s in segs:

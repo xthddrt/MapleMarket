@@ -1,9 +1,9 @@
 """Skeptic checks of P2 + speed term in the evaluator's replay (copied as sim2 with swap failures and market drift)."""
-import sys, os, itertools, math, copy
+import sys, os, itertools, copy
 sys.dont_write_bytecode = True
 E = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, E); sys.path.insert(1, os.path.join(os.path.dirname(E), 'evaluate'))
-import numpy as np, pandas as pd
+import pandas as pd
 from multiprocessing import Pool
 from sim2 import prep, arrivals, simulate
 import rules as R
@@ -11,13 +11,13 @@ NL = 5
 NSEED = int(sys.argv[1]) if len(sys.argv) > 1 else 16
 
 
-def scaled(rule, f):          # the rule sees NX/scroll hours multiplied by f (lag and oracle)
+def scaled(rule, f):          # the rule sees the lag NX/scroll hours multiplied by f (not the oracle ones)
     def r(kind, F, p, q, ctx):
-        c = dict(ctx); c['h_nx_lag'] *= f; c['h_sc_lag'] *= f; c['h_nx'] *= 1; return rule(kind, F, p, q, c)
+        c = dict(ctx); c['h_nx_lag'] *= f; c['h_sc_lag'] *= f; return rule(kind, F, p, q, c)
     return r
 
 
-def p2_kind(kind_speed=True):
+def p2_kind():
     """P2 + speed, but each kind scaled by its own speed (scroll: h_sc_lag / 5.83)."""
     def r(kind, F, p, q, ctx):
         S = 1.0 if ctx['s'] == 1 else 1.72

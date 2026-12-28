@@ -1,7 +1,5 @@
-"""Every item and equipment variant with 1+ identical sale, bought by one line alone, and what the next sales paid (owner,
-2026-12-21: "lets run a backtest on all items. if we just had .8* fair floor and removed chance, credible low and identical
-sales factors, and also the new-item cut. but kept the .97*list - min profit and we evaluated it using the average of the
-next 3 identical sales (if we have that, if we don't use 2, or 1, if none call it not sold)").
+"""Every item and equipment variant with 1+ identical sale, bought by one line alone (owner, 2026-12-21), and what the
+next 3 identical sales paid (2 or 1 when that is all, none: not sold).
 
   list  the lower of the sales median and the quotes median / premium, refit every 15 minutes (:05 :20 :35 :50) on what
         had been read by then (fair_formula's medians; no palette floor of an NX piece)
@@ -16,7 +14,7 @@ stores' and the blocked seller's offers.
 
     systemd-run --user --scope -p MemoryMax=3G .venv/bin/python research/simple_bid/run.py <out.json>     (the tape: tools/market_tape.py)
 """
-import collections, json, math, os, sys, time
+import json, math, os, sys, time
 
 import numpy as np
 
@@ -96,19 +94,17 @@ def main(out):
     print(f"{len(sg):,} sales, {len(qg):,} quotes kept ({time.time() - t0:.0f} s)", flush=True)
     st, sl, sit, ssel = s["t"][ks], s["lp"][ks], s["item"][ks], seller_s[ks]
     sq = np.maximum(np.asarray(S0["quantity"])[ps][ks], 1)
-    sid = np.asarray(s["id"])[ks]
-    # only the quotes of groups with a sale that could leave the profit
-    o = np.lexsort((st, sg)); sg, st, sl, sit, ssel, sq, sid = (a[o] for a in (sg, st, sl, sit, ssel, sq, sid))
+    # only the quotes of groups with a sale
+    o = np.lexsort((st, sg)); sg, st, sl, sit, ssel, sq = (a[o] for a in (sg, st, sl, sit, ssel, sq))
     G, a, n = np.unique(sg, return_index=True, return_counts=True)
     keep = np.isin(qg, G)
     qi = np.flatnonzero(kq)[keep]; qg = qg[keep]
     o = np.lexsort((q["id"][qi], q["t"][qi], qg)); qi, qg = qi[o], qg[o]
     qt, ql, qid, qsc = q["t"][qi], q["lp"][qi], q["id"][qi].astype(np.int64), q["scan_id"][qi].astype(np.int64) - 1
-    qx = qexp[qi]; qit = q["item"][qi]
+    qx = qexp[qi]
     qsel, qacc = np.asarray(sc["seller"])[qsc], np.asarray(sc["seller_id"])[qsc]
     del q, s, lasting
     qa, qb = np.searchsorted(qg, G, "left"), np.searchsorted(qg, G, "right")
-    first_item = {}
     o = np.argsort(st, kind="stable")
     ui, fi = np.unique(sit[o], return_index=True)
     first_item = dict(zip(ui.tolist(), st[o][fi].tolist()))
@@ -193,7 +189,7 @@ def main(out):
             fs = first_item[it]; fs = fs if fs > data0 + P.NEW_DATA_DAYS else None
             share = P.new_share(kind, fs * 864e5 if fs else None, t * 864e5)
             Lq, Lb = int(L["quantity"][qid[j] - 1]), max(1, int(L["bundle_size"][qid[j] - 1]))
-            units = max(Lb, Lq // Lb * Lb) if kind in ("Use", "Etc", "Scroll") and max(Lq, Lb) > 0 else 1
+            units = max(Lb, Lq // Lb * Lb) if kind in ("Use", "Etc", "Scroll") else 1
             rows.append({"g": g, "item": it, "name": inf[0], "kind": kind, "ck": None, "lid": int(qid[j]), "t": float(t), "each": float(each), "units": int(units),
                          "S": 10 ** float(S[c]), "Q": Q and 10 ** (Q - prem), "lower": lower, "ns": float(Nof[k]), "nq": float(nq or 0), "n": k, "age": float(t - gt[k - 1]),
                          "chance": ch, "cl": cl, "low": low, "nasks": len(by), "new": share, "first": float(t - first_item[it]), "seller": sellers[qsel[j]],
