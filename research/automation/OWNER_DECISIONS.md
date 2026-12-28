@@ -3866,3 +3866,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      - A trader's sales log with a broken line: only that line is lost, not every sale of the open store written again
        (store_policy.record_packet_sales).
      The server at once, each display from its next start. tests/test_client_refresh.py, test_server_integrity.py, test_packet_buy.py.
+346. **The bigger cuts from the review of the whole code (2026-12-28, HOME-1).** Owner, shown what they were (the Windows and Mac code, the
+     retired swaps between our own accounts, the old price model, old copies on the server): "do all the bigger cuts". The code as it
+     was: commit bc4414e.
+     - Every PC is Linux: game_io/win.py and mac.py, account_recover.py, their setup files and every branch for them gone. What the game
+       under Wine needs of the Mac's stays (`_mac` pictures and font shapes, account_recover_mac.py).
+     - Swaps of stock and mesos between our accounts: money_swap.py, trade.py, the server's /api/money* and its swap plans gone. The
+       record of who was scraping when (money.db, activity) stays.
+     - The prices of before 2026-12-06: research/lean/fair.py, equip.py, fairmodel.py and every way to publish them from a PC gone.
+     - Switched-off features stay as they were (Sales and Quotes, Gear, the setup patrol, Scalp and Backtest, ...).

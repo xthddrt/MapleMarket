@@ -6,7 +6,7 @@ that run left.
 
 One process on the database itself (read-only, one read transaction: the server goes on writing): no copy of it, no
 upload. sales_fair.py has the rule, what is kept between runs and when it is all built again; the Deviation tab's rule is
-research/optimize/export_deviation.py's. fair.py and equip.py: the model before 2026-12-06, not run.
+research/optimize/export_deviation.py's.
 """
 import argparse
 import gc
@@ -91,8 +91,6 @@ if __name__ == "__main__":
     ap.add_argument("--state", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--whole", action="store_true", help="every sale read again from the first: only when the owner says so (the first run does it by itself)")
-    # (--drop-late: the model before's, does nothing now)
-    ap.add_argument("--drop-late", action="store_true", help="the owner's call: the rows left out (held.json's late) stay out")
     ap.add_argument("--feed", action="store_true", help="also the PCs' pricing feed, <out>/feed_web (a fresh one lets them buy)")
     ap.add_argument("--tabs", action="store_true", help="the Deviation and Equipment deviation tabs only, as asked for from their pages")
     a = ap.parse_args()

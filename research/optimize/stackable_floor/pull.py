@@ -4,7 +4,7 @@ APP = "/srv/market/refresh"
 for p in (APP + "/research/lean", APP + "/research/optimize", APP):
     sys.path.insert(0, p)
 import export_deviation as XD  # noqa
-import fair  # noqa
+import fair  # noqa  (research/lean/fair.py: commit bc4414e)
 BR = XD.BR
 DATA = "/srv/market/data"
 XD.FAIR = DATA + "/fair_web"

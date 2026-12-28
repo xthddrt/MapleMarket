@@ -163,7 +163,7 @@ async function start() {
   try { const d = await getJSON(`${API}/items`); S.meta = d.meta; S.items = withSlots(d.items); }
   catch (e) {
     $("#main").innerHTML = e.status === 404
-      ? `<div class="card">No fair price data on this server yet (research/optimize/refresh_scalp.py --push writes it).</div>`
+      ? `<div class="card">No fair price data on this server yet (its refresh writes it: deploy/setup_refresh_server.py).</div>`
       : `<div class="card"><p class="flag">Couldn't load the fair price data: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
     return;
   }

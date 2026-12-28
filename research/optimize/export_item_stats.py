@@ -2,7 +2,7 @@
 over strategy.BACKTEST_WINDOW as one run (the Backtest tab's run; the recent 12 h while the 24 h isn't measurable),
 unlimited slots. Written to central/item_stats.json; research/optimize/export_feed.py puts it into the pricing feed
 (net_24h, roi_24h per item) and the buyer applies strategy.BUY_FILTER_NET / BUY_FILTER_ROI with it.
-refresh_scalp.py --feed runs this once an hour (when the file is over STATS_EVERY_MIN old).
+Run by hand since 2026-12-06 (hourly before).
 
     .venv-research/Scripts/python.exe research/optimize/export_item_stats.py
 """

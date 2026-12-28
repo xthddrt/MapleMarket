@@ -231,10 +231,8 @@ Fair price (`review/fair.html`), Variants (`variants.py`), PCs (`review/pcs.html
   (`central_server.GEAR_ON`; OWNER_DECISIONS 339). Their links hidden: Deviation (`/deviation`) and Equipment
   (`/equip-deviation`), refreshed only when asked for from their pages. Backtest and Scalp are retired (`/backtest` and
   `/scalp` go to `/fair`).
-- **Don't run the PC refreshes of before**: `refresh_tabs.cmd` / `refresh_tabs.sh`, `refresh_scalp.py --fair` or
-  `--feed` with `--push`, and the feed, Fair and feed-backup tasks (`deploy/setup_*_task.cmd`) put the models of before
-  2026-12-06 over the live prices; `refresh_lean.sh` publishes `state.db`, the kept state of then, not the
-  `sales_fair.db` the server goes on from.
+- The prices of before 2026-12-06 and their refreshes run from a PC (`research/lean/fair.py` and `equip.py`, `refresh_tabs`,
+  `refresh_lean.sh`, the feed tasks) were taken out on 2026-12-28 (OWNER_DECISIONS 346; the code: commit bc4414e).
 
 ---
 

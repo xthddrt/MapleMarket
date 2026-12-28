@@ -1,8 +1,8 @@
 """The website's Equipment deviation tab (owner, 2026-11-17: a deviations page for equipment, with the std and the price vs
 fair multiple as the buy triggers), the buyer's equipment price table, and the Fair price tab's equipment factors and
 labels: one pass over the snapshot, identical-copy prices only (owner, 2026-11-24: only what the tab needs). Not live any
-more: research/lean/sales_fair.py makes the tab's and the buyer's files since 2026-12-06. Run by refresh_scalp.py --fair
-before the Fair export; deploy/push_backtest.py equip_deviation copies the tab's data to the server.
+more: research/lean/sales_fair.py makes the tab's and the buyer's files since 2026-12-06. Run by hand,
+before research/fairprice/export_fair.py.
 
     <repo>/.venv-research/bin/python research/optimize/export_equip_deviation.py [--out central/equip_deviation_web]
 

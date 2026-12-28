@@ -33,7 +33,7 @@ cross-validated on two time segments; compared with the production rule and the 
 
     MM_WORK=<frozen snapshot> .venv-research/Scripts/python research/optimize/mesos_filter.py build
     .venv-research/Scripts/python research/optimize/mesos_filter.py params [out.json]    (the feed's parameters: the
-        sale rates measured on the current snapshot, slowed by SLOW_CENTRAL, with THETA; refresh_scalp.py --feed writes
+        sale rates measured on the current snapshot, slowed by SLOW_CENTRAL, with THETA; refresh_scalp.py --feed wrote (until 2026-12-06)
         central/mesos_filter_params.json about hourly; research/optimize/mesos_filter_params.json is the committed fallback)
 """
 import heapq

@@ -36,7 +36,7 @@ def fair(P, s, w, m, f):
 def items(parts, repo):
     """{kind: (parts dict, log price, mesos, t, live fair)} of every item sale with 3+ before it."""
     sys.path[:0] = [repo, "/home/bob/MapleMarket/research/lean"]
-    import trade_items, fairmodel as M
+    import trade_items, fairmodel as M   # (research/lean/fairmodel.py: commit bc4414e)
     out, groups = {}, {}
     for item, d in parts.items():
         g = d["group"]; groups[g] = groups.get(g, 0) + 1

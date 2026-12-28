@@ -144,7 +144,7 @@ def item_records(db):
 def tradeable_ids(db, etc=False):
     """{item_id: "stat scroll" | "NX" | "stars"} of the items we trade, from a database's game_items, the not-traded ones
     included (one we hold must still be known by name). etc=True: every Etc and Use item too ("etc", is_etc), as the
-    buy list and the store's names need; the old fair model (research/lean/fair.py, not run) goes without them."""
+    buy list and the store's names need."""
     out = {}
     for item_id, is_cash, sub, untradeable in db.execute(
             "SELECT item_id, is_cash, sub_category, untradeable FROM game_items"):

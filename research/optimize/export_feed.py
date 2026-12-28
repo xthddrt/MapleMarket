@@ -2,8 +2,7 @@
 and sigma, the buy limit by the settled rule and the stock limit, from the newest snapshot.
 
     <repo>/.venv-research/Scripts/python <repo>/research/optimize/export_feed.py [--out central/feed_web]
-(research/optimize/refresh_scalp.py --feed runs it every 15 minutes on desk1, after fetching and rebuilding the fair
-events, and pushes it; the central server serves it at GET /api/feed with the PCs' upload token.)
+(The feed until 2026-12-06; the server makes its own since, research/lean/feed.py.)
 
 The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change them without asking):
   buy any offer at or below  buy_limit = min(fair x 10^(-b x sigma), fair x (1 - strategy.MIN_EDGE))  (b per kind:
@@ -42,7 +41,7 @@ from trade_items import NX_LIKE, RECHARGE  # noqa: E402
 OUT = os.path.join(mm_paths.WORK, "feed_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "feed_web")
 VOL_MIN_COVER_H = 6.0   # engine.volume_at's default (cfg vol_min_cover_h)
 STATS = os.path.join(mm_paths.REPO, "central", "item_stats.json")   # research/optimize/export_item_stats.py
-MF_PARAMS = os.path.join(mm_paths.REPO, "central", "mesos_filter_params.json")        # refresh_scalp.py --feed, ~hourly
+MF_PARAMS = os.path.join(mm_paths.REPO, "central", "mesos_filter_params.json")        # (made hourly then)
 MF_DEFAULT = os.path.join(mm_paths.REPO, "research", "optimize", "mesos_filter_params.json")   # committed fallback
 MF_MAX_AGE_H = 24        # older than this: the committed parameters instead
 

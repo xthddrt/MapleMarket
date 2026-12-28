@@ -79,7 +79,7 @@ BUY_FILTER_NET = None              # was 10_000
 BUY_FILTER_SLOT_GAIN = 5_000
 BUY_FILTER_ROI = None              # was 0.25
 BUY_FILTER_ROI_KIND = {}           # was {"equip piece": 0.50}
-STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (refresh_scalp.py --feed)
+STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (until 2026-12-06)
 STATS_MAX_AGE_MIN = 180            # the feed carries them only while their snapshot is at most this old
 MIN_ROI_KIND = {"equip piece": 0.50}   # owner, 2026-10-11: equipment pieces (every piece that isn't NX) are bought only
                                    #   at >= 50% ROI before fees: price <= (copy) fair / 1.5, on top of the other rules;

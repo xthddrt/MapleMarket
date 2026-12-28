@@ -89,8 +89,7 @@ tail -f logs/crawler.log          # in another terminal
 - `tools/record_display.py` records clicks, keys, focus and a screenshot a second on a display (`DISPLAY=:5`).
 
 ### The website PC's scheduled jobs
-None any more: the central server refreshes the Fair tab and the pricing feed itself (README.md, "The website's tabs", also names
-the old jobs that must not run). The research's own venv, `.venv-research`, is Python 3.12 (scipy 1.13.1 has no wheels for 3.13);
+None any more: the central server refreshes the Fair tab and the pricing feed itself (README.md, "The website's tabs"). The research's own venv, `.venv-research`, is Python 3.12 (scipy 1.13.1 has no wheels for 3.13);
 the SSH key `~/.ssh/maple-lightsail.pem` must be `chmod 600`.
 
 ## How the Linux backend works

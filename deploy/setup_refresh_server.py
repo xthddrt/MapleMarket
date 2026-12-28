@@ -16,10 +16,6 @@ by the request file's writing; owner, 2026-12-06), so no PC has to.
     python deploy/setup_refresh_server.py --revert   back to that code and to the state and Fair tab files the seed kept
                                                      beside (the timer's job stopped meanwhile, then one run; the website
                                                      restarted); the new ones kept beside in turn
-    python deploy/setup_refresh_server.py --publish STATE OUT   a lean refresh made on this PC (refresh_lean.sh) put on the
-                                                     website: the tabs' folders and the feed (only what changed is sent)
-                                                     and what it kept, so the server's own runs go on from it
-                                                     (out of date: see publish)
 
 One job: the lean refresh (research/lean/refresh.py --feed: only what is new is worked out), as the central server's own
 user on the database itself: no copy of it, no upload; what it keeps between runs is in /srv/market/lean. The feed is the
@@ -81,7 +77,7 @@ PathChanged={when}
 WantedBy=paths.target
 """
 LEAN, LOCK = "/srv/market/lean", "/srv/market/refresh.lock"
-STATE_FILE = "sales_fair.db"   # (the refresh's kept state, sales_fair.open_state; state.db was the model's before 2026-12-06)
+STATE_FILE = "sales_fair.db"   # (the refresh's kept state, sales_fair.open_state)
 TABS_DIR = "/srv/market/data/tabs_refresh"   # (review_server.TABS_DIR on the server)
 WEB, KEPT = "/srv/market/app", "/srv/market/kept"   # (push_server.APP; --backup's copies of the code, by time)
 REVERT_APP = ("equip_feed.py", "review/fair.html")   # (the website's files a model's switch changes: all --revert puts back of it)
@@ -218,38 +214,15 @@ def status():
        + "; ".join(f"echo '== {n}'; systemctl show {n}.service -p ActiveState -p Result -p ExecMainExitTimestamp; "
                    f"journalctl -u {n}.service -n 9 --no-pager -o cat" for n in JOBS)
        + "; echo '== the bid lines after each refresh (level_store.py, a process of the server at low priority)'; "
-         "journalctl -u market --since -70min --no-pager -o cat | grep 'lines gone on with' | tail -4"
-       + f"; echo '== feed log'; tail -3 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")
-
-
-def publish(state, out):
-    """A lean refresh made on this PC put on the website: its folders by rsync (push_backtest's: a hard-linked copy on the
-    server, only what changed sent, switched in whole) and its kept state, with the server's own job stopped meanwhile.
-    Not kept up since 2026-12-06: it sends state.db, the state of the model before, so the server's next run goes on from
-    its own STATE_FILE, not from what was sent. Without a deviation_web in OUT (only refresh.py --tabs makes it) it stops
-    there: fair_web and equip_deviation_web already replaced on the website, the timer left off."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import push_backtest as P
-    sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service")
-    for name in ("fair_web", "equip_deviation_web", "deviation_web", "feed_web"):
-        src = os.path.join(os.path.abspath(out), name)
-        if name == "feed_web" and not os.path.isfile(os.path.join(src, "items.json")):
-            continue   # (a refresh made without --feed)
-        if P._rsync(src, f"{P.DATA}/{name}", True):
-            sys.exit(f"push of {name} failed")
-    subprocess.run(["rsync", "-az", "--chown=market:market", "--rsync-path=sudo rsync", "-e", " ".join(SSH[:-1]),
-                    os.path.join(state, "state.db"), f"ubuntu@{HOST}:{LEAN}/state.db"], check=True)
-    sh(f"sudo rm -f {LEAN}/state.db-wal {LEAN}/state.db-shm; sudo systemctl start mm-refresh-fair.timer")
-    print("published: the Fair price, Deviation and Equipment deviation tabs, the pricing feed if made, and the kept state")
+         "journalctl -u market --since -70min --no-pager -o cat | grep 'lines gone on with' | tail -4")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--seed", nargs=2, metavar=("STATE", "OUT"))
-    ap.add_argument("--publish", nargs=2, metavar=("STATE", "OUT"))
     ap.add_argument("--backup", action="store_true")
     ap.add_argument("--revert", action="store_true")
     a = ap.parse_args()
     sys.exit(status() if a.status else backup() if a.backup else revert() if a.revert else seed(*a.seed) if a.seed
-             else publish(*a.publish) if a.publish else install())
+             else install())

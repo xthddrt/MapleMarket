@@ -1,5 +1,5 @@
 """Refresh the Scalp and Backtest tabs on the newest data, end to end, with no manual steps. That refresh is retired
-(owner, 2026-10-13): main() stops at once without --fair, --feed or --freeze-only, so server mode doesn't run either.
+(owner, 2026-10-13): main() stops at once without --freeze-only, so server mode doesn't run either.
 
 This PC (the default):
   1. fetch     deploy/fetch_central.py: a consistent copy of the server's database -> central/central.db
@@ -22,11 +22,8 @@ This PC (the default):
   4. export    research/optimize/export_scalp.py -> central/scalp_web, then research/backtest/export_web.py ->
                central/backtest_web (the same Scalp strategy on the latest 12 h); each written to a temporary
                folder, checked, then swapped in
-     then research/fairprice/export_fair.py -> central/fair_web (the Fair price tab: every item's history)
-  5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp fair
-  --fair: only the Fair price tab (fetch, freeze, quote events, equipment model, export fair, export deviation, push:
-  ~10-12 minutes); what refresh_tabs.cmd runs (owner, 2026-10-11: the Scalp and Backtest tabs take too
-  long; the Fair tab is what matters)
+  5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp
+  (--fair and --feed, the prices of before 2026-12-06: taken out 2026-12-28, commit bc4414e has them)
 
     <repo>/.venv/bin/python <repo>/research/optimize/refresh_scalp.py
         [--push] [--no-fetch]   (--no-fetch: freeze the central/central.db already here)
@@ -63,17 +60,14 @@ at a time: an flock on MM_WORK/refresh_scalp.lock (held while running, released 
 ends; the file itself stays). SIGTERM stops the running step and exits 143.
 """
 import argparse
+import fcntl
 import json
 import os
+import resource
 import signal
 import sqlite3
 import subprocess
 import sys
-try:
-    import fcntl          # macOS / Linux
-except ImportError:       # Windows (the desk PCs): msvcrt's lock on the same file instead
-    fcntl = None
-    import msvcrt
 import time
 from datetime import datetime
 
@@ -94,7 +88,6 @@ HARNESS = os.path.join(RESEARCH, "fairprice", "harness")
 BACKTEST = os.path.join(RESEARCH, "backtest")
 REQUIREMENTS = os.path.join(RESEARCH, "requirements.txt")
 TABLE_HOURS = (12, 24)                        # the fill tables the two windows use (strategy.WINDOWS)
-STATS_EVERY_MIN = 60   # --feed: the item stats (export_item_stats.py) about every hour (strategy.STATS_EVERY_MIN)
 SAME_DATA_SKIP = ("realpath", "lean")         # fingerprint fields that say where a copy is, not what is in it
 _to_file = True                               # this PC: the log file; server mode: stdout only (journald)
 
@@ -125,7 +118,7 @@ def log(msg):
 
 
 def _peak_mb(ru):
-    return ru.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)   # bytes on macOS, KiB on Linux
+    return ru.ru_maxrss / (1 << 10)
 
 
 def run(name, cmd, env=None):
@@ -137,12 +130,8 @@ def run(name, cmd, env=None):
     p = None
     try:
         p = subprocess.Popen(cmd, cwd=REPO, stdout=out or sys.stdout, stderr=subprocess.STDOUT, env=env)
-        if hasattr(os, "wait4"):
-            _, status, ru = os.wait4(p.pid, 0)       # (wait4: this child's own resource use)
-            p.returncode = os.waitstatus_to_exitcode(status)
-        else:                                    # Windows: no per-child resource use
-            p.wait()
-            ru = None
+        _, status, ru = os.wait4(p.pid, 0)       # (wait4: this child's own resource use)
+        p.returncode = os.waitstatus_to_exitcode(status)
     except BaseException:
         if p is not None and p.returncode is None:   # stopped while the step ran: stop the step too
             p.terminate()
@@ -157,7 +146,7 @@ def run(name, cmd, env=None):
             out.close()
     if p.returncode:
         raise RuntimeError(f"{name} failed (exit {p.returncode}); see {LOG if _to_file else 'the output above'}")
-    log(f"[{name}] done in {time.time() - t:.0f} s" + (f"; peak memory {_peak_mb(ru):.0f} MB" if ru else ""))
+    log(f"[{name}] done in {time.time() - t:.0f} s; peak memory {_peak_mb(ru):.0f} MB")
 
 
 def _connect_source(src):
@@ -189,26 +178,6 @@ def trim(db, keep_days):
         + (", ".join(f"{t} {n:,}" for t, n in gone.items() if n) or "nothing")
         + (f"; not trimmed (no rule yet): {', '.join(other)}" if other else ""))
     db.execute("VACUUM")
-
-
-LOCK_WAIT_S = 10 * 60   # how long freeze waits for research.db to be let go (Windows: a file open elsewhere can't be renamed)
-
-
-def _replace_waiting(a, b, wait_s=LOCK_WAIT_S):
-    """os.replace(a, b), waiting while Windows says the file is in use (a reader holds it open: the money account's
-    store search reads research.db for a few minutes after a store opens, store.space_chances; the feed failed on it
-    5 times by 2026-10-16). PermissionError after wait_s."""
-    end, told = time.time() + wait_s, False
-    while True:
-        try:
-            return os.replace(a, b)
-        except PermissionError:
-            if time.time() >= end:
-                raise
-            if not told:
-                log(f"[freeze] {os.path.basename(a)} is in use by another program: waiting (up to {wait_s // 60} min)")
-                told = True
-            time.sleep(5)
 
 
 def freeze(src, dst, keep_prev=True, keep_days=None):
@@ -246,7 +215,7 @@ def freeze(src, dst, keep_prev=True, keep_days=None):
             f"as it is; {time.time() - t:.0f} s")
         return cur_fp["last_scan"]
     if keep_prev and os.path.exists(dst):
-        _replace_waiting(dst, prev)
+        os.replace(dst, prev)
     for side in (dst + "-wal", dst + "-shm", dst + "-journal"):   # the old file's, if any (the new one has none)
         if os.path.exists(side):
             os.remove(side)
@@ -300,35 +269,15 @@ class Locked(Exception):
     pass
 
 
-def normal_priority():
-    """Windows: this process and the steps it starts at normal priority. Task Scheduler starts its tasks at priority 7,
-    below normal: beside the game and the runner every step took about twice as long (owner, 2026-10-15: the feed as
-    fast as possible; quote_events 212 s in the task, 131 s at normal). The steps inherit it."""
-    if os.name != "nt":
-        return
-    try:
-        import ctypes
-        ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x20)   # (this process, NORMAL_PRIORITY_CLASS)
-    except Exception:   # noqa: BLE001  (slower, not wrong)
-        pass
-
-
 def take_lock():
     """The refresh's lock: an exclusive flock on a file kept open for the whole run (the kernel releases it however
     the process ends; the file is never deleted, so there is no stale lock to take over). Returns the open file."""
     fh = open(LOCK, "a+")
     try:
-        if fcntl:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        else:
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)   # (the first byte; released when the process ends)
-    except (BlockingIOError if fcntl else OSError):
-        try:
-            fh.seek(0)
-            pid = fh.read().strip()
-        except OSError:   # (Windows: the locked byte can't be read)
-            pid = ""
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.seek(0)
+        pid = fh.read().strip()
         fh.close()
         raise Locked(pid or "?")
     fh.seek(0)
@@ -358,26 +307,11 @@ def main(argv=None):
                                                     "(default 3)")
     ap.add_argument("--force", action="store_true", help="server mode: refresh even if the source is unchanged")
     ap.add_argument("--no-lean", action="store_true", help="server mode: full caches (MM_LEAN unset; more memory)")
-    ap.add_argument("--feed", action="store_true", help="only the pricing feed (fetch, freeze, fair events, "
-                                                         "research/optimize/export_feed.py; with --push: copied to the "
-                                                         "server's /api/feed): run every 15 minutes on desk1")
-    ap.add_argument("--fair", action="store_true", help="only the Fair price tab (fetch, freeze, fair events, "
-                                                         "research/fairprice/export_fair.py; with --push: copied to the "
-                                                         "server): what refresh_tabs.cmd runs")
-    ap.add_argument("--equip-every", type=float, default=0, metavar="MIN",
-                    help="--fair: run the equipment model only when its last run is older than MIN minutes (default 0: "
-                         "every time). Between runs the Fair tab keeps the factors of the copies it priced; copies read "
-                         "since wait for the next run, and the Equipment deviation tab stays as it was (owner, 2026-11-22: "
-                         "the refresh in a minute; the model is 5 of its 12)")
     ap.add_argument("--freeze-only", action="store_true", help=argparse.SUPPRESS)   # (the refresh's own freeze step)
-    ap.add_argument("--wait-lock", type=float, default=0, metavar="MIN",
-                    help="another refresh running: wait up to MIN minutes for it to finish (default: stop at once); "
-                         "the 6-hourly Fair tab task waits for the 15-minute feed run (deploy/setup_fair_task.cmd)")
     args = ap.parse_args(argv)
-    if not (args.fair or args.feed or args.freeze_only):
+    if not args.freeze_only:
         # (the Scalp and Backtest tabs are retired: owner, 2026-10-13)
-        print("refresh_scalp: the Scalp and Backtest refresh is retired; --fair (the Fair price tab) and --feed (the "
-              "pricing feed) still run", flush=True)
+        print("refresh_scalp: the Scalp and Backtest refresh is retired", flush=True)
         return 0
     if args.freeze_only:
         _to_file = False
@@ -388,10 +322,6 @@ def main(argv=None):
         ap.error("--source-db (server mode) takes no --push / --no-fetch")
     if not server and (args.keep_days is not None or args.force or args.no_lean):
         ap.error("--keep-days / --force / --no-lean go with --source-db (server mode)")
-    if args.feed and server:
-        ap.error("--feed runs on a PC (it fetches the server's data): no --source-db")
-    if args.fair and (server or args.feed):
-        ap.error("--fair runs on a PC, on its own (no --source-db, no --feed)")
     if args.push and (args.out or args.backtest_out or mm_paths.WORK):
         # push_backtest.py copies central/scalp_web and central/backtest_web: an export elsewhere would push old data
         ap.error("--push copies central/scalp_web and central/backtest_web: it goes only with the default outputs "
@@ -404,18 +334,11 @@ def main(argv=None):
               else os.path.join(os.path.dirname(out), "backtest_web") if out else None)
     _to_file = not server
     os.makedirs(WORK, exist_ok=True)
-    normal_priority()
-    wait_end = time.time() + 60 * max(0.0, args.wait_lock)
-    while True:
-        try:
-            lock = take_lock()
-            break
-        except Locked as e:
-            if time.time() >= wait_end:
-                log(f"another refresh is running (pid {e}); stopping"
-                    + (f" (waited {args.wait_lock:g} min)" if args.wait_lock else ""))
-                return 2
-            time.sleep(30)   # (the feed run ends within ~10-20 min; the Fair tab's run waits its turn, owner 2026-10-15)
+    try:
+        lock = take_lock()
+    except Locked as e:
+        log(f"another refresh is running (pid {e}); stopping")
+        return 2
     signal.signal(signal.SIGTERM, _sigterm)
     t0 = time.time()
     log("=== refresh_scalp start" + (" (--push)" if args.push else "") + (" (--no-fetch)" if args.no_fetch else "")
@@ -429,7 +352,6 @@ def main(argv=None):
             env.pop("MM_LEAN", None)
         else:
             env["MM_LEAN"] = "1"
-    extras = None
     try:
         check_versions(env)
         if server:
@@ -447,96 +369,11 @@ def main(argv=None):
                            "--keep-days", f"{keep_days:g}"], env)
         else:
             central_db = os.path.join(CENTRAL, "central.db")
-            if not args.no_fetch:   # (--fair: only the rows added since the last fetch, into research.db too: 7-11 s)
-                run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")]
-                    + (["--delta", "--also", research_db] if args.fair else []), env)
-            sys.path.insert(0, os.path.join(REPO, "deploy"))
-            import fetch_central
-            if args.fair and os.path.exists(research_db) and fetch_central.same_rows(central_db, research_db):
-                log("[freeze] research.db holds central.db's rows already (the fetch brought it along): not copied")
-            else:
-                freeze(central_db, research_db)
-        # (the feed and the Fair tab: from the last build, only what's new built again (owner, 2026-10-15 / 10-17;
-        # quote_book.OVERLAP_H; anything that doesn't match builds it all); the other runs build it all)
-        qe_cmd = ([PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
-                  + (["--pkl-only"] if server or args.feed or args.fair else [])
-                  + (["--incremental"] if (args.feed or args.fair) and not server else []))
-        # (one after the other: beside the equipment model they took ~2.5 + 4.9 GB at once and the Fair tab's refresh
-        # was killed for memory with a scraper running, 2026-11-22)
-        run("quote_events", qe_cmd, env)
-        if not args.fair:
-            run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
-        if args.feed:   # the pricing feed only (the tabs stay as they were)
-            stats = os.path.join(CENTRAL, "item_stats.json")
-            extras, failed = None, []
-            if not os.path.exists(stats) or time.time() - os.path.getmtime(stats) > (STATS_EVERY_MIN - 5) * 60:
-                # about every hour: each item's NET / ROI over the last 24 h, for the buyer's filter (owner, 2026-10-11).
-                # Beside the export, not before it (owner, 2026-10-13: the feed as fast as possible): this feed uses the
-                # last hour's stats (export_feed.item_stats: within strategy.STATS_MAX_AGE_MIN), the next one these
-                def _extras():
-                    try:
-                        run("engine cache", [PY, "-c", f"import sys; sys.path.insert(0, {BACKTEST!r}); import engine; "
-                                                       "d = engine.load_data(use_cache=False); print(len(d['keys']), 'keys')"], env)
-                        path = run_table_path(env, 24)
-                        run("fill table T-24h", [PY, os.path.join(HERE, "fill_check.py"), "--cutoff-h-before-end", "24",
-                                                 "--no-pickle", "--out", path], env)
-                        run("item stats", [PY, os.path.join(HERE, "export_item_stats.py")], env)
-                    except Exception as e:   # noqa: BLE001  (raised after the feed is out)
-                        failed.append(e)
-                        return
-                    try:   # the buy rule's sale speeds, measured again (never stops the feed: the last good file stays)
-                        run("mesos filter params", [PY, os.path.join(HERE, "mesos_filter.py"), "params",
-                                                    os.path.join(CENTRAL, "mesos_filter_params.json")], env)
-                    except Exception as e:
-                        log(f"  (mesos filter params not refreshed: {e}; the feed uses the last good ones)")
-                import threading
-                extras = threading.Thread(target=_extras, name="feed extras")
-                extras.start()
-            run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
-            # (the Deviation tab: with the Fair tab, below)
-            if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
-            log(f"=== feed {'pushed' if args.push else 'made'} in {time.time() - t0:.0f} s"
-                + ("; the hourly item stats still running" if extras is not None and extras.is_alive() else ""))
-            if extras is not None:
-                extras.join()
-                if failed:
-                    raise failed[0]
-            log(f"=== feed done in {time.time() - t0:.0f} s")
-            return 0
-        if args.fair:   # the Fair price tab only (the Scalp and Backtest tabs stay as they were)
-            # the equipment step first (owner, 2026-11-17): its factors and labels for the Fair tab's equipment lines and
-            # Stat-adjusted switch, the Equipment deviation tab and the buyer's table, identical-copy prices only (~1 min,
-            # 0.9 GB since 2026-11-24); it never stops the Fair tab (without it the Fair export draws equipment as read)
-            equip = False
-            factors = os.path.join(CENTRAL, "equip_fair.pkl")
-            age = (time.time() - os.path.getmtime(factors)) / 60 if os.path.exists(factors) else None
-            whole = os.path.join(CENTRAL, "central.db.whole")   # (fetch_central: when the whole file was last copied)
-            # (not across a whole copy: it is fetched when rows changed in place, e.g. the server worked every sale out
-            #  again under new ids, 2026-11-22; the factors are by sale id)
-            since_whole = os.path.exists(factors) and (not os.path.exists(whole) or os.path.getmtime(factors) > os.path.getmtime(whole))
-            if (args.equip_every and age is not None and age < args.equip_every and since_whole
-                    and mm_paths.earlier_state(factors, mm_paths.fingerprint(research_db))):
-                log(f"[equipment model] its last run is {age:.0f} min old (--equip-every {args.equip_every:g}): kept; the "
-                    "copies read since have no factor yet")
-            else:
-                try:
-                    run("equipment model", [PY, os.path.join(HERE, "export_equip_deviation.py")], env)
-                    equip = True
-                except Exception as e:   # noqa: BLE001
-                    log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
-            run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
-            dev = False   # the Deviation tab (the last 24 h) on the Fair tab's lines just made; never stops the Fair tab
-            try:
-                run("export deviation", [PY, os.path.join(HERE, "export_deviation.py"), "--db", research_db], env)
-                dev = True
-            except Exception as e:   # noqa: BLE001
-                log(f"  (the Deviation tab not refreshed: {e})")
-            if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"] + (["equip_deviation"] if equip else [])
-                    + (["deviation"] if dev else []), env)
-            log(f"=== fair done in {time.time() - t0:.0f} s")
-            return 0
+            if not args.no_fetch:
+                run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")], env)
+            freeze(central_db, research_db)
+        run("quote_events", [PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")] + (["--pkl-only"] if server else []), env)
+        run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if not server:
             run("harness queries", [PY, "-c", f"import sys; sys.path.insert(0, {HARNESS!r}); import data, evaluate; "
                                               "evaluate.build_queries(data.load_events(), rebuild=True)"], env)
@@ -555,10 +392,8 @@ def main(argv=None):
             + (["--out", out] if out else []) + (["--swap", "link"] if server else []), env)
         run("export backtest", [PY, os.path.join(BACKTEST, "export_web.py")]
             + (["--out", bt_out] if bt_out else []) + (["--swap", "link"] if server else []), env)
-        run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")]   # the Fair price tab
-            + (["--out", os.path.join(os.path.dirname(out), "fair_web")] if out else []) + (["--swap", "link"] if server else []), env)
         if args.push:
-            run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "backtest", "scalp", "fair"], env)
+            run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "backtest", "scalp"], env)
         snap = mm_paths.fingerprint(research_db)
         if server:
             with open(STAMP + ".tmp", "w", encoding="utf-8") as fh:
@@ -567,11 +402,7 @@ def main(argv=None):
                            "out": os.path.realpath(out), "backtest_out": os.path.realpath(bt_out),
                            "finished": datetime.now().isoformat()}, fh)
             os.replace(STAMP + ".tmp", STAMP)
-        try:
-            import resource
-            peak = f"; this process's peak memory {_peak_mb(resource.getrusage(resource.RUSAGE_SELF)):.0f} MB"
-        except ImportError:   # Windows
-            peak = ""
+        peak = f"; this process's peak memory {_peak_mb(resource.getrusage(resource.RUSAGE_SELF)):.0f} MB"
         log(f"=== refresh_scalp done in {time.time() - t0:.0f} s; snapshot {snap['last_scan']}{peak}")
         return 0
     except SystemExit as e:   # SIGTERM (the running step was stopped too)
@@ -580,18 +411,8 @@ def main(argv=None):
         raise
     except Exception as e:   # noqa: BLE001  (any failure: say what, exit non-zero)
         log(f"=== refresh_scalp FAILED after {time.time() - t0:.0f} s: {type(e).__name__}: {e}")
-        try:   # (owner, 2026-10-12: a stopped feed is the most urgent problem: flagged at once, alerts.py)
-            if REPO not in sys.path:
-                sys.path.append(REPO)
-            import alerts
-            alerts.record("feed_failed", f"{'feed' if args.feed else 'refresh'} run failed: {type(e).__name__}: "
-                                         f"{str(e)[:150]} (research/optimize/refresh_scalp.log)")
-        except Exception:   # noqa: BLE001
-            pass
         return 1
     finally:
-        if extras is not None:   # (a failure after they started: they finish under the lock, as on success)
-            extras.join()
         lock.close()
 
 

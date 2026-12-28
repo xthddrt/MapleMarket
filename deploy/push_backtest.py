@@ -5,12 +5,11 @@
 
     python deploy/push_backtest.py                # backtest_web
     python deploy/push_backtest.py scalp          # scalp_web only
-    python deploy/push_backtest.py backtest scalp fair  # all three
     ... --force                                   # also over a folder that is a symlink there
 
 Only a folder that is a symlink there (what deploy/setup_scalp_server.py's refresh would make) is refused without --force.
-The live refresh's (deploy/setup_refresh_server.py: fair_web, feed_web, equip_deviation_web, deviation_web) are plain
-folders: a push of fair, feed, equip_deviation or deviation replaces them, live prices included, without asking.
+The live prices' folders (deploy/setup_refresh_server.py: fair_web, feed_web, equip_deviation_web, deviation_web) are the
+server's own: not pushed from a PC.
 """
 import argparse
 import os
@@ -25,13 +24,10 @@ KEY = os.path.expanduser(os.environ.get("MM_SSH_KEY") or os.path.join("~", ".ssh
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = "/srv/market/data"
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
-# Made by, in this order: research/backtest/export_web.py, research/optimize/export_scalp.py, research/fairprice/export_fair.py,
-# research/optimize/export_feed.py, deploy/export_spots.py, and in research/optimize refresh_factors.py,
-# export_deviation.py, export_equip_deviation.py
-FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web", "spots": "spots_web",
-           "factors": "factors_web", "deviation": "deviation_web", "equip_deviation": "equip_deviation_web"}
-MARKER = {"spots_web": ("index.json", "img"), "factors_web": ("factors.json", "."),
-          "deviation_web": ("quotes.json", "."), "equip_deviation_web": ("quotes.json", ".")}   # (the others: items.json and item/)
+# Made by, in this order: research/backtest/export_web.py, research/optimize/export_scalp.py, deploy/export_spots.py,
+# research/optimize/refresh_factors.py
+FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "spots": "spots_web", "factors": "factors_web"}
+MARKER = {"spots_web": ("index.json", "img"), "factors_web": ("factors.json", ".")}   # (the others: items.json and item/)
 
 
 def remote_script(d, tar, force=False):
@@ -75,7 +71,7 @@ def push(name, force=False):
     d = f"{DATA}/{name}"
     try:
         r = _rsync(src, d, force)
-    except Exception as e:   # noqa: BLE001  (no rsync here, e.g. Windows, or it failed: the tar copy)
+    except Exception as e:   # noqa: BLE001  (no rsync here, or it failed: the tar copy)
         print(f"rsync push of {name} not used ({type(e).__name__}: {e}): the tar copy", flush=True)
         r = _tar(src, name, d, force)
     if r == 3:

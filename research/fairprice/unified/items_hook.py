@@ -22,7 +22,7 @@ import numpy as np
 
 LEAN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lean")   # (this checkout's: live = its fair model. ASK_FAR, used in raw_fair below, is only in the fairmodel.py of fair.VERSION 5, commit 8b92be2)
 sys.path.insert(0, LEAN)
-import fairmodel as M  # noqa: E402
+import fairmodel as M  # noqa: E402  (it and fair.py: taken out of research/lean 2026-12-28; commit bc4414e has them)
 import fair as F  # noqa: E402
 
 PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2", "U3n", "U3", "B3n", "B3", "B5n", "B5", "c1", "c2", "A20", "live")

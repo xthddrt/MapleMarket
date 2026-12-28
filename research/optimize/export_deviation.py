@@ -1,8 +1,8 @@
 """The website's Deviation tab (owner, 2026-10-17): every distinct offer of the items we buy, the rechargeable stars and
 bullets and the owner's EXTRA_IDS (owner, 2026-11-19) seen in the last WINDOW_H hours, with how many standard deviations
 it is below fair and its ROI if bought and sold at our list price; and every sale of those items seen in the same hours,
-listed before or not ("sold": 1; owner, 2026-11-26). Run by refresh_scalp.py --fair right after the Fair export (its fair
-and sigma lines: central/fair_web); deploy/push_backtest.py deviation copies it to the server.
+listed before or not ("sold": 1; owner, 2026-11-26). The server's: research/lean/deviation.py, with this file's
+rule, rows and file. Run by itself: from the Fair tab's files in central/fair_web.
 
     <repo>/.venv-research/Scripts/python research/optimize/export_deviation.py [--out central/deviation_web] [--db research.db]
 

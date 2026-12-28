@@ -5,9 +5,7 @@
                             Never raises: an alert can't stop what it reports on.
 
 Each caller names its own kind. Some that need explaining: feed_stale (buyer.py: the feed is too old to buy with, on any
-PC), patch_check (a game update needs new packet numbers and the PC's Claude session couldn't be told: patch_check.py),
-feed_failed and double_count (refresh_scalp.py, the refresh before research/lean's: a run failed; it dropped a sale
-counted twice and carried on).
+PC), patch_check (a game update needs new packet numbers and the PC's Claude session couldn't be told: patch_check.py).
 """
 import collections
 import json
