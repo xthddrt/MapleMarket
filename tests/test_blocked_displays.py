@@ -38,8 +38,8 @@ checks.append(("20:00: the blocked mini-3.1, 9 and 10.3 don't take their turn", 
 checks.append(("04:00: the ones working beside them do", run(["mini-3-7", "mini-9-6", "mini-10-6"], NIGHT),
                {"mini-3-7": True, "mini-9-6": True, "mini-10-6": True}))
 checks.append(("20:00: mini-1's turn (slot 0) with :13 (slot 2) beside it, :12 (slot 1) rests; mini-2 has its turn, its finished one rests",
-               run(["Linux-A", "mini-1-12", "mini-1-13", "linux-B-6", "mini-2-14"], EVE),
-               {"Linux-A": True, "mini-1-12": False, "mini-1-13": True, "linux-B-6": True, "mini-2-14": False}))
+               run(["Linux-A", "mini-1-12", "mini-1-13", "mini-2-21", "mini-2-14"], EVE),
+               {"Linux-A": True, "mini-1-12": False, "mini-1-13": True, "mini-2-21": True, "mini-2-14": False}))
 checks.append(("mini-1's :9 and :11, deleted 2026-12-25 (no longer in its rotation): left alone, no turn",
                run(["mini-1-9", "mini-1-11"], EVE), {"mini-1-9": None, "mini-1-11": None}))
 checks.append(("one off the list the owner is signing in on: left alone, not stopped", run(["mini-2-15"], EVE), {"mini-2-15": None}))

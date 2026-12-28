@@ -740,6 +740,14 @@ checks.append(("work-1.2 is WORK's :8, built from nothing 2026-12-27 for a new a
 checks.append(("mini-2's new displays :19 and :16 (2026-12-25): mini-2.8 in slot 1 (4 AM to 8 PM), mini-2.9 in slot 2 (noon to 4 AM); mini-2.7 retired",
                ([(cs.PC_NAMES.get(m), m in cs.PCS_RETIRED, cs.mini_slot(m)) for m in ("mini-2-19", "mini-2-20", "mini-2-17")], cs.mini_of("mini-2.8")),
                ([("mini-2.8", False, 1), ("mini-2.9", False, 2), (None, True, None)], "mini-2")))
+checks.append(("mini-2's :15 (mini-2-21, no account yet) in slot 0 and set 1 (8 PM to noon), the deleted :6 (linux-B-6) retired (owner, 2026-12-27: "
+               "\"nothing is not set up with a scraper set\")",
+               ([(cs.PC_NAMES.get("mini-2-21"), cs.mini_slot("mini-2-21"), cs.scraper_set("mini-2-21"))],
+                "linux-B-6" in cs.PCS_RETIRED, cs.mini_slot("linux-B-6"), cs.scraper_set("linux-B-6"), cs.mini_of("mini-2.10")),
+               ([("mini-2.10", 0, 1)], True, None, None, "mini-2")))
+checks.append(("every 16 h rotation has three displays, none retired, no display in two slots",
+               [m for ms in cs.MINI_ROTATIONS.values() for m in ms if not m or m in cs.PCS_RETIRED]
+               + [m for ms in cs.MINI_ROTATIONS.values() for m in ms if sum(m in x for x in cs.MINI_ROTATIONS.values()) > 1], []))
 checks.append(("home-1's new :7 (machine linux-D, a new account, 2026-12-24): home-1-D, set 1; mini-2.8 (mini-2-19) set 2",
                (cs.PC_NAMES.get("linux-D"), cs.scraper_set("linux-D"), cs.scraper_set("mini-2-19"), cs.scraper_set("linux-B-7"), cs.mini_slot("linux-D")),
                ("home-1-D", 1, 2, None, 0)))
