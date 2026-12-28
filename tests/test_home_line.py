@@ -89,10 +89,10 @@ vpn_ip = ar.current_exit()
 checks.append(("current_exit: an allowed scraper doesn't ask its tunnel; a VPN display does and gets the tunnel's",
                (home_asked, home_ip == "203.0.113.9", status(), vpn_ip), (0, False, 1, "203.0.113.9")))
 ar._cfg, ar.subprocess.run = saved[:2]
-if saved[3] is None:
+if saved[2] is None:
     os.environ.pop("DISPLAY", None)
 else:
-    os.environ["DISPLAY"] = saved[3]
+    os.environ["DISPLAY"] = saved[2]
 
 for f in ("linux/sandbox.sh", "linux/new_display.sh", "linux/setup_own_display.sh"):
     r = subprocess.run(["bash", "-n", os.path.join(ROOT, f)], capture_output=True, text=True)
