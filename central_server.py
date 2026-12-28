@@ -1736,7 +1736,10 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-9": ("mini-9-9", "mini-9-6", "mini-9-8"),   # mini-9 (:5, machine mini-9-9 since 2026-12-27, a new account built from
     #   nothing: mini-9-5's account was blocked by Nexon 2026-12-21; owner: "delete that wayland and make me a new one"), mini-9.1, mini-9.3 (mini-9 :7 rebuilt 2026-12-21 on the owner's
     #   word as machine mini-9-8, the server refusing the old name; mini-9-7, mini-9.2, retired)
-    "mini-10": ("mini-10-10", "mini-10-6", None),   # mini-10.3 (mini-10 :10 since 2026-12-20, a new account: :5,
+    "mini-10": ("mini-10-10", "mini-10-6", "mini-10-12"),   # slot 2: mini-10.4 (mini-10 :12, machine mini-10-12, a new account
+    #   built from nothing 2026-12-25 in the empty third slot; owner: "delete that wayland and make me a new one", then
+    #   2026-12-27 "run scraper ... then update PC tab"). Before: mini-10.2 (mini-10 :11, mini-10-11, blocked 2026-12-22,
+    #   deleted 2026-12-25). Slot 0: mini-10.3 (mini-10 :10 since 2026-12-20, a new account: :5,
     #   machine mini-10-5, built 2026-12-17 for an account that didn't work ("the gmail wont work"), deleted that day,
     #   mini-10-5 in PCS_RETIRED; before it mini-10 :5 since 2026-12-17: :8, machine mini-10-8,
     #   its account permanently blocked by Nexon 2026-12-17 20:03 CST, deleted that night for a new account on :5; owner:
@@ -3776,6 +3779,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                            owner: "save it as mini-5.3" "to the pc tab")
     "mini-5-14": "mini-5.7",   # (mini-5 :13, built from nothing 2026-12-27 for hdhdgsh074's account: MINI_ROTATIONS' slot 2)
     "mini-7-8": "mini-7.3",   # (mini-7 :8, built from nothing 2026-12-27 for a new account: MINI_ROTATIONS' slot 2)
+    "mini-10-12": "mini-10.4",   # (mini-10 :12, built from nothing 2026-12-25 for a new account: MINI_ROTATIONS' slot 2)
     "mini-5-11": "mini-5.4",   # (mini-5 :11, built from nothing 2026-12-06 for a second account on mini-5; owner: "call this mini-5.4")
     "mini-5-12": "mini-5.5",   # (mini-5 :12, built from nothing 2026-12-10 for a new account in place of :10's crestendo168;
     #                            set 1 as :10 was; its account the owner's to add)
