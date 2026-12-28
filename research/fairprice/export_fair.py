@@ -2,7 +2,7 @@
 price (fair_simple) with its ±1 sigma band over the item's whole history, and every sale and quote seen.
 
     <repo>/.venv-research/Scripts/python <repo>/research/fairprice/export_fair.py [--out central/fair_web] [--step-min 10]
-(research/optimize/refresh_scalp.py runs it after the caches are rebuilt; deploy/push_backtest.py fair copies it.)
+(By hand only: the live Fair tab is made on the server by research/lean/refresh.py.)
 
 The fair line is causal (each point uses only what was known before its time), with no fitted constants. Prices are
 mesos per item, not logs. Writes (no seller names) items.json {"meta", "items"} and item/<key>.json in the Backtest/Scalp series format

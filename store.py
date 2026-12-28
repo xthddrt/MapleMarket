@@ -1950,7 +1950,7 @@ def reopen_here(hwnd, log=print):
 
 def ready_permit(hwnd):
     """The inventory opened on the Cash tab's first rows and the permit found there, the inventory LEFT OPEN:
-    (its anchor, the permit's slot) for try_open_here(ready=...), or None (not seen). A handover does this while the old
+    (its anchor, the permit's slot) for try_open_here(ready=...), or None (not seen). Done while the old
     store still stands, so once it's closed only the double-click is left (owner, 2026-10-16)."""
     inv = ensure_open(hwnd)
     if inv is None:
