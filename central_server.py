@@ -1697,7 +1697,8 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "work-1": ("richard-linux-6", "richard-linux-5", "richard-linux-7"),   # work-1.1.1, work-1.1, work-1.2 (WORK :6, :5 and :7,
     #   on the Minis' 16 h shifts from 2026-12-20, owner: "set it up so work-1 is just like mini with 3 scrapers and 16h shift")
     #   (owner, 2026-12-22: "all 3 that needs sign in and [work-1.2] please remove them as they are now defunct"; "also remove [mini-2.5]"; "[mini-5.6] also this one"; "[mini-3.3] also this one"; "[mini-7.2] also this one"; "[mini-10.2] also this one": work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2 and mini-10.2 off the tab, PCS_RETIRED)
-    #   (back the same day, 18:00: work-1.2 on a new account, assg39306; owner: "ok so this new one is assg39306 Gmail. add it to PC tab")
+    #   (back the same day, 18:00: work-1.2 on a new account; owner: "ok so this new one is [its Gmail]. add it to PC tab"; that one
+    #   blocked by Nexon 2026-12-26, :7 on another new account from 2026-12-27 18:10, owner: "run scraper on new display then update PC tab.")
     "mini-1": ("Linux-A", "mini-1-12", "mini-1-13"),   # mini-1, mini-1.3 (:12), mini-1.4 (:13): two new accounts' displays built
     #   from nothing 2026-12-25 in mini-1's two empty slots, :9 and :11 deleted for them (owner: "there should be two Wayland
     #   runners in mini-1 right now. create me a new display for both of them ... and delete the old displays"). Before: mini-1.1, mini-1.2 (mini-1.2 is :11 since 2026-12-22 (:10, mini-1-10, built and deleted that day before its sign-in, owner: "completely remove and delete this Wayland create me another one"), a new
@@ -3723,7 +3724,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "linux-home-2-F": "home-2-C", "linux-home-2-G": "home-2-D",   # (HOME-2 :7 and :10, built 2026-12-05 for the owner's
     #   6-display plan; scrapers: "both of these accounts are scrapers so get them up and running and make sure pc tab has
     #   them logged as home-2-C and D". The old linux-home-2-C, also "home-2-C", stays hidden below)
-    "richard-linux-7": "work-1.2",   # (WORK's :7, a new account each time; since 2026-12-22 18:00 assg39306, owner: "add it to PC tab")
+    "richard-linux-7": "work-1.2",   # (WORK's :7, a new account each time on the owner's override; the 5th since 2026-12-27 18:10)
     "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.1",   # (WORK's :6, icbc; its :5, a new account
     #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
     #   name work-1.2.1 and the existing runner here should be work-1.1.1")
