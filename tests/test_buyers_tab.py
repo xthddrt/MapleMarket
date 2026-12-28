@@ -656,6 +656,25 @@ try:
 finally:
     sr.grab, sr.capture_path = grab, cpath
 
+# ... and on the tab whoever of the buyers took them (order 8065, 2026-12-27: claimed by Brahma, logged out in the middle of
+# the trip; the room's picture was Counterfeits', and the tab said there was none)
+import central_server  # noqa: E402
+was = central_server.PC_SHOTS
+central_server.PC_SHOTS = tempfile.mkdtemp()
+try:
+    for m, n in (("linux-home-2-D", "190004_order8065_1_not_seen.jpg"), ("linux-home-2-H", "185959_order8065_1_x.jpg"),
+                 ("linux-home-2-H", "185959_order80651_1_x.jpg"), ("old-buyer", "120000_order7_1_x.jpg")):
+        os.makedirs(os.path.join(central_server.PC_SHOTS, m), exist_ok=True)
+        open(os.path.join(central_server.PC_SHOTS, m, n), "wb").close()
+    checks.append(("order_shots: every buyer's pictures of the order, the first taken first, no other order's; a PC no longer a "
+                   "buyer by the claim; none: an empty list",
+                   ([(s["account"], s["name"][:6]) for s in central_server.order_shots(8065, "linux-home-2-H")],
+                    [(s["machine"], s["account"]) for s in central_server.order_shots(7, "old-buyer")],
+                    central_server.order_shots(9, None)),
+                   ([("Brahma", "185959"), ("Counterfeits", "190004")], [("old-buyer", None)], [])))
+finally:
+    central_server.PC_SHOTS = was
+
 # the Trades rows the buy rule as it stands wouldn't take (owner, 2026-12-14: "Yes, filter them"): rule_skips by its
 # kind's minimum profit a unit, and an equipment copy by its identical sales on the buyers' table; view and edge_view leave
 # them out, a bought order stays

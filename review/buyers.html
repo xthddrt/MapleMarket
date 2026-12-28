@@ -48,6 +48,7 @@
   .chart .copy b { color: var(--muted); font-weight: 500; margin-right: 2px; } .chart .copy .up { color: var(--ok); } .chart .copy .down { color: var(--bad); }
   .shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .shots img { height: 160px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  .shots a { text-decoration: none; font-size: 12px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .v { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
   .v.ok { color: var(--ok); border-color: var(--ok); } .v.warn { color: var(--warn); border-color: var(--warn); }
@@ -468,9 +469,9 @@ async function drawChart(r) {
   }
   if (!$("chart-open") || openRow !== id || drawn(el, id)) return;
   if (c.error) { el.innerHTML = `<span class="err">${esc(c.error)}</span>`; return; }
-  const sh = c.shots || {}, src = n => `/api/buyers/shot?machine=${encodeURIComponent(sh.machine)}&name=${encodeURIComponent(n)}`;
+  const sh = c.shots || [], src = s => `/api/buyers/shot?machine=${encodeURIComponent(s.machine)}&name=${encodeURIComponent(s.name)}`;
   const missed = r.order != null && !["bought", "bought_part", "waiting", "on_trip"].includes(r.verdict);
-  const shots = (sh.names || []).length ? `<div class="shots">${sh.names.map(n => `<a href="${src(n)}" target="_blank" title="${esc(n)}"><img src="${src(n)}" alt="${esc(n)}" loading="lazy"></a>`).join("")}</div>`
+  const shots = sh.length ? `<div class="shots">${sh.map(s => `<a href="${src(s)}" target="_blank" title="${esc(s.name)}"><img src="${src(s)}" alt="${esc(s.name)}" loading="lazy"><span class="muted">${esc(s.account || s.machine)}</span></a>`).join("")}</div>`
     : missed ? `<div class="muted" style="margin-top:6px">No screenshots of this order (misses are shot from 2026-12-02 on, kept a week).</div>` : "";
   // (an equipment copy's exact stats: the game's base and its difference, slots left; owner, 2026-12-11: "when i click
   //  an item if its an equipment it gives me its exact stats. so base (+stats) slots left")

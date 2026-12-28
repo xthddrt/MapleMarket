@@ -1709,8 +1709,8 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   associated with it, and make a new one"; mini-1.2 is :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
-    "mini-2": ("mini-2-21", "mini-2-19", "mini-2-20"),   # mini-2.10 (:15, machine mini-2-21, built from nothing 2026-12-25, no account
-    #   yet; in slot 0 since 2026-12-27, owner: "nothing is not set up with a scraper set. so they should all be either 12h shift or
+    "mini-2": ("mini-2-21", "mini-2-19", "mini-2-20"),   # mini-2.10 (:15, machine mini-2-21, built from nothing 2026-12-25, its account
+    #   signed in 2026-12-28; in slot 0 since 2026-12-27, owner: "nothing is not set up with a scraper set. so they should all be either 12h shift or
     #   16h shifts"; :6, linux-B-6, mini-2, blocked by Nexon 2026-12-22 and deleted 2026-12-24, had it),
     #   mini-2.8 (:19), mini-2.9 (:16): two new accounts' displays built from
     #   nothing 2026-12-25, in the slots of the hours they run in; mini-2.7 (:17) deleted that day, its account dead. Before:
@@ -5155,6 +5155,22 @@ def post_pclog(body):
     return {"n": len(lines)}
 
 
+def order_shots(oid, claimed_by=None):
+    """A buy order's screenshots (buyer.miss_shot, sent by the buyer PCs as failure shots), in the order they were taken:
+    [{"machine", "account", "name"}]. Looked for with every buyer/seller, not only claimed_by: two go for an order worth a
+    race, and the one that got to the room isn't always the one that claimed it (owner, 2026-12-27, order 8065: Brahma
+    claimed it and was logged out at 7 PM in the middle of the trip, Counterfeits took the room's picture 4 s later, and the
+    tab said there was none)."""
+    out = []
+    for m in {**TRADE_MACHINES, **({claimed_by: None} if claimed_by and claimed_by not in TRADE_MACHINES else {})}:
+        try:
+            names = os.listdir(os.path.join(PC_SHOTS, _machine(m)))
+        except (OSError, ValueError):   # (no picture from it yet)
+            continue
+        out += [{"machine": m, "account": TRADE_MACHINES.get(m), "name": n} for n in names if f"_order{oid}_" in n]
+    return sorted(out, key=lambda s: s["name"])
+
+
 def store_pcshot(machine, name, data):
     """A failure screenshot from a PC: saved under pcshots/<machine>/<name>."""
     machine = _machine(machine)
@@ -6294,11 +6310,7 @@ def buyers_api(url):
                 out = buyers.chart(db, central, table, oid, lambda i: i in _equip_ids())
                 if out is None:
                     return {"error": "no such order"}
-                # (its screenshots, a miss's: buyer.miss_shot, sent by the buyer PC as failure shots)
-                m = db.execute("SELECT claimed_by FROM buy_orders WHERE id = ?", (oid,)).fetchone()[0]
-                d = os.path.join(PC_SHOTS, _machine(m)) if m else None
-                out["shots"] = {"machine": m, "names": sorted(n for n in (os.listdir(d) if d and os.path.isdir(d) else [])
-                                                               if f"_order{oid}_" in n)}
+                out["shots"] = order_shots(oid, db.execute("SELECT claimed_by FROM buy_orders WHERE id = ?", (oid,)).fetchone()[0])
                 return out
             finally:
                 central.close()
