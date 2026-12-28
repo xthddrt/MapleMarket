@@ -1529,7 +1529,7 @@ MINI_ROTATIONS = {   # (slots 0, 1, 2; beside each the displays' names on the PC
     "mini-6": ("mini-6-2", "mini-6", "mini-6-6"),   # mini-6.1 (:7), mini-6 (:5), mini-6.2 (:6)
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-8"),   # mini-7 (:5), mini-7.1 (:6), mini-7.3 (:8)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1 (:6), mini-8.2 (:7), mini-8.3 (:8)
-    "mini-9": ("mini-9-8", "mini-9-6", "mini-9-9"),   # mini-9.3 (:7, no account yet), mini-9.1 (:6), mini-9 (:5)
+    "mini-9": ("mini-9-8", "mini-9-6", "mini-9-9"),   # mini-9.3 (:7), mini-9.1 (:6), mini-9 (:5)
     "mini-10": ("mini-10-13", "mini-10-6", "mini-10-12"),   # mini-10.5 (:13, 2026-12-28, in place of :10, mini-10-10, blocked
     #   2026-12-21, deleted; owner: "for the blocked one, delete its display and make me a new one"), mini-10.1 (:6), mini-10.4 (:12)
 }
