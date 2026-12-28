@@ -3846,3 +3846,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      - linux/shift_follow.sh: a display starting its shift may take the sign-in of a down display the server names no shift for yet (the
        new one, before central_server.MINI_ROTATIONS lists it), as it did from one resting.
      Built so: mini-5 :13, machine mini-5-14 (mini-5's empty third slot, mini-5.6's), :12's sign-in borrowed. tests/test_display_walls.py.
+343. **All 4 held items bought at 0.97 x the smoothed blend (2026-12-27, HOME-2-NA).** Owner: "update the buy discount from .95 to .97
+     and .97* fair blend is what is the bid level for all 4 held items. push and deploy and update trader with it". The ring, the
+     scepter and GFA 60% from 0.95 (340, that morning) to 0.97, as the Work Gloves copy (0.97 since 298): pricing.HOLD_BID, HOLD_BIDS.
+     Where and how as 323: the server at once, each display from its next start. tests/test_hold_list_buy.py, pricing self-check.
