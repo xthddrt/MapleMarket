@@ -84,7 +84,7 @@ const PAGE = 500;   // rows a page: Prev / Next for the rest (owner, 2026-12-15)
 // (the order at the start: the most mesos sold in 7 days first, those with none by their newest sale; owner, 2026-12-23)
 const S = {items: [], meta: {}, sort: {k: "m7", dir: -1}, q: "", sold: true, view: [], sel: null, page: 0,
            ctx: false, log: false, robust: true, adj: false, rings: false, noEdge: true, range: null, cache: {}, item: null,
-           quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
+           quotesInRange: true, hollow: true};   // (chart.js: the scale takes in the offers too, not only the sales)
 KIND.s = "sold"; KIND.ours = "our sale";
 const n1 = v => v == null ? "–" : v.toLocaleString(undefined, {maximumFractionDigits: 1});
 const used = (n, h) => n == null ? (h == null ? "–" : `? <span class="muted">half ${n1(h)}</span>`) : h == null ? fmt(n) : `${fmt(n)} <span class="muted">half ${n1(h)}</span>`;
@@ -142,7 +142,9 @@ function rowsOf(d) {
 // our store would list one at its nearest sold variant's
 const fairNow = d => each(d.fair_now) + (d.offers_only ? ` <span class="muted" style="font-size:12px;font-weight:400">from offers alone${d.near ? `; our store would list one at ${each(d.near)}, its nearest sold variant's` : ""}</span>` : "");
 const LEGEND = d => `<div class="legend">
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>our buy</span>
+      ${OURS_LEGEND}
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sale of another seller</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
       <span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair</span>
       ${PAY_LEGEND}

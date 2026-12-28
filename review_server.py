@@ -703,6 +703,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return False
 
+    def mark_ours(self, d):
+        """The Fair tab's item with our own stores' sales marked (central_server's; a PC knows none)."""
+
     def do_GET(self):
         if not self.authorized():
             return
@@ -760,6 +763,7 @@ class Handler(BaseHTTPRequestHandler):
                 got = fair_item.assemble(FAIR, os.path.basename(path)[:-5], asks=False)   # (sales only: the Fair tab)
                 import level_store   # (the server's alone: a PC's Windows has no fcntl)
                 level_store.redrawn(os.path.join(os.path.dirname(os.path.abspath(FAIR)), "buy_level.db"), got)   # (OWNER_DECISIONS 331)
+                self.mark_ours(got)
                 if got is not None and days:
                     fair_item.trim(got, fair_item.since_for(got, days))
                 data = json.dumps(got, separators=(",", ":"), ensure_ascii=False).encode() if got is not None else None

@@ -4945,6 +4945,9 @@ class Handler(review_server.Handler):
             print(f"{path} refused: {type(e).__name__}: {e}", flush=True)   # the PC's log only shows "HTTP Error 400"
             self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
 
+    def mark_ours(self, d):
+        mark_our_sales(d)
+
     def do_GET(self):
         url = urlparse(self.path)
         if url.path not in EARLY:
@@ -5695,6 +5698,43 @@ def buy_level_api(query):
     return {"key": key, "ck": ck, "label": variants.label(ck) + f", {json.loads(ck)[1]} slots left" if ck and "|" not in key else None,
             "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or offered or {})), "pts": pts or [], "until": until, "now": now, "note": note,
             "ours": our_buys(iid, key if "|" in key else None), "held": held_now(iid, ck)}
+
+
+_OUR_SALES = {"by": None}   # ({item name: {the second it sold: [price each]}}: our_sales, read once)
+
+
+def our_sales():
+    """Every sale of our own stores by the item's name and the second it was seen, up to this server's start: the ones the Fair
+    tab's files got before the refresh marked ours itself ("o", sales_fair.run, 2026-12-21) are known by it."""
+    if _OUR_SALES["by"] is None:
+        by, db = {}, _central_ro()
+        try:
+            for who in trade_items.OUR_SELLERS:
+                for name, at, price, bundle in db.execute(
+                        "SELECT x.item_name, x.seen_at, x.unit_price, x.bundle_size FROM scans c CROSS JOIN sales x ON x.scan_id = c.id "
+                        "WHERE c.seller = ? COLLATE NOCASE", (who,)):
+                    if name and price and (t := _ms(at)):
+                        by.setdefault(name, {}).setdefault(t // 1000, []).extend((price, price / (bundle or 1)))
+        finally:
+            db.close()
+        _OUR_SALES["by"] = by
+    return _OUR_SALES["by"]
+
+
+def mark_our_sales(d):
+    """The Fair tab's item (fair_item.assemble's) with every sale of ours marked "o" in its flags, for the chart to draw it as ours
+    (owner, 2026-12-28, Mummy Mask's two of 12-18: "how come I don't see our sale? ... investigate and fix"). An equipment item's
+    prices are its typical copy's: there the second alone tells. In place."""
+    try:
+        got = our_sales().get(d.get("name")) if d else None
+        equip = got and int(d["key"]) in _equip_ids()
+    except (sqlite3.Error, ValueError):   # (the chart without the marks rather than not at all)
+        return
+    for s in d["sales"] if got else ():
+        if "o" not in s[9]:
+            near = [p for t in (s[0] // 1000, s[0] // 1000 + 1) for p in got.get(int(t), ())]   # (a julian day's rounding: a ms under the second)
+            if near and (equip or any(abs(p - s[3]) <= 1e-3 * p for p in near)):
+                s[9] += "o"
 
 
 def our_buys(iid, low_key=None):

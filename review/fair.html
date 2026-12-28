@@ -131,8 +131,9 @@ const legend = d => unsold(d) ? `<div class="legend">
       <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair from its offers alone${d.typical ? ", its typical copy's" : ""} ±1σ</span>
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
     </div>` : `<div class="legend">
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>our buy</span>
+      ${OURS_LEGEND}
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sale of another seller</span>
       <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair${S.meta.fair_model ? " " + esc(S.meta.fair_model) : ""} ±1σ</span>
       ${PAY_LEGEND}
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
@@ -336,7 +337,7 @@ async function showItem(key) {
     </div>
     <div class="stats">
       ${st("Fair now", each(r.fair))}${PAY_TILE}${st(`±1<span style="text-transform:none">σ</span> now`, r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`)}${st("Fair 24 h", chg(r.chg_24h))}
-      ${st(`Sales (${esc(rangeLabel)})`, `${fmt(sr.length)} · ${fmt(units)} u`)}${st(`Mesos (${esc(rangeLabel)})`, short(mesos || 0))}
+      ${st(`Sales (${esc(rangeLabel)})`, `${fmt(sr.length)} · ${fmt(units)} u${sr.some(oursSold) ? ` · ${fmt(sr.filter(oursSold).length)} ours` : ""}`)}${st(`Mesos (${esc(rangeLabel)})`, short(mesos || 0))}
       ${unsold(d) ? st(`Offers (${esc(rangeLabel)})`, `${fmt(d.q.filter(p => inR(p[0])).length)} of ${fmt(d.q.length)}${lastQ ? ` · last ${each(lastQ[1])} <span class="muted">${ago(lastQ[0])}</span>` : ""}`) : ""}${st("Median sale 24 h", each(r.med_24h))}${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}${st("First seen", when(r.first_seen))}
     </div>
     <div class="chartwrap" id="chart"></div>
