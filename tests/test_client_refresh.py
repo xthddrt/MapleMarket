@@ -1,4 +1,4 @@
-"""The 12-hour client restart (client_refresh, owner 2026-10-15): due once the client has run REFRESH_H hours; the restart
+"""The client restart (client_refresh, owner 2026-10-15; every 16 h since 2026-12-28): due once the client has run REFRESH_H hours; the restart
 goes through login.restart_or_stop with the 2-minute pause; a restart that couldn't be done isn't tried again for an
 hour. Offline: the client's start time and the restart stubbed."""
 import os
@@ -17,10 +17,10 @@ def check(name, got, want):
     checks.append((name, got, want))
 
 
-cr.client_started_at = lambda: time.time() - 11.9 * 3600
-check("11.9 h: not due", cr.due(), False)
-cr.client_started_at = lambda: time.time() - 12.1 * 3600
-check("12.1 h: due", cr.due(), True)
+cr.client_started_at = lambda: time.time() - 15.9 * 3600
+check("15.9 h, a Mini's whole shift: not due", cr.due(), False)
+cr.client_started_at = lambda: time.time() - 16.1 * 3600
+check("16.1 h: due", cr.due(), True)
 cr.client_started_at = lambda: None
 check("no game client found: not due", cr.due(), False)
 
@@ -32,7 +32,7 @@ def restarted(why, log=print, pause_s=0):
     raise login.GameRestarted(why)
 
 
-cr.client_started_at = lambda: time.time() - 12.5 * 3600
+cr.client_started_at = lambda: time.time() - 16.5 * 3600
 login.restart_or_stop = restarted
 try:
     cr.refresh(log=lambda *a: None)

@@ -389,11 +389,11 @@ except ValueError:
     res = "refused"
 checks.append(("game_items column names checked", (res, count("SELECT COUNT(*) FROM scans")), ("refused", 1)))
 # an older list (a PC that missed a patch's items: Brahma's 7,581 of 8,463, 2026-12-14) never replaces a newer one
+cs.state["rebuild"] = False
 older = cs.replace_reference({"table": "game_items", "columns": cols, "rows": [list(x) for x in gi[1:]]})
 checks.append(("game_items without an item we have: ours kept, said so, no rebuild",
                (older.get("kept", "")[:5], other.execute("SELECT * FROM game_items ORDER BY rowid").fetchall() == gi,
-                older["sales_rebuild"]), ("ours:", True, False)))
-cs.state["rebuild"] = False
+                cs.state["rebuild"]), ("ours:", True, False)))
 r = pc.sync()   # same contents: not sent (sync_state), and if it were, no rebuild
 cs.replace_reference({"table": "game_items", "columns": cols, "rows": [list(x) for x in gi]})
 checks.append(("same game_items again: no rebuild", (r[0], cs.state["rebuild"]), (0, False)))
@@ -402,13 +402,14 @@ q_equip = quantity()
 pc.db.execute("UPDATE game_items SET category = 'Etc' WHERE item_id = 2")
 pc.db.commit()
 r = pc.sync()
-flag = cs.state["rebuild"]
-stored = cs.DB.execute("SELECT version FROM sales_rules").fetchone()[0]
-checks.append(("game_items changed: sent, every sale to be worked out again (also after a restart first)",
-               (r[0], flag, stored != cs.rules_version()), (1, True, True)))
 cs.record_sales()
-checks.append(("...and the gloves, Etc now, sold on first sight as one bundle assumed (Equip: exactly one)",
-               (q_equip, quantity(), cs.DB.execute("SELECT version FROM sales_rules").fetchone()[0] == cs.rules_version()), ((0,), (1,), True)))
+kept = quantity()
+glove_scan = cs.DB.execute("SELECT scan_id FROM sales WHERE item_name = 'Work Gloves'").fetchone()[0]
+cs.DB.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (glove_scan,))   # (as a read that comes in now)
+cs.record_sales()
+checks.append(("game_items changed: sent, no rebuild, the sales before as they were; a read from now on follows it: the gloves, "
+               "Etc now, sold on first sight as one bundle assumed (Equip: exactly one)",
+               (r[0], cs.state["rebuild"], q_equip, kept, quantity()), (1, False, (0,), (0,), (1,))))
 other.close()
 
 # ---- M4 / L5 / L6: every verification flag published; unverified never shown as verified ----

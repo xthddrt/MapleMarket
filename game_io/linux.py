@@ -186,7 +186,7 @@ def _host_pid(pid):
         return host
     try:
         run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-        with open(f"{run}/maple-sandbox-{os.environ.get('DISPLAY', '')[1:2]}/pid") as f:
+        with open(f"{run}/maple-sandbox-{os.environ.get('DISPLAY', '').partition(':')[2].partition('.')[0]}/pid") as f:
             ns = os.readlink(f"/proc/{int(f.read())}/ns/pid")
     except (OSError, ValueError):
         return pid

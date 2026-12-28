@@ -3855,3 +3855,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      blend for those two items and decrease it to .95x for gfa" (taken as 1.00 x, 100%). The ring and the scepter from 0.97 (343) to 1.00,
      GFA 60% from 0.97 to 0.95, the Work Gloves copy stays at 0.97: pricing.HOLD_BID, HOLD_BIDS. Where and how as 323: the server at
      once, each display from its next start. tests/test_hold_list_buy.py, pricing self-check.
+345. **Four fixes from the review of the whole code (2026-12-28, HOME-1).** Owner, shown them: "1. game age display I thought we have 16 hour
+     shifts now. 2. ok sounds good I like this 3. ok sounds good 4. ok sounds good".
+     - The game restarted after 16 h of play, not 12 (client_refresh.REFRESH_H; 12 since 2026-10-15): a Mini's whole shift, so never in the
+       middle of one. Displays :10 to :19 couldn't tell their game's age (only the display's first digit was read, game_io/linux._host_pid):
+       on the Minis no restart ever came, on HOME-1 some came for nothing.
+     - A changed item list (a game update) never makes the server work out every sale again (central_server.replace_reference): the reads
+       from then on follow it, the sales before stay. Only MARKET_SALES_REBUILD=1 does.
+     - The PCs tab, opened after a while, shows its old picture with its true age and gets the new one within seconds (review/pcs.html).
+     - A trader's sales log with a broken line: only that line is lost, not every sale of the open store written again
+       (store_policy.record_packet_sales).
+     The server at once, each display from its next start. tests/test_client_refresh.py, test_server_integrity.py, test_packet_buy.py.

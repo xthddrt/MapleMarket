@@ -102,7 +102,7 @@ TABLES = ("crawls", "scans", "listings", "crawl_shops", "channel_log", "item_kin
 REFERENCE_TABLES = ("game_items", "nx_boxes", "nx_box_items")
 
 write_lock = threading.Lock()
-state = {"rebuild": True,      # work every sale out again (start_state, replace_reference)
+state = {"rebuild": True,      # work every sale out again (start_state)
          "last_retry": 0.0}    # when scans noted "error: ..." were last tried again
 
 
@@ -532,15 +532,14 @@ def table_hash(db, tbl):
 def replace_reference(body):
     """A reference table sent whole: replaced in one transaction, so a refused upload leaves it as it was (the
     BEGIN is ours: Python's sqlite3 opens no transaction for a DROP, which would commit at once). When game_items'
-    contents change, every sale is worked out again: sales take an item's category, type, NX price etc.
-    from it, and the Equip/Pet rule (an exact quantity) its category."""
+    contents change (a game update's items), the reads from then on follow them and the sales before stay as they are, as at a
+    start (start_state): every sale worked out again held up all uploads (14 min, 2026-12-09; owner, 2026-12-28)."""
     tbl, cols, rows = body["table"], body["columns"], body["rows"]
     if tbl not in REFERENCE_TABLES:
         raise ValueError("bad table")
     if (not cols or not all(isinstance(c, str) and IDENT.match(c) for c in cols)
             or len({c.lower() for c in cols}) != len(cols)):
         raise ValueError("bad column names")
-    changed = False
     with write_lock:
         db = DB
         if tbl == "game_items" and "item_id" in cols:
@@ -551,9 +550,7 @@ def replace_reference(body):
             have = ({r[0] for r in db.execute("SELECT item_id FROM game_items")} if db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_items'").fetchone() else set())
             if have - sent:
-                return {"ok": True, "rows": len(rows), "kept": f"ours: {len(have - sent)} of our items not in it",
-                        "sales_rebuild": False}
-        before = table_hash(db, tbl)
+                return {"ok": True, "rows": len(rows), "kept": f"ours: {len(have - sent)} of our items not in it"}
         db.execute("BEGIN")
         try:
             db.execute(f"DROP TABLE IF EXISTS {tbl}")
@@ -562,14 +559,11 @@ def replace_reference(body):
             if tbl == "game_items":
                 db.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
                 db.execute("CREATE INDEX IF NOT EXISTS idx_game_items_id ON game_items(item_id)")   # sales._game_info
-                changed = table_hash(db, tbl) != before
             db.commit()
         except Exception:
             db.rollback()   # the table as it was
             raise
-        if changed:
-            state["rebuild"] = True   # (at the worker's next round; lost if the server is restarted first)
-    return {"ok": True, "rows": len(rows), "sales_rebuild": changed}
+    return {"ok": True, "rows": len(rows)}
 
 
 def rules_version(db=None):

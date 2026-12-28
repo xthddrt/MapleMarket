@@ -1,6 +1,6 @@
 """client_refresh.py: the game client closed and started again every REFRESH_H hours of play (owner, 2026-10-15).
 
-The 12 hours count from the game client's own start (its process; owner: any restart, this one, a stuck-recovery or one
+The hours count from the game client's own start (its process; owner: any restart, this one, a stuck-recovery or one
 by hand, starts them again). Done only at a safe point: a scraper between rooms (room_mover.sweep, after any buy orders),
 a shop at its hourly check when it keeps its store another hour (money_swap.shop_loop: the store closed first; with three
 money accounts a shop is never restarted, OWNER_DECISIONS 28), never in a swap or an order trip. The restart is
@@ -12,7 +12,8 @@ import subprocess
 import sys
 import time
 
-REFRESH_H = 12.0
+REFRESH_H = 16.0       # a Mini's whole shift, so none in the middle of one (12 until 2026-12-28; owner: "I thought we have 16 hour
+#                        shifts now"; OWNER_DECISIONS 345)
 PAUSE_S = 120          # between closing the client and starting it again (owner, 2026-10-15)
 RETRY_AFTER_S = 3600   # a restart that couldn't be done (alerted): not tried again before this
 _state = {"failed_at": 0.0}
@@ -87,7 +88,7 @@ def refresh(log=print):
     it couldn't (alerted by account_recover; not tried again for RETRY_AFTER_S)."""
     import login
     h = age_h()
-    why = f"the game client has run {h:.1f} h (restarted every {REFRESH_H:g} h, owner 2026-10-15)"
+    why = f"the game client has run {h:.1f} h (restarted every {REFRESH_H:g} h)"
     if not login.restart_or_stop(why, log, pause_s=PAUSE_S):
         _state["failed_at"] = time.time()
         return False

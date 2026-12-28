@@ -121,7 +121,7 @@ def drop_in_a_row(now=None):
 def restart_client(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
     """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
     new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac. pause_s: a wait between
-    closing and starting again (client_refresh's 12-hour restart: 2 minutes). fresh: everything restarted before PLAY
+    closing and starting again (client_refresh's restart: 2 minutes). fresh: everything restarted before PLAY
     (Linux, the game's own display: the sandbox and the display; account_recover_mac.restart_everything). new_exit: the
     VPN tunnel connected again on the way (a moved exit, exit_drift). force: past the restart guard. Any restart while
     the VPN exit has moved (a stall, a lost connection) is done as that one: on a new exit, past the guard."""

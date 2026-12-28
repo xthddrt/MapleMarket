@@ -2954,9 +2954,9 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 _in_swap = money_swap.my_swap(money_swap._last.get("state") or {}) is not None
             except Exception:   # noqa: BLE001
                 _in_swap = False
-        if client_refresh.due() and not _in_swap:   # (every 12 h of the game client, owner 2026-10-15)
+        if client_refresh.due() and not _in_swap:   # (client_refresh.REFRESH_H of the game client)
             client_refresh.refresh(log)   # (login.GameRestarted: the runner's next turn; returns only if it couldn't)
-            log("  the 12-hour client restart couldn't be done (alerted): stopping this channel")
+            log("  the client restart couldn't be done (alerted): stopping this channel")
             return None
         if swap_on:
             # (the money accounts, money_swap.py: the heartbeat; a swap with us in it, or a new one when the shop policy

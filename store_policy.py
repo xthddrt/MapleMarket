@@ -371,28 +371,24 @@ def record_packet_sales(log=print):
     if not got or not got[1]:
         return []
     at = datetime.fromtimestamp(got[0] / 1e9).astimezone().isoformat(timespec="seconds")
-    old = []
-    try:
-        with open(STORE_SALES, encoding="utf-8") as f:
-            old = [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError):
-        pass
+    old = _jsonl(STORE_SALES)
     try:   # (the copies' serials beside the opening rows, if the opening didn't get them)
         fill_slots()
     except OSError:
         pass
-    logged = [r for r in old if r["session"] == old[-1]["session"]] if old else []
+    logged = {r["row"]: r for r in old if r["session"] == old[-1]["session"]} if old else {}
     key = lambda r: (r["buyer"], r["item_id"], r["units"], r["paid"])   # noqa: E731
-    same = bool(logged) and len(got[1]) >= len(logged) and all(key(a) == key(b) for a, b in zip(logged, got[1]))
-    new = [dict(r, at=at, session=logged[0]["session"] if same else at, row=i, name=packet_shop.item_name(r["item_id"]),
+    same = bool(logged) and len(got[1]) > max(logged) and all(key(r) == key(got[1][i]) for i, r in logged.items())
+    new = [dict(r, at=at, session=old[-1]["session"] if same else at, row=i, name=packet_shop.item_name(r["item_id"]),
                 each=r["paid"] // max(1, r["units"]), net=r["paid"] - r["fee"],
                 serial=slot_serial(r.get("slot"), r["item_id"]))   # (the copy that sold: the Buyers tab's match)
-           for i, r in enumerate(got[1]) if not same or i >= len(logged)]
+           for i, r in enumerate(got[1]) if not same or i not in logged]
     if new:
         os.makedirs(os.path.dirname(STORE_SALES), exist_ok=True)
-        with open(STORE_SALES, "a", encoding="utf-8") as f:
-            for r in new:
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        with open(STORE_SALES, "ab+") as f:
+            if f.tell() and (f.seek(-1, 2), f.read(1))[1] != b"\n":   # (a last line cut short by a crash or a full disk)
+                f.write(b"\n")
+            f.writelines(json.dumps(r, ensure_ascii=False).encode() + b"\n" for r in new)
         with open(BUYER_PROFILES, "a", encoding="utf-8") as f:
             for r in new:
                 f.write(json.dumps(profile(r), ensure_ascii=False) + "\n")

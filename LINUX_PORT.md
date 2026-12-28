@@ -134,7 +134,7 @@ the SSH key `~/.ssh/maple-lightsail.pem` must be `chmod 600`.
 | own learned files `templates/room_dots_linux.json`, `portal_dots_linux.json` | `room_mover.py` | the Mac sees some entrances elsewhere on the minimap, and one shared file would get conflicting counts from the PCs |
 | the client restart: the Mac's steps (`account_recover_mac.py`), with Linux's own launcher start, close (the windows' close request), process list, and the browser read from its own window | `login.py`, `account_recover_mac.py` | the same Nexon launcher under Wine |
 | the maintenance popup found and closed | `maintenance.py` | as on the Mac |
-| the client's age for the 12-hour restart from `ps` | `client_refresh.py` | as on the Mac |
+| the client's age for its 16-hour restart from `ps` | `client_refresh.py` | as on the Mac |
 | the uploader opens market.db with `query_only`, not `mode=ro` | `sync_client.py` | as on the Mac, where `mode=ro` made the crawler's writes fail ("disk I/O error"); safe everywhere |
 | `--script tests\x.py` in task_args.txt is read as `tests/x.py` | `task_runner.py` | Windows paths in the live tests' docstrings |
 

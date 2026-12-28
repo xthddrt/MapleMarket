@@ -304,7 +304,7 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@maplestory-market.com "sudo jour
   the traders), `money.db` (the October swaps), `buy_level.db`, `low_history.db`. No screenshots are kept but the PCs' failure
   shots (a week) and the picture of a buy order's row (3 days, in `ops.db`).
 - Sales are worked out every 10 minutes from the scans at least 10 minutes old, in visit order, each once; everything again
-  only when `game_items` changes, or on a start with `MARKET_SALES_REBUILD=1`.
+  only on a start with `MARKET_SALES_REBUILD=1`.
 - Every sale of our own stores counts in the market's sales, seen by a scraper or not (`own_sales.py`, OWNER_DECISIONS 255); their
   offers count as any shop's (251); what we buy is no sale.
 

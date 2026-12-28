@@ -346,7 +346,12 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
 async function load() {
   try {
     const r = await fetch("/api/pcs");
-    data = await r.json(); fetchedAt = Date.now(); render(); renderUptime();
+    data = await r.json();
+    // (the server answers with its last copy at once and makes a new one: after a while with nobody here an old one, shown with
+    //  its true age and asked for again until the new one is there)
+    const age = Math.max(0, Date.parse(r.headers.get("Date")) - Date.parse(data.now)) || 0;
+    fetchedAt = Date.now() - age; render(); renderUptime();
+    if (age > 60e3) setTimeout(load, 3000);
   } catch (e) {
     document.getElementById("sum").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
   }

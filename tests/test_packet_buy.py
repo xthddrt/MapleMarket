@@ -172,15 +172,35 @@ checks.append(("the sold list read", ps.parse_sold(sold(first)),
                [{"buyer": "Bo", "slot": 1, "item_id": 2040002, "units": 5, "paid": 9995, "fee": 299}]))
 store_policy.STORE_SALES = os.path.join(folder, "store_sales.jsonl")
 store_policy.BUYER_PROFILES = os.path.join(folder, "buyer_profiles.jsonl")
-saved_sold, added = ps.store_sold, []
+saved_sold, added, tick = ps.store_sold, [], iter(range(1, 99))
+later = lambda: time.time_ns() + next(tick) * 10 ** 9   # (a store's session is known by its first sale's second)
 try:
     for body in (sold(), sold(first), sold(first), sold(first, second), sold(second)):   # (the last: a new store's list)
-        ps.store_sold = lambda b=body: (time.time_ns(), ps.parse_sold(b))
+        ps.store_sold = lambda b=body: (later(), ps.parse_sold(b))
         added.append([(r["row"], r["buyer"], r["net"]) for r in store_policy.record_packet_sales(log=lambda m: None)])
+    # the log's last line cut short by a crash (a full disk): that sale written again on a line of its own, once
+    with open(store_policy.STORE_SALES, "rb+") as fh:
+        whole = fh.read()
+        fh.truncate(len(whole) - 20)
+    ps.store_sold = lambda: (later(), ps.parse_sold(sold(second)))
+    cut = [[(r["row"], r["buyer"]) for r in store_policy.record_packet_sales(log=lambda m: None)] for _ in range(3)]
+    with open(store_policy.STORE_SALES, "rb") as fh:
+        lines = fh.read().split(b"\n")
+    # ... an earlier line of the open store's lost: that one alone again, in its session
+    ps.store_sold = lambda: (later(), ps.parse_sold(sold(second, first)))
+    store_policy.record_packet_sales(log=lambda m: None)
+    rows = store_policy._jsonl(store_policy.STORE_SALES)
+    with open(store_policy.STORE_SALES, "w", encoding="utf-8") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in rows[:-2]) + "{broken\n" + json.dumps(rows[-1]) + "\n")
+    mid = [[(r["row"], r["buyer"], r["session"] == rows[-1]["session"]) for r in store_policy.record_packet_sales(log=lambda m: None)]
+           for _ in range(2)]
 finally:
     ps.store_sold = saved_sold
 checks.append(("sales logged once each, a new store's list from its first row",
                added, [[], [(0, "Bo", 9696)], [], [(1, "Al", 28130)], [(0, "Al", 28130)]]))
+checks.append(("the sales log's last line cut short: that sale logged again once, on its own line",
+               (cut, len(lines), lines[-1]), ([[(0, "Al")], [], []], 5, b"")))
+checks.append(("... a broken line before the last: that sale alone, in the same session, once", mid, [[(0, "Al", True)], []]))
 
 # one money account: an order it can't afford gets no trip, by the server's own number (room_mover.serve_orders)
 import buyer  # noqa: E402
