@@ -3880,6 +3880,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      have. Make it permanent and and update our repo for mini pc for this gpu hang fix". linux/i915-timeslice.service sets it at every
      boot: on Mini-2 now, on another Mini by linux/NEW_PC_SETUP.md part 1, step 5 (its own Claude or the owner; not rolled out to the
      running ones). A Mini doesn't take the 5 s timeout beside it. The numbers: linux/MULTI_DISPLAY_PERFORMANCE.md, "Mini-2's GPU hangs".
+     The full comparison that evening, noon to 8 PM with the same two displays: 79 hangs, against 105 and 132.
 348. **All 4 held items back at 0.97 x the smoothed blend (2026-12-28, HOME-2-NA).** Owner, told why a ring at 8.4M (98.5% of its blend)
      was not bought (the scraper that read it had started before 344's deploy and still decided by 0.97 x), and offered a way for running
      scrapers to take a new share without a restart: "no its fine, in this case, lets revert the bid to be .97x for all 4 held items".

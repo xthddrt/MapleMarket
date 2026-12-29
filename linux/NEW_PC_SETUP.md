@@ -538,7 +538,7 @@ checked against their published checksums, the same bytes for anyone anywhere).
   Most pass; when the display stays black, the keeper restarts the runner, the sandbox and the display's Xwayland (each restart
   means a new Google sign-in, which Google may ask the owner to verify). It stays black from that Xwayland's third hang on: the
   kernel gives a program no GPU after three. Part 1.5's settings don't end them (linux-B: up to 335 a day at the 5 s timeout,
-  worst with the Claude app open beside 2 games: `linux/close_gpu_apps.sh`; still 8 to 9 an hour with the 1 ms switching off).
+  worst with the Claude app open beside 2 games: `linux/close_gpu_apps.sh`; still 10 an hour with the 1 ms switching off).
 - **`no such table: crawls`** or an empty item table: the database wasn't loaded: `.venv/bin/python sync_client.py --bootstrap`
   in the display's checkout (a name the server has no data from), or `.venv/bin/python build_game_items.py` for the items.
 - **A setup stop in new-to-fm** (the controls guide, the options, the key bindings): each step reads the screen and acts only

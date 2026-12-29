@@ -131,10 +131,11 @@ restarts the display.
 |---|---|
 | 12-26, 12:00 to 20:00 (1 ms switching, the driver's default) | 13 |
 | 12-27, 12:00 to 20:00 (the same) | 16 |
-| 12-28, 02:59 to 05:18, the switching off (`linux/i915-timeslice.service`) | 8.5 |
+| 12-28, 12:00 to 20:00, the switching off (`linux/i915-timeslice.service`) | 10 |
 
-- Fewer with the switching off, not gone; two hours against two evenings, partly other displays: not proven yet. Kept on the
-  owner's word (OWNER_DECISIONS 347).
+- Fewer with the switching off, not gone: the same two displays and hours, 105 and 132 hangs before, 79 after; display restarts
+  34 and 43 before, 24 after. One day against two, and the runners took the tidied code (346) the same day, so not proven. The
+  rooms read were the same: 7,125 and 6,978 before, 7,150 after. Kept on the owner's word (OWNER_DECISIONS 347).
 - Not the cause: the switching itself (the copies stick without it too), the memory (mini-1 has the same single 8 GB stick), the
   timeout (up to 335 a day at 5 s, 146 at 640 ms), the Claude app or Chrome (neither open).
 - mini-1, the same GPU, driver and settings with two games all day: 27 in a month. What differs: the BIOS (02.25 on Mini-2, 02.22
