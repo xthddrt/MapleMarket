@@ -363,9 +363,9 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
 # The owner's hold list (trade_items.held_key: 4 items, held for ever): bought at its share of the item's blend, the
 # smoothed fair (the Fair tab's: the feed's "blend"; a copy's, equip_feed.price's "blend"; OWNER_DECISIONS 290), in
 # place of the usual rule: no cap, minimum profit, chance, new item's cut, sales count or buy line (owner, 2026-12-18;
-# OWNER_DECISIONS 291). The shares: owner, 2026-12-29; OWNER_DECISIONS 350.
+# OWNER_DECISIONS 291). The shares: owner, 2026-12-29; OWNER_DECISIONS 350, 351.
 HOLD_BID = 0.95                 # the Soft Chocolate Fondue Scepter, and any held item not in HOLD_BIDS
-HOLD_BIDS = {1112223: 0.95,     # the Ink-and-Wash Painting Name Tag Ring
+HOLD_BIDS = {1112223: 0.925,    # the Ink-and-Wash Painting Name Tag Ring
              2040801: 0.95,     # Gloves Attack Scroll: Intermediate, GFA 60%
              1082000: 0.97}     # the Work Gloves copy (WATK 10, WDEF 6, CR 2, 0 slots: the only Work Gloves held)
 
@@ -531,13 +531,13 @@ def self_check():
     assert first_seen_new(None, 0) is None and first_seen_new(5, 0) is None and first_seen_new(4 * 86_400_000, 0) == 4 * 86_400_000
     # step 5
     assert over_line(905, 1_000) and not over_line(900, 1_000) and not over_line(905, None)
-    # the hold list: 0.95 x the blend for the ring 1112223, the scepter 1702048 and GFA 60% 2040801, 0.97 x for the Work Gloves
-    # copy 1082000 (OWNER_DECISIONS 350), nothing else
+    # the hold list: 0.925 x the blend for the ring 1112223, 0.95 x for the scepter 1702048 and GFA 60% 2040801, 0.97 x for the
+    # Work Gloves copy 1082000 (OWNER_DECISIONS 350, 351), nothing else
     ring = {"fair": 10_000_000, "blend": 11_000_000, "group": "NX", "n_sales": 0, "first_seen_ms": None}
-    assert units(ring, 1, 10_450_000, item_id=1112223)[:2] == (1, None) and units(ring, 1, 10_450_001, item_id=1112223)[0] == 0
+    assert units(ring, 1, 10_175_000, item_id=1112223)[:2] == (1, None) and units(ring, 1, 10_175_001, item_id=1112223)[0] == 0
     assert units(ring, 1, 10_450_000, item_id=1702048)[:2] == (1, None) and units(ring, 1, 10_450_001, item_id=1702048)[0] == 0
-    assert abs(held_bid(11_000_000, 1082000) - 10_670_000) < 1e-6 and abs(held_bid(11_000_000, 1112223) - 10_450_000) < 1e-6
-    assert [held_share(i) for i in (1112223, 1702048, 2040801, 1082000)] == [0.95, 0.95, 0.95, 0.97]
+    assert abs(held_bid(11_000_000, 1082000) - 10_670_000) < 1e-6 and abs(held_bid(11_000_000, 1112223) - 10_175_000) < 1e-6
+    assert [held_share(i) for i in (1112223, 1702048, 2040801, 1082000)] == [0.925, 0.95, 0.95, 0.97]
     assert units(dict(ring, blend=None), 1, 9_000_000, item_id=1112223)[0] == 1   # (no blend in the row: its fair)
     assert units(ring, 1, 9_500_000)[0] == 0   # (the usual rule: under 5 sales known, never at the hold list's bid)
     # a feed row: the whole offer of a stackable, one of a piece, none under the sales needed or over the bid

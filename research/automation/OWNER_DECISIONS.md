@@ -3900,3 +3900,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      will keep wg at .97" (the Buyers tab's short names: CS the Soft Chocolate Fondue Scepter, IN the Ink-and-Wash ring, GFA the 60%
      scroll). All three from 0.97 (348): pricing.HOLD_BID, HOLD_BIDS. A lower share counts at once: the server refuses an order over it.
      tests/test_hold_list_buy.py, pricing self-check.
+351. **The Ink-and-Wash ring at 0.925 x the smoothed blend (2026-12-29, HOME-2-NA).** Owner: "Let's set bid factor to be .925 for IN
+     push and deploy". The ring 1112223 from 0.95 (350, that morning): pricing.HOLD_BIDS. The scepter and GFA 60% stay at 0.95, the
+     Work Gloves copy at 0.97. A lower share counts at once: the server refuses an order over it. tests/test_hold_list_buy.py,
+     pricing self-check.
