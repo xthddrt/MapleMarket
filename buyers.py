@@ -840,7 +840,7 @@ ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine",
 # lows: the lowest other offers beside the order when it came, {"30" / "60": [price each, offers read] or null, "at",
 # "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line was switched on then, "list": the list
 # price it was judged on when another seller's offer had cut it, "cut": whether the buy rule refused the offer, "blend": the
-# page's fair then} (central_server._judge_order, _rule)
+# page's fair then, "held": it was judged by the hold list's rule} (central_server._judge_order, _rule)
 
 
 def _store_rows(rep, rep_at, per="listed_rows"):
@@ -924,6 +924,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view). skips(row): an order
     the buy rule as it stands wouldn't take (rule_skips) is left out, unless bought (a real trade), waiting, on its trip,
     refused by the server (REFUSED) or an NPC lot."""
+    import pricing
     now = now or time.time()
     lo = now - hours * 3600
     # (tabs: the beat's slots used by tab, a column central_server added 2026-12-05; an older table has none)
@@ -972,6 +973,11 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             o["verdict"] = no_trip(o["result"])                       #  code: not a missed buy; TURNED_DOWN)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])
+        o["lows"] = json.loads(o["lows"]) if o["lows"] else None
+        fair = held_fair(o["item_id"], o["lows"])
+        if fair and o["price"]:
+            o["fair"] = fair
+            o["expected_profit"] = round(pricing.profit(fair, o["price"] / max(o["bundle_size"] or 1, 1), int(o["units"] or 1)))
         # (one the server refused is kept, for the Refused table: owner, 2026-12-16)
         if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") + REFUSED and o.get("purpose") != "npc" \
                 and o["price"] and skips(dict(o, each=o["price"] / max(o["bundle_size"] or 1, 1))):
@@ -989,7 +995,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         o["first_in"] = acct.get(first[1], first[1])
         o.update(to_shop_s=since(first[0]), to_bought_s=since(o["bought_at"]), claim_s=gap(o["claimed_at"]),
                  done_s=gap(o["done_at"]), delay_s=round(made - utc(o["seen_at"]), 1) if o["seen_at"] and made else None,
-                 others=json.loads(o["others"]) if o["others"] else None, lows=json.loads(o["lows"]) if o["lows"] else None)
+                 others=json.loads(o["others"]) if o["others"] else None)
         orders.append(o)
     missed = {}
     for o in orders:
@@ -1075,13 +1081,22 @@ def never_bought(iid, why=None, untradable=()):
     return trade_items.not_traded(iid) or iid in untradable or (why or "").endswith("never bought")
 
 
+def held_fair(item_id, lows):
+    """A held item's own fair as its offer was judged, the blend of then (pricing.held_bid goes by it, never by the usual rule's fair
+    or list price): what its Trades and Refused rows show and work their profit out from. None: another item, or not known.
+    lows: the order's (central_server._rule's "held", "blend")."""
+    import trade_items
+    lows = lows if isinstance(lows, dict) else {}
+    return lows.get("blend") if lows.get("held") or trade_items.held_key(item_id) else None
+
+
 # The tab's item groups (central_server._group_of: trade_items.tradeable_ids' words) as pricing.KINDS' rows
 PRICING_KIND = {"equipment": "Equipment", "NX": "NX", "stat scroll": "Scroll", "stars": "Stars"}   # (the rest: "Etc")
 
 
 def rule_skips(r, central=None, table=None):
-    """True for a Trades row the usual buy rule as it stands would not take, a held item's too (its own rule,
-    pricing.held_bid, isn't asked): one judged by an older rule, or by a PC on older code (owner, 2026-12-14). That is: one
+    """True for a Trades row the usual buy rule as it stands would not take (a held item's: by its own fair, held_fair; its own
+    rule, pricing.held_bid, isn't asked): one judged by an older rule, or by a PC on older code (owner, 2026-12-14). That is: one
     unit at r["each"] brings under its kind's minimum profit at our list price r["fair"] (pricing.KINDS), or it is an
     equipment copy whose identical copies have under equip_feed.BUY_MIN sales by other sellers (1 since OWNER_DECISIONS
     302) on the buyers' table (central, table: its stats by its serial; not known: kept).
@@ -1163,11 +1178,12 @@ def edge_view(edge, ops, hours, now=None, untradable=(), skips=None):
         refused = isinstance(lows, dict) and ((lows.get("over") and lows.get("on")) or lows.get("cut"))
         if refused and why == "sold before we read it":
             continue   # (no real offer to refuse: owner, 2026-12-21)
+        fair = held_fair(iid, lows) or fair
         if not refused and skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial,
                                             "seller": seller, "at": first}):
             continue   # (one the buy rule as it stands wouldn't take: rule_skips; one refused then: the Refused table's)
         u = units or 1
-        if isinstance(lows, dict) and lows.get("list"):   # (the cut list price it was judged on: central_server._rule)
+        if isinstance(lows, dict) and lows.get("list") and not held_fair(iid, lows):   # (the cut list price it was judged on: central_server._rule)
             fair = lows["list"]
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
                           "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,

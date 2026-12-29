@@ -3952,4 +3952,8 @@ this file behind the live code); each cites the commit that carries the owner's 
        a share of the offers with a half-life ("not an intuitive way"), a rule of the gloves' own (refused), the offers at their
        30% point in place of the median (refused).
      - The green line stays the formula's (307); the note beside it says what we really pay and the points our buys took.
+     - The Buyers tab (owner: "check the buyer tab accurate reflects the new fair we have for held items as well. If not fix"): its Held table had
+       it; a held item's Trades and Refused rows show its own fair of then and the profit on that (buyers.held_fair), where they showed the
+       usual rule's (a ring bought at 9.8M, fair 11.09M: "fair 8,100,000, profit -1,943,001"). The order's stored profit, which picks the next
+       trip's room and the races, stays the usual rule's.
      tests/test_hold_list_buy.py, test_buy_level.py; the self-checks of pricing.py and buy_level.py.

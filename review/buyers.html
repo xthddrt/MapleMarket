@@ -180,7 +180,7 @@ const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more fo
   shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 50,000 or more"]};
 // The trades table (owner, 2026-12-05): our buy orders (each with its verdict) and the listings the buy rule would take, sold
 // or not, that had no order of ours. [key, header, left, hover]: short headers, the words on hover, so it fits without scrolling
-const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair Floor", 0, "the lower of the sales median and the offers median (the credible low for some equipment): what the buy was judged on and its profit worked out from. The chart's Fair is the blend of the two, what our store lists at first"],
+const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair Floor", 0, "the lower of the sales median and the offers median (the credible low for some equipment): what the buy was judged on and its profit worked out from. A held item (WG, CS, IN, GFA): its own fair, the blend its bid goes by. The chart's Fair is the blend of the two, what our store lists at first"],
   ["low", "Low 60m", 0, "lowest other offer, last 60 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "first account off → the first account in the shop (a race's accounts too)"],
   ["to_bought", "To buy", 0, "first account off → bought"],
@@ -342,6 +342,9 @@ function render() {
     (<span class="v">npc</span>). The server asks the rule again on every order: one the sending PC (older code) took for a
     buy can be refused (the Refused table says by what). Our store lists at the blend for its first 30 minutes, then cuts its price once a
     relist every 30 minutes.
+    The 4 held items (WG, CS, IN, GFA) have one rule of their own instead: a rate x the lower of their fair and its 2-day average;
+    the rate is 0.90 plus how far that average is under the 10-day one, 1 point less for each buy, 1 point back every 100 new
+    offers, from 0.80 to 1.00; their rows show their own fair.
     The server sends the next trip to the room whose open orders bring the most together, to the
     account whose last trip is oldest of those that can take it (every account at once for a room whose orders bring 500,000 or more together);
     in the shop it buys the most profitable first and everything it was sent for, gone ones aside.

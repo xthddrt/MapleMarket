@@ -1224,10 +1224,12 @@ def _rule(row, key, each, lows, now):
     row, equip_feed.decide_key for a copy on the buyers' table), with what only the server holds, the lowest other offer of
     every PC's last 60 minutes (step 3's cut). Returns (why it refuses or None, the list price it judged on or None:
     nothing to judge by, no feed row or no group for it, the sending PC's decision stands). lows["list"]: the list price
-    when the cut lowered it; lows["cut"]: whether the rule refused; lows["blend"]: the page's fair then (sell_ok.py's check)."""
+    when the cut lowered it; lows["cut"]: whether the rule refused; lows["blend"]: the page's fair then (sell_ok.py's check);
+    lows["held"]: judged by the hold list's rule."""
     low, iid = low_offers.low_of(lows), int(row["item_id"])
     if trade_items.held_key(iid, key):
         held_live(ops())   # (what we bought a moment ago counts already; ops_lock is held: post_orders)
+        lows["held"] = True   # (the Buyers tab: its row goes by its own fair, buyers.held_fair)
     frow = _feed_load()["rows"].get(iid)
     if "|" in key:
         ok, why, p = equip_feed.decide_key(_equip_table() or {}, iid, key.split("|", 1)[1], each, row.get("seller"),
@@ -1247,6 +1249,8 @@ def _rule(row, key, each, lows, now):
     lows["cut"] = not ok
     if ok:
         return None, lp
+    if lows.get("held"):
+        return f"skipped: not a buy at our list price: {why}; {each:,.0f} each", lp   # (no list price in its rule)
     return (f"skipped: not a buy at our list price: {why}; {each:,.0f} each, our list price {lp:,.0f}"
             + (f" ({lf:,.0f} before the cut: another seller's offer of {low:,.0f} in the last {low_offers.LINE_WINDOW} min)"
                if lp < lf else "")), lp

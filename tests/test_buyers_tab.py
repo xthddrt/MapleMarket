@@ -587,6 +587,23 @@ checks.append(("a turned-down order judged no_packets: shown not tried, not coun
                (next(o for o in v3["orders"] if o["id"] == 3)["verdict"], "no_packets" in v3["missed"]),
                ("not_tried", False)))
 
+# a held item's rows (owner, 2026-12-29): its own fair, the blend it was judged on, and the profit on that; not the usual rule's fair
+# (a ring bought at 9.8M beside a fair of 11.09M stood there as "fair 8,100,000, profit -1,943,001")
+_lows = json.dumps({"blend": 11_090_258})
+for _id, _iid, _l in ((4, 1112223, _lows), (5, 1702049, _lows), (6, 1082000, json.dumps({"blend": 44e6, "held": True})), (7, 1082000, json.dumps({"blend": 44e6}))):
+    jd.execute("INSERT INTO buy_orders (id, created_at, channel, room, seller, item_id, item_name, price, bundle_size, units, fair, expected_profit, "
+               f"status, claimed_by, claimed_at, result, done_at, lows) VALUES ({_id}, {ago('10 minutes')}, 1, 1, 'R', {_iid}, 'x', 9800000, 1, 1, 8100000, "
+               f"-1943001, 'done', 'pc1', {ago('10 minutes')}, 'bought 1 at 9800000', {ago('10 minutes')}, ?)", (_l,))
+_o = {o["id"]: (o["fair"], o["expected_profit"]) for o in buyers.view(jd, 12, lambda i: None, lambda i: "NX")["orders"] if o["id"] > 3}
+checks.append(("a held item's order: its own fair and the profit on it; another item's, and another copy's, as judged", _o,
+               {4: (11_090_258, 869_999), 5: (8_100_000, -1_943_001), 6: (44e6, 32_879_999), 7: (8_100_000, -1_943_001)}))
+_e = sqlite3.connect(":memory:")
+buyers.no_orders(_e, [{"seen_at": iso(time.time() - 600), "channel": 3, "room": 4, "seller": "R2", "item_id": 1112223, "item_name": "ring", "price": 9_000_000,
+                       "bundle_size": 1, "units": 1, "fair": 8_100_000, "no_order": "sold before we read it", "sold": True,
+                       "lows": {"blend": 11_000_000, "held": True, "list": 1.0, "cut": False}}], lambda i: "NX")
+checks.append(("... a no-order's too, and not left out by the usual rule on its floor",
+               [(r["fair"], r["profit"]) for r in buyers.edge_view(_e, jd, 24, skips=buyers.rule_skips)["unordered"]], [(11_000_000, 1_669_999)]))
+
 # a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02): the opening frame and the screen now, once an order, as
 # failure shots
 import numpy as np  # noqa: E402

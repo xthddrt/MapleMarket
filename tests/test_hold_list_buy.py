@@ -156,6 +156,9 @@ cs.ops().execute("UPDATE buy_orders SET status = 'done', result = 'bought 1 at 9
 cs.ops().commit()
 checks.append(("... the first missed: its point is back; the other bought: still one; and the feed's meta has it for the scrapers",
                (points()[str(RING)], cs.feed_cl({"items": [], "meta": {}}, NOW)["meta"]["held"][str(RING)]["points"], P.HELD[str(RING)]["points"]), (1.0, 1.0, 1.0)))
+_r = cs.ops().execute("SELECT result, lows FROM buy_orders WHERE id = ?", (ids[1],)).fetchone()
+checks.append(("... its row for the Buyers tab: judged by the hold list's rule on its own fair, no list price in the words",
+               (json.loads(_r[1])["held"], json.loads(_r[1])["blend"], "our list price 1" in _r[0], _r[0].endswith("9,450,000 each")), (True, 10_500_000, False, True)))
 numbers(**{f"_{RING}": {"at": int(time.time() * 1000) + 2000, "points": 1.0}})   # (the next refresh, that buy in its points)
 checks.append(("... after the next refresh it isn't counted twice", points()[str(RING)], 1.0))
 cs.post_orders({"orders": [order_at(EQ, round(0.90 * bl) - 1, "B1", low_key=KEQ), order_at(EQ, 1_000, "B2", low_key=KOTHER)]})
