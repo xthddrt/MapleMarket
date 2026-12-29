@@ -258,7 +258,9 @@ from the data). Which Python and how a backtest is scored: [CLAUDE.md](CLAUDE.md
   The bid is the lower of 0.80 x that list price x the chance it sells and what leaves the kind's minimum profit after
   the fee, never over the formula's fair. The chance: N x fair / (N x fair + 250,000), N = sales N + quotes N / 20
   (OWNER_DECISIONS 222, 224, 226, 308). An equipment copy with 1 or 2 identical sales: 1/2 or 3/4 of the bid. The held
-  items have their own rates (`pricing.HOLD_BID`: 0.90 x their blend) and a premium and quote weight of their own (`fair_formula.OWN`, 352).
+  items have one rule of their own (`pricing.held_bid`, 354): a rate of 0.80 to 1.00 x the lower of their blend and its 2-day average,
+  0.90 plus how far that average is under the 10-day one, a point less for each buy, a point back every 100 new offers
+  (`pricing.HELD_OFFERS`); and a premium and quote weight of their own (`fair_formula.OWN`, 352).
 - Another seller's offer at or under our buy level (0.80 x our list price x chance) is a bargain, no price to go by for the
   list fair (the list price's cut and the buy line count every offer; OWNER_DECISIONS 223).
 - The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer (`buyer.order_units`) ask the same

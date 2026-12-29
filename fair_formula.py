@@ -32,7 +32,7 @@ H, HALF_D, Q_SAY and the premiums are fitted on the miss of the next sale, weigh
 Every 15-minute refresh moves the fair it showed (was) a quarter of the way to the blend of now (owner, 2026-12-25;
 OWNER_DECISIONS 332), whether it read anything of the group or not (smooth(); 336: while only one that read a sale or a quote
 did, a copy seldom seen stood where it was, 50.9M for a 17,000 mail). Neither it nor the blend is ever under the
-lower, so no bid goes by it (pricing.bid_on) but the held items' (pricing.HOLD_BID).
+lower, so no bid goes by it (pricing.bid_on) but the held items' (pricing.held_bid).
 
 A group: a non-equipment item; an equipment copy its item, stats and slots left. A quote: an unsold listing of the first
 read of a shop (one opening: the game's seller and shop ids), our own stores' as anyone's (OWNER_DECISIONS 251).

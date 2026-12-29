@@ -156,8 +156,13 @@ def order_units(order):
     if not order.get("price") or not order.get("bundle_size"):
         return None, "the rule can't be applied here"
     now_ms, each = time.time() * 1000, order["price"] / order["bundle_size"]
-    if iid is not None and is_equip(iid) and trade_items.held_key(iid, order.get("low_key")):
-        return None, "the hold list's copy: the server's rule decided it"   # (pricing.HOLD_BID, not the cap here)
+    if iid is not None and trade_items.held_key(iid, order.get("low_key")):
+        # (pricing.held_bid with our buys of this very moment is the server's to ask, and this order itself has lowered it since;
+        #  here only its top: never over the blend)
+        blend = pricing.row_blend(row or {}) if not is_equip(iid) else None
+        if blend and each > pricing.HELD_TOP * blend:
+            return 0, f"over the hold list's top: {each:,.0f} each, the blend {blend:,.0f}"
+        return None, "the hold list's: the server's rule decided it"
     if iid is not None and is_equip(iid):
         # (an equipment copy: its list price and its chance are the server's, from the table of identical copies; here
         #  the same bid on the list price the order carries, the chance taken as 1: what must hold whatever the chance;
@@ -198,6 +203,7 @@ def _pull_feed():
                                     timeout=FEED_TIMEOUT_S)
         if d is not None:   # (None: the copy we hold is the server's)
             _feed["items"], _feed["meta"], _feed["lm"] = {r["item_id"]: r for r in d["items"]}, d["meta"], lm
+            pricing.take_held(d["meta"].get("held"))   # (the hold list's bids: pricing.held_bid)
     except Exception as e:   # keep the last one (its age decides)
         note(f"couldn't pull the pricing feed ({type(e).__name__}: {e})")
 
@@ -503,7 +509,7 @@ def over_low_line(batch):
     except (Exception, SystemExit):   # noqa: BLE001  (no server, no config: never in the way of the buy)
         return set()
     return {i for i, (k, each) in keys.items() if low_offers.over_line(each, lows.get(k) or {})
-            and not trade_items.held_key(k.split("|", 1)[0], k)}   # (the hold list: no buy line, pricing.HOLD_BID)
+            and not trade_items.held_key(k.split("|", 1)[0], k)}   # (the hold list: no buy line, pricing.held_bid)
 
 
 def spot_buy(cands, first_slot, room, seller, hwnd, anchor):

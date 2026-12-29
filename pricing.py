@@ -360,31 +360,62 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
             f"{row['min_profit']:,} a unit of {k} needs" + new_txt)
 
 
-# The owner's hold list (trade_items.held_key: 4 items, held for ever): bought at its share of the item's blend, the
-# smoothed fair (the Fair tab's: the feed's "blend"; a copy's, equip_feed.price's "blend"; OWNER_DECISIONS 290), in
-# place of the usual rule: no cap, minimum profit, chance, new item's cut, sales count or buy line (owner, 2026-12-18;
-# OWNER_DECISIONS 291). One share for all 4 since each has a blend of its own (fair_formula.OWN): owner, 2026-12-29; OWNER_DECISIONS 352.
-HOLD_BID = 0.90
-HOLD_BIDS = {}   # {item id: its share when it is another one}
+# The owner's hold list (trade_items.held_key: 4 items, held for ever), in place of the usual rule: no cap, minimum profit, chance,
+# new item's cut, sales count or buy line. One rule for all of them (owner, 2026-12-29; OWNER_DECISIONS 354):
+#
+#     bid  = rate x the lower of the blend and its 2-day average
+#     rate = 0.90 + how far the 2-day average is under the 10-day one - 1 point (0.01) a buy, a point back every 100 new offers
+#
+# the rate from 0.80 to 1.00; at 0.80 x the blend or less always bought, and such a buy takes no point. The blend: the smoothed fair
+# (the Fair tab's: the feed's "blend"; a copy's, equip_feed.price's), of the item's own numbers (fair_formula.OWN). The averages
+# and the points are the server's (buy_level.held_numbers after each refresh, central_server.held_live between them), sent in the feed's
+# meta "held"; without them the lowest rate.
+HELD_RATE, HELD_LOW, HELD_TOP = 0.90, 0.80, 1.00
+HELD_DAYS = (2, 10)     # the averages: where the price is now, what is normal
+HELD_OFFERS = 100       # THE OWNER'S NUMBER: the new offers that bring back the point a buy takes (fewer: more buys)
+HELD_MAX_MS = 86_400_000   # numbers older than this are none
+HELD = {}               # {held_id: {"at" ms, "a2", "a10" the averages, "points"}}: take_held's
 
 
-def held_share(item_id=None):
-    """The share of the blend a held item is bought at (HOLD_BIDS, else HOLD_BID)."""
-    return HOLD_BIDS.get(int(item_id), HOLD_BID) if item_id is not None else HOLD_BID
+def held_id(item_id, copy=None):
+    """A held item's key in HELD, fair_formula.OWN's: its id, "id|copy key" for an equipment copy (copy: its key, or that whole)."""
+    copy = str(copy) if copy else ""
+    return str(item_id) if not copy else copy if copy.startswith(f"{item_id}|") else f"{item_id}|{copy}"
 
 
-def held_bid(blend, item_id=None):
-    """The most we pay for a unit of a held item of this blend (0: no blend, never a buy)."""
-    return held_share(item_id) * blend if blend and blend > 0 else 0.0
+def take_held(numbers):
+    """The server's numbers of the held items (the feed's meta "held"; None: none) for every held_bid from now on."""
+    global HELD
+    HELD = dict(numbers or {})
 
 
-def held_why(price, blend, item_id=None):
+def held_rate(key, now_ms=None):
+    """The share a held item is bought at now, HELD_LOW to HELD_TOP; None: no numbers of it."""
+    import time
+    h = HELD.get(key)
+    if not h or not h.get("a10") or (now_ms or time.time() * 1000) - h["at"] > HELD_MAX_MS:
+        return None
+    return min(HELD_TOP, max(HELD_LOW, round(HELD_RATE + 1 - h["a2"] / h["a10"] - h["points"] / 100, 6)))
+
+
+def held_bid(blend, key, now_ms=None):
+    """The most we pay for a unit of a held item (held_id) of this blend (0: no blend, never a buy)."""
+    if not blend or blend <= 0:
+        return 0.0
+    rate = held_rate(key, now_ms)
+    return max(HELD_LOW * blend, rate * min(blend, HELD[key]["a2"]) if rate else 0.0)
+
+
+def held_why(price, blend, key, now_ms=None):
     """Why a held item at price each is no buy (None: it is), by held_bid."""
     if not price or price <= 0:
         return "no price read"
-    b = held_bid(blend, item_id)
-    return None if b and price <= b else (f"over the hold list's bid {b:,.0f}: {held_share(item_id):g} x the blend "
-                                          f"{blend or 0:,.0f}")
+    b, rate = held_bid(blend, key, now_ms), held_rate(key, now_ms)
+    if b and price <= b:
+        return None
+    return (f"over the hold list's bid {b:,.0f}: the blend {blend or 0:,.0f}, "
+            + (f"2-day average {HELD[key]['a2']:,.0f}, rate {rate:.3f}, {HELD[key]['points']:.1f} points off for our buys" if rate
+               else f"rate {HELD_LOW:.2f}, its averages not known"))
 
 
 def row_blend(row):
@@ -431,12 +462,12 @@ def units(row, qty, price, low=None, at_ms=None, item_id=None):
     each to buy, why not when 0, row_price's numbers). The whole offer of a stackable when one unit is a buy (no limit:
     owner, 2026-10-12), one of anything else; nothing before the kind's `sales` are known (then "sales_short": True in the
     numbers: a buy by its price, waiting for sales). item_id: a held one (trade_items.held_key) goes by held_bid on the
-    row's blend alone."""
+    row's blend."""
     p = dict(row_price(row, low, at_ms), sales_short=False)
     import trade_items
     if item_id is not None and trade_items.held_key(item_id):
-        p["bid"] = held_bid(row_blend(row), item_id)
-        why = held_why(price, row_blend(row), item_id)
+        p["bid"] = held_bid(row_blend(row), held_id(item_id), at_ms)
+        why = held_why(price, row_blend(row), held_id(item_id), at_ms)
         return (0 if why else int(qty) if row.get("kind") == "stackable" else 1), why, p
     why = why_not(p["kind"], p["list"], price, p["chance"], new=p["new"], fair=row.get("fair"))
     if why:
@@ -530,18 +561,29 @@ def self_check():
     assert first_seen_new(None, 0) is None and first_seen_new(5, 0) is None and first_seen_new(4 * 86_400_000, 0) == 4 * 86_400_000
     # step 5
     assert over_line(905, 1_000) and not over_line(900, 1_000) and not over_line(905, None)
-    # the hold list: 0.90 x the blend, the ring 1112223, the scepter 1702048, GFA 60% 2040801 and the Work Gloves copy 1082000
-    # alike (OWNER_DECISIONS 352), nothing else
-    ring = {"fair": 10_000_000, "blend": 11_000_000, "group": "NX", "n_sales": 0, "first_seen_ms": None}
-    assert units(ring, 1, 9_900_000, item_id=1112223)[:2] == (1, None) and units(ring, 1, 9_900_001, item_id=1112223)[0] == 0
-    assert units(ring, 1, 9_900_000, item_id=1702048)[:2] == (1, None) and units(ring, 1, 9_900_001, item_id=1702048)[0] == 0
-    assert abs(held_bid(11_000_000, 1082000) - 9_900_000) < 1e-6 and abs(held_bid(11_000_000, 1112223) - 9_900_000) < 1e-6
-    assert [held_share(i) for i in (1112223, 1702048, 2040801, 1082000)] == [0.90] * 4
-    assert units(dict(ring, blend=None), 1, 9_000_000, item_id=1112223)[0] == 1   # (no blend in the row: its fair)
+    # the hold list's rule (OWNER_DECISIONS 354), the ring 1112223, the scepter 1702048, GFA 60% 2040801 and the Work Gloves copy
+    # alike, nothing else: 0.90, up by how far the 2-day average is under the 10-day one, a point down a buy; 0.80 to 1.00
+    was, mil = HELD, 1_000_000
+    num = lambda a2, a10=10 * mil, points=0.0: {"at": 5, "a2": a2, "a10": a10, "points": points}   # noqa: E731
+    take_held({"1112223": num(9.6 * mil), "1702048": num(8 * mil), "2040801": num(100_000, 100_000, 2.0), "1082000|c": num(12 * mil)})
+    assert held_id(1082000, "c") == held_id(1082000, "1082000|c") == "1082000|c" and held_id(1112223) == "1112223"
+    assert [round(held_rate(k, 5), 6) for k in HELD] == [0.94, 1.0, 0.88, 0.80] and held_rate("5", 5) is None
+    take_held(dict(HELD, **{"1702048": num(8 * mil, points=22.0)}))   # (the 20 points over its top go first: 1.10 - 0.22)
+    assert abs(held_rate("1702048", 5) - 0.88) < 1e-9 and held_rate("1702048", 6 + HELD_MAX_MS) is None
+    ring = {"fair": 10 * mil, "blend": 11 * mil, "group": "NX", "n_sales": 0, "first_seen_ms": None}
+    assert units(ring, 1, 9_024_000, at_ms=5, item_id=1112223)[:2] == (1, None)   # (0.94 x the 2-day average, the lower)
+    no, why, p = units(ring, 1, 9_024_001, at_ms=5, item_id=1112223)
+    assert no == 0 and abs(p["bid"] - 9_024_000) < 1e-3 and "rate 0.940" in why
+    assert abs(held_bid(9 * mil, "1112223", 5) - 0.94 * 9 * mil) < 1e-3 and held_bid(None, "1112223", 5) == 0.0   # (the blend the lower)
+    assert abs(held_bid(12 * mil, "1112223", 5) - 9.6 * mil) < 1e-3   # (0.80 x the blend: always)
+    take_held(None)
+    assert abs(held_bid(11 * mil, "1112223") - 8.8 * mil) < 1e-3 and "not known" in held_why(9 * mil, 11 * mil, "1112223")
+    assert units(dict(ring, blend=None), 1, 8 * mil, item_id=1112223)[0] == 1   # (no blend in the row: its fair)
     assert units(ring, 1, 9_500_000)[0] == 0   # (the usual rule: under 5 sales known, never at the hold list's bid)
     # a feed row: the whole offer of a stackable, one of a piece, none under the sales needed or over the bid
     row = {"fair": 100_000, "group": "Scroll", "kind": "stackable", "n_sales": 9}
-    assert units(row, 3, 90_000, item_id=2040801)[0] == 3 and units(row, 3, 90_001, item_id=2040801)[0] == 0   # (held: the whole stack)
+    assert units(row, 3, 80_000, item_id=2040801)[0] == 3 and units(row, 3, 80_001, item_id=2040801)[0] == 0   # (held: the whole stack)
+    take_held(was)
     assert units(row, 7, 70_000)[0] == 7 and units(row, 7, 78_000)[0] == 0 and units(dict(row, n_sales=4), 7, 1)[0] == 0
     assert units(dict(row, n_sales=4), 7, 1)[2]["sales_short"] and not units(dict(row, n_sales=4), 7, 78_000)[2]["sales_short"]
     # the bid never over fair: a list fair over it (the blend) lifts the list price, not the bid; under it, the bid follows

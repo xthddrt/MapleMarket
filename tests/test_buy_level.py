@@ -361,6 +361,35 @@ try:
 except ValueError:
     checks.append(("... a copy key that isn't one is refused", True, True))
 
+# ---------- the hold list's numbers (level_store.held_rule, OWNER_DECISIONS 354): into the server's file, before the lines ----------
+_o = sqlite3.connect(":memory:")
+_o.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, item_id INTEGER, created_at TEXT, done_at TEXT, status TEXT, result TEXT, price REAL, "
+           "bundle_size INTEGER, low_key TEXT, purpose TEXT, lows TEXT)")
+_o.executemany("INSERT INTO buy_orders (item_id, created_at, done_at, status, result, price, bundle_size, low_key, purpose) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", [
+    (SCROLL, iso(at(9)), iso(at(9)), "done", "bought 1 at 950000", 950_000, None, None),       # a point
+    (SCROLL, iso(at(8)), iso(at(8)), "done", "bought 1 at 300000", 300_000, None, None),       # (under 0.80 x the fair: none)
+    (SCROLL, iso(at(8)), iso(at(8)), "done", "sold out", 950_000, None, None),
+    (SCROLL, iso(at(8)), iso(at(8)), "done", "bought 1 at 950000", 950_000, None, "npc"),
+    (SCROLL, iso(at(1)), None, "open", None, 950_000, None, None),                             # (the server's to add: held_live)
+    (SWORD, iso(at(9)), iso(at(9)), "done", "bought 1 at 2900000", 2_900_000, key, None),
+    (SWORD, iso(at(9)), iso(at(9)), "done", "bought 1 at 2900000", 2_900_000, f"{SWORD}|another", None)])
+ids_was, copies_was = dict(trade_items.HOLD_IDS), dict(trade_items.HOLD_COPIES)
+trade_items.HOLD_IDS.clear(), trade_items.HOLD_COPIES.clear()
+trade_items.HOLD_IDS[SCROLL], trade_items.HOLD_COPIES[SWORD] = "a scroll", {CK}
+level_store.time.h, held_to = 0, os.path.join(TMP, "held_rule.json")
+level_store.update(ro(), S2, None, _o, {}, 0.0, lambda m: None, held_to=held_to)
+got = json.load(open(held_to))
+checks.append(("the held items' numbers after a refresh: each one's buys a point (not a miss, an open one, an NPC's, one under 0.80, another copy's)",
+               ({k: v["points"] for k, v in got.items()}, got[str(SCROLL)]["at"], 800_000 < got[str(SCROLL)]["a2"] < 1_050_000), ({str(SCROLL): 1.0, key: 0.99}, at(0), True)))   # (the copy: one new offer since)
+checks.append(("... the orders on their way are asked for apart", [len(level_store.held_buys(_o, str(SCROLL), at(0) - 1, w)) for w in (False, True)], [0, 1]))
+_past, level_store.past = level_store.past, None   # (an error: the last numbers stand)
+said = []
+level_store.held_rule(ro(), S2, set(), _o, held_to, said.append)
+level_store.past = _past
+checks.append(("... one that can't be worked out keeps its last ones, and says so", (json.load(open(held_to)) == got, len(said)), (True, 2)))
+trade_items.HOLD_IDS.clear(), trade_items.HOLD_COPIES.clear()
+trade_items.HOLD_IDS.update(ids_was), trade_items.HOLD_COPIES.update(copies_was)
+
 # ---------- our own buys on the chart (owner, 2026-12-21): never a sale, drawn as one, "Our buy" on hover ----------
 _ops_was = cs.OPS_DB_PATH
 cs.OPS_DB_PATH = os.path.join(TMP, "no_ops.db")

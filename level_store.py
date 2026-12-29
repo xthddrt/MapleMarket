@@ -14,7 +14,7 @@ buy_level.db, beside the database; only the pages read it (through this module) 
   fr            the Fair tab's items' fair drawn again, up to when that was done (fairs, redrawn)
   meta          how far it all is, what is still to do, and when each version of the buy rules came into the lines ("rules")
 
-    python level_store.py --db central.db --store buy_level.db --ops ops.db --state sales_fair.db --feed feed_cl.json [--fair fair_web] [--rest 0.5] [--again]
+    python level_store.py --db central.db --store buy_level.db --ops ops.db --state sales_fair.db --feed feed_cl.json [--fair fair_web] [--held held_rule.json] [--rest 0.5] [--again]
 Run by the server after each refresh, in a process of its own at low priority (central_server.levels_loop): the refresh
 doesn't wait for it. Standard library only."""
 import argparse
@@ -390,6 +390,48 @@ def orders_of(ops, iid, after):
         return [], after
     return ([(_ms(jd), 3, "order", seller, low_offers.price_each(iid, price, bundle), EF.serial_key(serial)) for _, jd, seller, price, bundle, serial in rows if jd is not None],
             max([r[0] for r in rows], default=after))
+
+
+def held_buys(ops, key, since=0, waiting=False):
+    """What our traders bought of a held item (pricing.held_id's key; not for an NPC): [(t, price each, the blend its order was judged on
+    or None)] done after since (ms), oldest first; waiting: the orders still open or on their way too, as if bought now."""
+    iid, _, ck = key.partition("|")
+    out = []
+    for created, done, status, price, bundle, low_key, lows in ops.execute(
+            "SELECT julianday(created_at), julianday(done_at), status, price, bundle_size, low_key, lows FROM buy_orders WHERE item_id = ? "
+            "AND COALESCE(purpose, '') != 'npc' AND (status = 'done' AND result LIKE 'bought %' OR status IN ('open', 'claimed'))", (int(iid),)):
+        each, t = low_offers.price_each(int(iid), price, bundle), _ms(done if status == "done" else created)
+        if each is None or t is None or (ck and low_key != key) or not (t > since if status == "done" else waiting):
+            continue
+        out.append((t, each, (json.loads(lows) if lows else {}).get("blend")))
+    return sorted(out, key=lambda r: r[0])
+
+
+def held_rule(db, s, perm, ops, path, log=print):
+    """The held items' numbers (buy_level.held_numbers: their bid's averages and points, pricing.held_rate) as of now into the
+    file at path, {held_id: numbers}, after each refresh (10 s of the server's time): from every sale and quote they ever had, their
+    fair by the rule of now. central_server.held_live reads it and adds what we bought since. One that fails keeps its last ones."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        got = {}
+    for key in [str(i) for i in trade_items.HOLD_IDS] + [P.held_id(i, ck) for i, cks in trade_items.HOLD_COPIES.items() for ck in cks]:
+        try:
+            iid, _, ck = key.partition("|")
+            d, now = past(db, s, perm, int(iid), ck or None), int(time.time() * 1000)
+            if d is None:
+                continue
+            logs = [[(r[0], math.log10(r[1])) for r in d[side]] for side in ("sales", "quotes")]
+            n = B.held_numbers(d["quotes"], list(F.line_of(key, *logs, F.PREMIUM[d["kind"]], until=now)),
+                               [r[:2] for r in held_buys(ops, key)] if ops else [], now)
+            if n:
+                got[key] = n
+        except Exception as e:   # noqa: BLE001  (its last numbers stand: pricing.HELD_MAX_MS)
+            log(f"{key}: the hold list's numbers not worked out: {type(e).__name__}: {e}")
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(got, fh)
+    os.replace(path + ".tmp", path)
 
 
 # ---------- a line ----------
@@ -889,12 +931,15 @@ def fairs(db, s, items, folder, rest, log=print):
     log(f"the Fair tab's lines by the rule of now: {n:,} of {k:,} items in {time.time() - t0:.0f} s")
 
 
-def update(db, s, st, ops, rows, rest=0.0, log=print, again=False, folder=None):
-    """After each refresh. The first time (or again: the owner's word): the store filled and every line worked out."""
+def update(db, s, st, ops, rows, rest=0.0, log=print, again=False, folder=None, held_to=None):
+    """After each refresh. The first time (or again: the owner's word): the store filled and every line worked out. held_to: the file
+    of the held items' numbers (held_rule), worked out first."""
     if again:
         s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM asks; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until', 'thin');")
     items, rules, was = Items(db, st, rows), rules_now(), meta(s, "rules", [])
     renumbered(db, s, log)
+    if held_to:
+        held_rule(db, s, items.perm, ops, held_to, log)
     if folder:
         fill(db, s, rest, log)
         fairs(db, s, items, folder, rest, log)
@@ -962,6 +1007,7 @@ def main():
         a.add_argument("--" + x)
     a.add_argument("--rest", type=float, default=0.0, help="seconds slept for each second worked, while it all is made")
     a.add_argument("--fair", help="the Fair tab's files (fair_web), their lines drawn again once")
+    a.add_argument("--held", help="the file of the held items' numbers (held_rule)")
     a.add_argument("--again", action="store_true", help="the whole past again by today's rules: only when the owner says so")
     a = a.parse_args()
     ro = lambda p: sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=30) if p and os.path.exists(p) else None   # noqa: E731
@@ -975,7 +1021,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             sys.exit("another update is running")
-        update(ro(a.db), open_store(a.store), ro(a.state), ro(a.ops), rows, a.rest, lambda m: print(time.strftime("%H:%M:%S"), m, flush=True), a.again, a.fair)
+        update(ro(a.db), open_store(a.store), ro(a.state), ro(a.ops), rows, a.rest, lambda m: print(time.strftime("%H:%M:%S"), m, flush=True), a.again, a.fair, a.held)
 
 
 if __name__ == "__main__":

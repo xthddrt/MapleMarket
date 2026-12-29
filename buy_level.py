@@ -27,6 +27,7 @@ SHARE_FROM aside. What we really paid then went by the rules of the time.
 
     python buy_level.py     its self-check
 Standard library only; times in ms."""
+import bisect
 import math
 import threading
 import time
@@ -83,12 +84,39 @@ def _level(k, list_price, chance, new, fair, bid, low, blend=None, share=1.0):
     return {"pay": bid, "why": why, "on": on, "chance": chance, "fair": blend}
 
 
-def held_level(item_id, blend):
-    """What we really pay for a held item (the owner's hold list, trade_items.held_key): pricing.held_bid, its share of the
-    blend alone: no cap, minimum profit, chance, sales count or buy line (as pricing.units and equip_feed.decide_key judge it;
-    OWNER_DECISIONS 291, 344). Not the line's: item_level and copy_level go by the formula for a held one too (owner,
-    2026-12-21; OWNER_DECISIONS 307), and the pages note this beside it (central_server.held_now)."""
-    return {"pay": P.held_bid(blend, item_id), "why": "held", "on": blend, "chance": None, "fair": blend}
+def held_level(key, blend):
+    """What we really pay for a held item (the owner's hold list, trade_items.held_key; key: pricing.held_id's): pricing.held_bid, as
+    pricing.units and equip_feed.decide_key judge it. Not the line's: item_level and copy_level go by the formula for a held one
+    too (owner, 2026-12-21; OWNER_DECISIONS 307), and the pages note this beside it (central_server.held_now)."""
+    return {"pay": P.held_bid(blend, key), "why": "held", "on": blend, "chance": None, "fair": blend}
+
+
+SEEN_MS = 3 * DAY   # an offer of a held item read again within this long of its last read is no new one
+
+
+def held_numbers(quotes, line, bought, now):
+    """A held item's numbers for pricing.held_rate as of now (ms), or None without a fair: {"at": now, "a2", "a10": the averages
+    of its fair over pricing.HELD_DAYS (on the hour), "points": those our buys took and new offers haven't brought back}. quotes: its
+    offers [t, price, seller, serial key, ...] in time order (level_store.past's); a seller's (or a serial's) read within SEEN_MS of its
+    last one is the same offer, ours are none. line: its fair [(t, log10)] by the rule of now, the whole past (fair_formula.line_of);
+    bought: our buys [(t, price each)], those at pricing.HELD_LOW x the fair of then or less taking no point."""
+    if not line:
+        return None
+    ts = [t for t, _ in line]
+    fair = lambda t: 10 ** line[max(0, bisect.bisect_right(ts, t) - 1)][1]   # noqa: E731
+    mean = lambda days: sum(fair(now - k * HOUR) for k in range(24 * days)) / (24 * days)   # noqa: E731
+    seen, moves, points = {}, [(t, 1) for t, each in bought if each > P.HELD_LOW * fair(t)], 0.0
+    for t, _, seller, serial, *_ in quotes:
+        who = (seller or "").lower()
+        if who in OURS:
+            continue
+        who = serial or who
+        if t - seen.get(who, -math.inf) > SEEN_MS:
+            moves.append((t, 0))
+        seen[who] = t
+    for _, buy in sorted(moves):
+        points = points + 1 if buy else max(0.0, points - 1 / P.HELD_OFFERS)
+    return {"at": now, "a2": round(mean(P.HELD_DAYS[0])), "a10": round(mean(P.HELD_DAYS[1])), "points": round(points, 2)}
 
 
 def item_level(row, low=None, at_ms=None):
@@ -535,7 +563,18 @@ def self_check():
     row = {"item_id": 1702048, "group": "NX", "fair": 20e6, "blend": 25e6, "n_sales": 50, "chance": 0.9}
     hv, ov = item_level(row, low=30e6, at_ms=b), item_level(dict(row, item_id=1702049), low=30e6, at_ms=b)
     assert hv["why"] != "held" and (hv["pay"], hv["why"]) == (ov["pay"], ov["why"]), (hv, ov)
-    assert held_level(1702048, 25e6)["why"] == "held" and abs(held_level(1702048, 25e6)["pay"] - P.held_share(1702048) * 25e6) < 1e-6
+    P.take_held({"1702048": {"at": b, "a2": 24e6, "a10": 25e6, "points": 1.5}})   # (4% under its 10-day average, 1.5 points off)
+    assert held_level("1702048", 25e6)["why"] == "held" and P.held_rate("1702048", b) and abs(P.held_bid(25e6, "1702048", b) - 0.925 * 24e6) < 1e-3
+    P.take_held(None)
+    # its numbers: flat at 100, then 12 hours at 80; new offers by seller, one read again within 3 days the same offer, ours none
+    ln = [(0, 2.0), (20 * DAY, math.log10(80))]
+    at20 = 20 * DAY + 12 * HOUR - 1
+    q = sorted([[k * HOUR, 100, f"s{k}", None] for k in range(150)] + [[k * HOUR + 1, 100, f"S{k}", None] for k in range(150)]
+               + [[k * HOUR, 100, trade_items.OUR_SELLERS[0], None] for k in range(150)], key=lambda r: r[0])
+    n = held_numbers(q, ln, [(200 * HOUR, 99), (201 * HOUR, 99), (202 * HOUR, 80)], at20)
+    assert n == {"at": at20, "a2": 95, "a10": 99, "points": 2.0}, n   # (the third at 0.80 x the fair of then: no point)
+    n = held_numbers(q, ln, [(49.5 * HOUR, 99)], at20)   # (100 new offers after it: its point is back)
+    assert n["points"] == 0.0 and held_numbers(q, ln, [(99.5 * HOUR, 99)], at20)["points"] == 0.5 and held_numbers(q, [], [], 1) is None, n
     gp = EF.price({"s": [[44_000_000 + 10_000 * i, f"s{i}", f"{i:010d}", b - i * HOUR] for i in range(6)], "a": [], "w": []}, None, None, b)
     assert copy_level(gp, None, b)["why"] != "held"
     assert copy_level({"n": 0})["why"] == "sales"

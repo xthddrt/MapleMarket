@@ -1120,10 +1120,37 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
     credible, cheapest = credible or LOWS.credible, cheapest or LOWS.cheapest
     made = [buy_level.feed_row(r, now_ms, credible, cheapest) for r in feed.get("items") or ()]
     rows, lower = [r for r, _ in made], sum(down for _, down in made)
-    meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
+    meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower, held=held_live(),
                 fair_rule="every item but NX: the lower of the formula's fair and the credible low of the hour, 15% band; "
                           "NX: the formula's fair alone (pricing.py)")
     return {"meta": meta, "items": rows}
+
+
+HELD_FILE = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "held_rule.json")   # (level_store.held_rule's, after each refresh)
+
+
+def held_live(db=None):
+    """The held items' numbers of this moment into pricing.HELD, for every held_bid from here on (and returned: the feed's meta
+    "held", for the PCs): the refresh's (HELD_FILE), each buy of ours since then a point more, and each order of one still open or on
+    its way (it may be bought). db: the ops connection the caller writes with, whose new orders count at once."""
+    try:
+        with open(HELD_FILE, encoding="utf-8") as fh:
+            held = json.load(fh)
+        ops_db = db or _ops_ro()
+        try:
+            for key, n in held.items():
+                new = level_store.held_buys(ops_db, key, n["at"], waiting=True)
+                n["points"] = round(n["points"] + sum(blend is None or each > pricing.HELD_LOW * blend for _, each, blend in new), 2)
+        finally:
+            if db is None:
+                ops_db.close()
+    except FileNotFoundError:   # (before the first refresh on this code: the lowest rate)
+        held = {}
+    except (OSError, ValueError, KeyError, sqlite3.Error) as e:   # (the numbers already there stand)
+        print(f"the hold list's numbers not read: {type(e).__name__}: {e}", flush=True)
+        return pricing.HELD
+    pricing.take_held(held)
+    return held
 
 
 def _feed_path():
@@ -1199,6 +1226,8 @@ def _rule(row, key, each, lows, now):
     nothing to judge by, no feed row or no group for it, the sending PC's decision stands). lows["list"]: the list price
     when the cut lowered it; lows["cut"]: whether the rule refused; lows["blend"]: the page's fair then (sell_ok.py's check)."""
     low, iid = low_offers.low_of(lows), int(row["item_id"])
+    if trade_items.held_key(iid, key):
+        held_live(ops())   # (what we bought a moment ago counts already; ops_lock is held: post_orders)
     frow = _feed_load()["rows"].get(iid)
     if "|" in key:
         ok, why, p = equip_feed.decide_key(_equip_table() or {}, iid, key.split("|", 1)[1], each, row.get("seller"),
@@ -4611,7 +4640,8 @@ def levels_loop():
                 print(f"Variants list not built: {type(e).__name__}: {e}", flush=True)
             low = [x for x in (["nice", "-n", "15"], ["ionice", "-c", "3"]) if shutil.which(x[0])]
             r = subprocess.run([*sum(low, []), sys.executable, os.path.join(review_server.CODE, "level_store.py"), "--db", DB_PATH, "--store", LEVELS_DB,
-                                "--ops", OPS_DB_PATH, "--state", LEAN_STATE, "--feed", _feed_path(), "--rest", "0.3", "--fair", review_server.FAIR])
+                                "--ops", OPS_DB_PATH, "--state", LEAN_STATE, "--feed", _feed_path(), "--rest", "0.3", "--fair", review_server.FAIR,
+                                "--held", HELD_FILE])
             if r.returncode:
                 print(f"buy levels not brought up to the refresh: exit {r.returncode}", flush=True)
         except OSError as e:
@@ -4648,19 +4678,21 @@ def buy_level_now(iid, ck=None):
 
 
 def held_now(iid, ck=None):
-    """What we really pay now for one of a held item (the owner's hold list, trade_items.held_key), [pay, blend], or None: not
-    held, or no blend yet. The pages' note beside the green line, which is the formula's for every item, the held ones too
+    """What we really pay now for one of a held item (the owner's hold list, trade_items.held_key), [pay, blend, the points our buys
+    took off its rate (None: not known)], or None: not held, or no blend yet. The pages' note beside the green line, which is the formula's for every item, the held ones too
     (buy_level.item_level, copy_level; owner, 2026-12-21)."""
     if not trade_items.held_key(iid, ck):
         return None
+    held_live()
     if ck is not None:
         g = _copy_group(iid, ck)
         p = g and equip_feed.price(g, None, None, int(time.time() * 1000))
         blend = p and p.get("blend")
     else:
         blend = pricing.row_blend(_feed_load()["rows"].get(iid) or {})
-    v = buy_level.held_level(iid, blend) if blend else None
-    return [round(v["pay"]), round(v["on"])] if v and v["pay"] > 0 else None
+    v = buy_level.held_level(pricing.held_id(iid, ck), blend) if blend else None
+    n = pricing.HELD.get(pricing.held_id(iid, ck))
+    return [round(v["pay"]), round(v["on"]), n and n["points"]] if v and v["pay"] > 0 else None
 
 
 def _level_row(v):

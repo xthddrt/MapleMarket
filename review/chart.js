@@ -123,7 +123,7 @@ function takePay(d, got) {   // the answer into the chart's data; false: none
   d.pay = got.pts.filter(p => p[0] < got.live[0][0]).concat(got.live);   // (since it was asked: each live level)
   d.payNow = got.live[got.live.length - 1]; d.payRule = got.rule; d.payLabel = got.label; d.payNote = got.note;
   d.ours = got.ours || [];   // (our own buys: drawChart's red dots, "Our buy")
-  d.payHeld = got.held || null;   // (a held item's real bid [pay, blend]: the line is the formula's, this a note beside it)
+  d.payHeld = got.held || null;   // (a held item's real bid [pay, blend, points off for our buys]: the line is the formula's, this a note beside it)
   return true;
 }
 // The level of the item shown (d: S.item) once its chart is drawn, and kept up; redraw: () => the chart drawn again
@@ -152,7 +152,7 @@ async function loadPay(d, key, pay, redraw) {
 }
 // (a held item's line and tile are the formula's, as any item's (owner, 2026-12-21); what we really pay for it, the held
 //  share of the blend, is said beside them)
-const heldNote = d => `held item: we really pay ${each(d.payHeld[0])} (${fmt(100 * d.payHeld[0] / d.payHeld[1])}% of the fair ${each(d.payHeld[1])}), not this line`;
+const heldNote = d => `held item: we really pay ${each(d.payHeld[0])} (${fmt(100 * d.payHeld[0] / d.payHeld[1])}% of the fair ${each(d.payHeld[1])}${d.payHeld[2] ? `; ${d.payHeld[2].toFixed(1)} points off for our buys` : ""}), not this line`;
 function payTile(d) {
   const p = d.payNow, el = $("#paytile");
   if (el && el.dataset.line) el.innerHTML = `· we'd pay now <b style="color:var(--ink)">${p[1] > 0 ? each(p[1]) : "no buy"}</b> (${payWhy(p, d.payRule)})${d.payHeld ? ` · ${heldNote(d)}` : ""}`;

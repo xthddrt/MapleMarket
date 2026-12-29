@@ -3931,3 +3931,24 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The Stolen Fence ACC 16 (paid 2.0M; its 4M and 10M sales look faked, the same copy back on sale within the hour): left to the timed cuts
        (owner: "let the listing logic naturally bring it's fair to what it's suppose to be").
      tests/test_sales_fair.py; the self-checks of fair_formula.py and buy_level.py.
+354. **The 4 held items' bid sets itself: one rule for all of them (2026-12-29, HOME-2-NA).** Owner, after a day of replays: "I want there to be
+     some sort of simple formulation we can use to derive the discount rate for each of the 4 items that updates by itself. And maybe just one
+     toggolable number for me to decide", "i only want one generalized simple formulation for bid logic for taker", then "Yes build it out. I
+     want this 1 point per buy 100 offers version deployed and implemented". In place of 0.90 x the blend (352):
+     - bid = rate x the lower of the blend and its 2-day average; rate = 0.90 + how far the 2-day average is under the 10-day one (as a share of
+       it), less 1 point (0.01) for each buy, 1 point back every 100 new offers; from 0.80 to 1.00. At 0.80 x the blend or less always
+       bought ("anytime ever any item is .8x for our held list we buy"), and such a buy takes no point. pricing.held_bid; the owner's one
+       number: pricing.HELD_OFFERS (100).
+     - A new offer: a seller's (a copy's: its serial's) not read in the 3 days before; ours are none. A buy: an order bought, a stack one buy.
+       The buys of before the rule count.
+     - Worked out after each refresh from the item's whole history (level_store.held_rule, buy_level.held_numbers: 10 s, in the lines' own
+       process), into held_rule.json; the server adds what was bought or ordered since at every order (central_server.held_live), so two
+       cheap ones at once don't both go at the first one's bid. The scrapers get the numbers with the feed (its meta "held"). The
+       trader takes the server's word and only checks the top, the blend itself. Without numbers, or older than a day: 0.80.
+     - Replay, 40 days to 12-29, every offer won: ring 28, scepter 17, GFA 70, gloves 6; 125.9M a week, 87.5% of the fair's own two-week
+       average, against 248.1M a week the stores really earned the last 3 weeks. The built code gives the replay's rate and points exactly.
+       Tried and left: no drop after a buy (582M a week, 2,134M the last), a lower top (loses the bottoms' buys), 1 in N of what qualifies,
+       a share of the offers with a half-life ("not an intuitive way"), a rule of the gloves' own (refused), the offers at their
+       30% point in place of the median (refused).
+     - The green line stays the formula's (307); the note beside it says what we really pay and the points our buys took.
+     tests/test_hold_list_buy.py, test_buy_level.py; the self-checks of pricing.py and buy_level.py.
