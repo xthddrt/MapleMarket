@@ -302,9 +302,13 @@ class Copy(Item):
     def __setstate__(self, d):   # (a line saved before its one-off, level_store's: the one-off of now from here on)
         self.__dict__.update(d)
         self.g.half, self.g._s = F.SALES_HALF_FIXED.get(self.key), None
+        for _, rid, lp in list(self.g.q) if self.key in F.PRICE_MAX else ():
+            if 10 ** lp > F.PRICE_MAX[self.key] * (1 + 1e-9):
+                self.g.drop(rid)
 
     def sale(self, t, price, seller, serial, slot=None):
-        super().sale(t, price, seller, serial, slot)
+        if price <= F.PRICE_MAX.get(self.key, math.inf):
+            super().sale(t, price, seller, serial, slot)
         self.moved(t, serial)
 
     def moved(self, t, serial):
@@ -313,6 +317,8 @@ class Copy(Item):
             del self.asks[serial]
 
     def quote(self, t, rid, lp, sk=None, price=None):
+        if 10 ** lp > F.PRICE_MAX.get(self.key, math.inf) * (1 + 1e-9):   # (the log's rounding)
+            return
         super().quote(t, rid, lp)
         if sk:
             self.quoted.setdefault((sk, price), []).append((t, rid))
@@ -542,6 +548,15 @@ def self_check():
     assert glove.g.half == F.SALES_HALF_FIXED[gk] and Copy(info, "[[], 5]").g.half is None
     glove.g.half = None   # (as saved before the one-off)
     assert pickle.loads(pickle.dumps(glove)).g.half == F.SALES_HALF_FIXED[gk]
+    # a copy's PRICE_MAX: a dearer sale or offer isn't counted, nor one of a line saved before it
+    mk = F.MATK_GLOVE
+    g = Copy({"item_id": int(mk.split("|")[0]), "group": "Equip", "fair_kind": "Equipment"}, mk.split("|", 1)[1])
+    for i, p in enumerate((700_000, 2_500_000, 12_500_000)):
+        g.quote(i, i, math.log10(p))
+        g.sale(i, p, "a", f"s{i}")
+    assert [r[1] for r in g.g.q] == [0, 1] and [r[1] for r in g.g.s] == [700_000, 2_500_000]
+    g.g.quote(5, 9, 7.1)
+    assert [r[1] for r in pickle.loads(pickle.dumps(g)).g.q] == [0, 1]
     print("buy_level self-check ok")
 
 

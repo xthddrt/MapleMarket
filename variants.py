@@ -101,7 +101,8 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
 def fair_line(sales, quotes, key=None):
     """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
     [[t, fair]]. sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in time order. key: the group's (item|copy key), for what is its own (fair_formula.one_off)."""
-    ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
+    most = F.PRICE_MAX.get(key, math.inf)
+    ev = sorted([(t, 0, i) for i, (t, p, *_) in enumerate(sales) if p <= most] + [(t, 1, i) for i, (t, p) in enumerate(quotes) if p <= most])
     known, q_lps, line = [], [], []
     ns = nt = nqt = None
     nq = 0.0

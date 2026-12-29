@@ -3919,3 +3919,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      - GET /api/history?key=: an item's or copy's every sale and quote from the packed by-item rows (level_store.past); /api/rows took ten
        minutes for three items, walking every shop read.
      tests/test_fair_smoothing.py, test_fair_cut.py, test_hold_list_buy.py, test_buy_level.py.
+353. **Work Gloves MATK 8 (WDEF 6, CR 2, 0 slots): its sales and offers over 2.5M left out (2026-12-29, HOME-1-NA).** Owner: "people are using
+     it to scam and fake as if it is a 8 atk work glove", then "Ignore offers and sales above 2.5mil and rewire the fit for it".
+     - Its fair stood at 10.3M: most of its offers are at 11-14M, beside the WATK 8 glove's 14-16M. Its sales are 543,210, 10,000 and 640,000,
+       its honest offers 500,000-900,000. fair_formula.PRICE_MAX takes an equipment group's key now, as it took an item's id. Its fair: about
+       640,000-680,000. Premium and quotes a sale stay equipment's (1.09, 20): three sales fit nothing.
+     - The refresh takes the dearer offers it had kept out once, and its fair is at the new blend at once. No backfill of its past line.
+     - Not built, on 335,000 equipment sales (miss of the next sale, by mesos, rolling nine tests; live 20.97%): offers counting half as much
+       21.38%, sales alone 24.83%, the blend never over 1.5 x the lower 21.52%. Each quote 1/5 of a sale 20.47%, but worse on our own 984
+       resold copies (17.1 against 16.6%). Leaving out sales whose copy is back on sale within a day at or under its price: no change (20.96%).
+     - The Stolen Fence ACC 16 (paid 2.0M; its 4M and 10M sales look faked, the same copy back on sale within the hour): left to the timed cuts
+       (owner: "let the listing logic naturally bring it's fair to what it's suppose to be").
+     tests/test_sales_fair.py; the self-checks of fair_formula.py and buy_level.py.

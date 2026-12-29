@@ -52,7 +52,10 @@ KEEPS = {SALES: 60, QUOTES: 300}            # the points a side keeps: 6 x its l
 Q_SAY = 0.05                                # a quote's say in the weight, in sales (every kind)
 PREMIUM = {"stackable": 1.060, "scroll": 1.040, "NX": 1.100, "equipment": 1.090}   # (stackable: Etc, Use, stars too)
 # One-off (owner, 2026-12-07): Gloves Accuracy Scroll: Intermediate sells at 200-240k beside a cluster of 1.5-1.8M asks.
-PRICE_MAX = {2040809: 1_000_000}            # item: a sale or a quote of it over this (price each) is left out
+# One-off (owner, 2026-12-29; OWNER_DECISIONS 353): Work Gloves MATK 8 (WDEF 6, CR 2, 0 slots) sells at about 640k; most of its offers
+# stand at 11-14M, to pass for the WATK 8 glove's (about 15M).
+MATK_GLOVE = '1082000|[[["CR", 2], ["MATK", 8], ["WDEF", 6]], 0]'
+PRICE_MAX = {2040809: 1_000_000, MATK_GLOVE: 2_500_000}   # item, or an equipment group's key: a sale or a quote of it over this (price each) is left out
 # One-off (owner, 2026-12-15; OWNER_DECISIONS 244): Work Gloves WDEF 6, CR 2, 5 slots left. A third of its sales are throwaways
 # (1,500-300,000 beside 0.9-1.3M), and a median halving every 2 sales follows them down: 259,999 for a 1.1M glove, 950,000 at 20.
 # 12 to 20 score alike, under 10 it still collapses, 30 starts to lag (research/adaptive_depth/replay6.py; replay7.py the rule as
@@ -248,7 +251,9 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000, until=None,
 
 
 def line_of(key, sales, quotes, premium, **kw):
-    """line() of a group by its key: with its own numbers where it has some (own, SALES_HALF_FIXED), else its kind's premium."""
+    """line() of a group by its key: with its own numbers where it has some (own, SALES_HALF_FIXED, a copy's PRICE_MAX), else its kind's premium."""
+    if key in PRICE_MAX:
+        sales, quotes = ([x for x in side if x[1] <= math.log10(PRICE_MAX[key])] for side in (sales, quotes))
     premium, say = own(key, premium)
     return line(sales, quotes, premium, SALES_HALF_FIXED.get(key), say=say, **kw)
 
@@ -263,6 +268,7 @@ def self_check():
     assert abs(fair(6.0, 1, 7.0, 2, *own("1702048")) - (6.5 - math.log10(1.075) / 2)) < 1e-12
     pq = [(i * 900_000 + 5, 2.1) for i in range(3)]
     assert [f for _, f in line_of("1702048", [(5, 2.0)], pq, 1.1)] == [f for _, f in line([(5, 2.0)], pq, 1.075, say=0.5)] != [f for _, f in line([(5, 2.0)], pq, 1.1)]
+    assert [f for _, f in line_of(MATK_GLOVE, [(5, 5.8), (6, 7.0)], [(7, 7.1), (8, 5.9)], 1.09)] == [f for _, f in line([(5, 5.8)], [(8, 5.9)], 1.09)]
     # (the glove's week: 1 throwaway in 3 the newest two. Halving every 2 the median is a throwaway, every 20 a real sale)
     week = [6.0, 6.0, 3.3] * 6 + [3.3, 3.3]
     assert wmedian(week, half_n(8.0, SALES)) == 3.3 and wmedian(week, SALES_HALF_FIXED[glove]) == 6.0

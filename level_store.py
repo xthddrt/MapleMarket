@@ -325,7 +325,7 @@ def past(db, s, perm, iid, ck=None):
     if got is None:
         return None
     (name, ids), top = got, tops(db)
-    names, sales, quotes = {}, {}, []
+    names, sales, quotes, most = {}, {}, [], F.PRICE_MAX.get(f"{iid}|{ck}", math.inf)
 
     def place(e, c):
         """The place in names of the row's copy, or None: another copy than the one asked for, or with none known."""
@@ -334,14 +334,14 @@ def past(db, s, perm, iid, ck=None):
     for item, e in rows_of(db, s, "sa", name, ids, 0, top[1]):
         for rid, t, price, bundle, seller, slot, sk, c, exp in e["r"]:
             pe, at = low_offers.price_each(item, price, bundle), place(e, c)
-            if pe is not None and at is not None and not (exp and item in perm):
+            if pe is not None and pe <= most and at is not None and not (exp and item in perm):
                 sales[slot or rid] = [t, pe, rid, seller, sk, at]
     for item, e in rows_of(db, s, "li", name, ids, 0, top[0]):
         for _, sc, price, bundle, f, sk, c in e["r"]:
             _, t, _, seller, first = e["sc"][sc]
             if first and not f & 1 and not (f & 2 and item in perm):
                 pe, at = low_offers.price_each(item, price, bundle), place(e, c)
-                if pe is not None and at is not None:
+                if pe is not None and pe <= most and at is not None:
                     quotes.append([t, pe, seller, sk, at])
     rids, units = sorted(r[2] for r in sales.values()), {}
     for i in range(0, len(rids), 500):

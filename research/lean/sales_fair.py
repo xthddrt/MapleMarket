@@ -383,6 +383,18 @@ class Quotes:
             num[0], num[3], _ = F.cut_quotes([x[2] for x in self.pts[key]], num[1])
         return num
 
+    def cap(self, key, most):
+        """The kept offers over most (price each) out of a group just given a PRICE_MAX, its N the ones left's."""
+        r = self.st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
+        p = self.pts.get(key) or ([tuple(x) for x in json.loads(r[0])] if r else [])
+        left = [x for x in p if x[2] <= math.log10(most)]
+        if not left:
+            for x in p:
+                self.drop(key, x[1], x[0])
+        elif len(left) < len(p):
+            self.pts[key] = left
+            self.num[key] = [None, sum(0.5 ** ((left[-1][0] - x[0]) / F.HALF_MS) for x in left), left[-1][0], 1.0]
+
     def drop(self, key, rid, until):
         """Listing rid's point out of its group, if it is there and not later than until (ms): its median and N without
         it; a group with no other point has no quote side again. True: it was there."""
@@ -446,7 +458,7 @@ def new_quotes(db, st, gi, perm, last_scan, max_scan, one=None):
         cat, cash = gi.get(item, (None, None, None))[1:]
         if cat == "Equip" and cash != 1:
             ck = copy_key(stats, key_of)
-            if ck is not None:
+            if ck is not None and pe <= F.PRICE_MAX.get(f"{item}|{ck}", math.inf):
                 yield f"{item}|{ck}", t, rid, math.log10(pe)
         else:
             yield str((one or {}).get(item, item)), t, rid, math.log10(pe)
@@ -622,6 +634,8 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                 continue
             top = g.setdefault("top", [ck, 0])
             kc = f"{item}|{ck}"
+            if pe > F.PRICE_MAX.get(kc, math.inf):
+                continue
             gc = groups.get(kc) or groups.setdefault(kc, new_group(t))
             gn = gc if ck == top[0] else groups[f"{item}|{top[0]}"]
             adj = (0.0 if gc is gn else gn["f"] - gc["f"] if gc["n"] >= EF.IDENT_MIN and gn["f"] is not None else None)
@@ -671,6 +685,12 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         for g in filter(None, map(groups.get, F.OWN)):
             g.pop("sf", None)
         set_meta(st, "own", F.OWN)
+    if meta(st, "price_max") != (caps := {k: v for k, v in F.PRICE_MAX.items() if isinstance(k, str)}):   # (a copy given one: its dearer offers out, at its new blend at once; 353)
+        for k, most in caps.items():   # (its sales over it stay until newer ones push them out: the glove had none)
+            quotes.cap(k, most)
+            (groups.get(k) or {}).pop("sf", None)
+            changed.add(k) if groups.get(k) else None
+        set_meta(st, "price_max", caps)
     # every item's fair as of now (its N's fade and its quotes come in between its sales), smoothed (smooth); the Fair
     # tab's line gets a point where the item sold in this run, or where the fair moved LINE_STEP since its last one
     fairs, sigmas = {}, {}

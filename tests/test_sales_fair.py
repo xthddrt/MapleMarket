@@ -416,6 +416,33 @@ stw = SF.open_state(os.path.join(TMP, "wg"))
 checks.append(("...and the refresh's own", [round(10 ** json.loads(stw.execute("SELECT g FROM grp WHERE key = ?", (f"1082000|{k}",)).fetchone()[0])["S"])
                                                           for k in (k5, k4)], [1_000_000, 2_000]))
 
+# a copy's PRICE_MAX (Work Gloves MATK 8; owner, 2026-12-29): none of its sales or offers over 2.5M counts, its twin's of 7 do; and a
+# state from before it loses its dearer offers at the next run, its fair at the new blend at once
+def matk(name, had):
+    db = make_db(os.path.join(TMP, name + ".db"))
+    db.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (1082000, 'Work Gloves', 'Equip', 0, '1')")
+    st = SF.open_state(os.path.join(TMP, name))
+    top = SF.F.PRICE_MAX
+    for m, base in ((8, 0), (7, 100)):
+        glove = json.dumps({"Weapon Def.": {"value": 6}, "Critical Rate": {"value": 2}, "Magic Attack": {"value": m}, "Remaining Enhancements": {"value": 0}})
+        for i in range(3):
+            sale(db, base + i, 1082000, 640_000, seller=f"m{i}", stats=glove, serial=f"{base + i:016x}")
+        for i in range(3, 30):
+            listing(db, base + i, 1082000, 12_500_000 if i % 3 else 700_000, f"q{base + i}", glove, f"{base + i:016x}", shop=base + i)
+    if had:   # (its first run without the rule)
+        SF.F.PRICE_MAX = {k: v for k, v in top.items() if isinstance(k, int)}
+        SF.run(db, st, os.path.join(TMP, "o" + name), log=lambda m: None)
+        SF.F.PRICE_MAX = top
+    SF.run(db, st, os.path.join(TMP, "o" + name), log=lambda m: None)
+    got = json.load(open(os.path.join(TMP, "o" + name, "equip_deviation_web", "equip_feed.json")))["items"]["1082000"]
+    return [next(g for k, g in got.items() if f'"MATK", {m}]' in k) for m in (8, 7)]
+
+
+for name, had in (("mk", False), ("mkhad", True)):
+    g8, g7 = matk(name, had)
+    checks.append((f"a copy's PRICE_MAX: its offers over it left out, its twin's not ({name})", (g8["q"], 640_000 <= g8["bl"] <= 643_000, abs(g8["nq"] - 9) < 0.1, g7["q"], g7["bl"] > 1_000_000),
+                   (700_000, True, True, 12_500_000, True)))
+
 # twin worlds: one market, one of its shops named ours in the first and a stranger in the second: the same fair, quotes, N,
 # chance, credible low and buyer's table (owner, 2026-12-15; OWNER_DECISIONS 251)
 twin = []
