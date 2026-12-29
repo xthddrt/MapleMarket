@@ -431,6 +431,11 @@ HELD_KEEP_D = 20   # the days of a held item's sales and quotes kept beside its 
 #                    fair to be what it is from the first sale on (N halves every day, a refresh takes a quarter of the way)
 
 
+# The owner's reset (2026-12-29: "Let's reset all the points right now"): what we bought before this takes no point off. Another
+# reset: the time of then, and the server deployed.
+HELD_FROM = 1_798_573_644_000
+
+
 def held_item(db, s, perm, ops, key, top):
     """A held item's numbers now (buy_level.held_numbers; None: no such item, or no fair), and what was read of it kept (hr) for the
     next time, so that a refresh reads only what came in since the last: the ids read up to ("li", "sa"), the last HELD_KEEP_D days'
@@ -448,12 +453,13 @@ def held_item(db, s, perm, ops, key, top):
     k["li"], k["sa"] = top
     now, log = int(time.time() * 1000), lambda rows: [(r[0], math.log10(r[1])) for r in rows]
     line = list(F.line_of(key, log(sorted(k["s"].values())), log(k["q"]), F.PREMIUM[kind_of(db, int(iid))], until=now))
-    offers, buys = [(t, who) for t, _, who in k["q"]], [r[:2] for r in held_buys(ops, key, k["from"])] if ops else []
-    n = B.held_numbers(offers, line, buys, now, k["from"], k["points"])
+    since, points = (k["from"], k["points"]) if k["from"] >= HELD_FROM else (HELD_FROM, 0.0)
+    offers, buys = [(t, who) for t, _, who in k["q"]], [r[:2] for r in held_buys(ops, key, since)] if ops else []
+    n = B.held_numbers(offers, line, buys, now, since, points)
     cut = now - HELD_KEEP_D * B.DAY
     if n and cut - k["from"] > B.DAY:   # (once a day: the points as of then, and what came before it out)
         fair = B.held_fair(line)
-        k["points"] = B.held_points(offers, [t for t, each in buys if each > P.HELD_LOW * fair(t)], k["from"], k["points"], cut)
+        k["points"] = B.held_points(offers, [t for t, each in buys if each > P.HELD_LOW * fair(t)], since, points, cut)
         k["from"], by_t = cut, sorted(k["s"].items(), key=lambda r: r[1][0])
         k["s"] = dict([x for x in by_t if x[1][0] < cut][-F.keep(F.SALES):] + [x for x in by_t if x[1][0] >= cut])
         seen = cut - B.SEEN_MS

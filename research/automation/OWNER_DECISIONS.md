@@ -3940,7 +3940,8 @@ this file behind the live code); each cites the commit that carries the owner's 
        bought ("anytime ever any item is .8x for our held list we buy"), and such a buy takes no point. pricing.held_bid; the owner's one
        number: pricing.HELD_OFFERS (100).
      - A new offer: a seller's (a copy's: its serial's) not read in the 3 days before; ours are none. A buy: an order bought, a stack one buy.
-       The buys of before the rule count.
+       The buys of before the rule counted for its first hour and a half; then the owner: "Let's reset all the points right now": what we
+       bought before 2026-12-29 13:47 CST takes none (level_store.HELD_FROM; they were 9.0 ring, 1.8 scepter, 10.2 GFA, 1.7 gloves).
      - Worked out after each refresh (level_store.held_rule, buy_level.held_numbers, in the lines' own process) from the item's last 20 days
        and its points before them, kept in buy_level.db and only added to (at first its whole history each time, 13 s, the longer the
        more: owner, "the most memory efficient and cpu efficient and fastest way"), into held_rule.json; the server adds what was bought or ordered since at every order (central_server.held_live), so two

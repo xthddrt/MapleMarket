@@ -377,6 +377,7 @@ ids_was, copies_was = dict(trade_items.HOLD_IDS), dict(trade_items.HOLD_COPIES)
 trade_items.HOLD_IDS.clear(), trade_items.HOLD_COPIES.clear()
 trade_items.HOLD_IDS[SCROLL], trade_items.HOLD_COPIES[SWORD] = "a scroll", {CK}
 level_store.time.h, held_to = 0, os.path.join(TMP, "held_rule.json")
+level_store.HELD_FROM, _reset = 0, level_store.HELD_FROM
 level_store.update(ro(), S2, None, _o, {}, 0.0, lambda m: None, held_to=held_to)
 got = json.load(open(held_to))
 checks.append(("the held items' numbers after a refresh: each one's buys a point (not a miss, an open one, an NPC's, one under 0.80, another copy's)",
@@ -392,6 +393,14 @@ level_store.tops, level_store.past_rows = tops, _rows
 once = level_store.held_item(ro(), level_store.open_store(os.path.join(TMP, "once.db")), set(), _o, str(SCROLL), _top)
 checks.append(("... only what came in since the last refresh is read, and the numbers are those of the whole past",
                (last == once == got[str(SCROLL)], asked), (True, [(0, 0), *[tuple(int(p * n) for n in _top) for p in (0.4, 0.8)]])))
+# (the owner's reset: what was bought before it takes no point, the averages as they were; one bought after it does)
+again = []
+for level_store.HELD_FROM in (at(8.5), at(9.5)):
+    again.append(level_store.held_item(ro(), steps, set(), _o, str(SCROLL), _top))
+    again.append(level_store.held_item(ro(), level_store.open_store(os.path.join(TMP, f"reset{len(again)}.db")), set(), _o, str(SCROLL), _top))
+level_store.HELD_FROM = 0
+checks.append(("... after a reset: only what is bought after it takes a point, on what was kept and on a new store alike",
+               again, [dict(once, points=0.0)] * 2 + [once] * 2))
 _past, level_store.past_rows = level_store.past_rows, None   # (an error: the last numbers stand)
 said = []
 level_store.held_rule(ro(), S2, set(), _o, held_to, said.append)
@@ -399,6 +408,7 @@ level_store.past_rows = _past
 checks.append(("... one that can't be worked out keeps its last ones, and says so", (json.load(open(held_to)) == got, len([x for x in said if "not worked out" in x])), (True, 2)))
 trade_items.HOLD_IDS.clear(), trade_items.HOLD_COPIES.clear()
 trade_items.HOLD_IDS.update(ids_was), trade_items.HOLD_COPIES.update(copies_was)
+level_store.HELD_FROM = _reset
 
 # ---------- our own buys on the chart (owner, 2026-12-21): never a sale, drawn as one, "Our buy" on hover ----------
 _ops_was = cs.OPS_DB_PATH
