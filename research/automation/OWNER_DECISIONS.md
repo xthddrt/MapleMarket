@@ -3895,3 +3895,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      copy's own, the Variants tab's numbers, its name beside the item's; another copy the most sold: all of it is that one's. No ±1σ band
      for equipment. The server and the page alone (central_server.fair_items, fair_item_copy; variants.fair_rows, fair_chart).
      tests/test_fair_copy.py, test_never_sold.py.
+350. **The scepter, the ring and GFA 60% at 0.95 x the smoothed blend, the Work Gloves copy kept at 0.97 (2026-12-29, HOME-2-NA).** Owner,
+     after the discounts the three held Work Gloves were bought at: "Ok let's set the cs in gfa Held items discount rate to .95 now. We
+     will keep wg at .97" (the Buyers tab's short names: CS the Soft Chocolate Fondue Scepter, IN the Ink-and-Wash ring, GFA the 60%
+     scroll). All three from 0.97 (348): pricing.HOLD_BID, HOLD_BIDS. A lower share counts at once: the server refuses an order over it.
+     tests/test_hold_list_buy.py, pricing self-check.
