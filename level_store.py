@@ -12,6 +12,7 @@ buy_level.db, beside the database; only the pages read it (through this module) 
   li, sa        every offer and sale packed by item, by the 100,000 listings (or sales) they came in with: in the database
                 one busy item's offers are spread over 7 GB (a week of one took two minutes to read)
   fr            the Fair tab's items' fair drawn again, up to when that was done (fairs, redrawn)
+  hr            the held items' last weeks of sales and quotes and their points, for their bid (held_item)
   meta          how far it all is, what is still to do, and when each version of the buy rules came into the lines ("rules")
 
     python level_store.py --db central.db --store buy_level.db --ops ops.db --state sales_fair.db --feed feed_cl.json [--fair fair_web] [--held held_rule.json] [--rest 0.5] [--again]
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS asks (key TEXT PRIMARY KEY, sk TEXT, due INTEGER) WIT
 CREATE TABLE IF NOT EXISTS old (key TEXT PRIMARY KEY, pts BLOB);
 CREATE TABLE IF NOT EXISTS few (key TEXT PRIMARY KEY, n INTEGER, top REAL);
 DROP TABLE IF EXISTS was; -- (the lines of before 331: gone, 334)
-CREATE TABLE IF NOT EXISTS fr (key TEXT PRIMARY KEY, upto INTEGER, pts BLOB);"""
+CREATE TABLE IF NOT EXISTS fr (key TEXT PRIMARY KEY, upto INTEGER, pts BLOB);
+CREATE TABLE IF NOT EXISTS hr (key TEXT PRIMARY KEY, b BLOB);"""
 LISTINGS = """SELECT l.id, l.scan_id, l.item_id, l.price, l.bundle_size, l.sold, l.stats, l.expires_at IS NOT NULL,
  l.listed_quantity IS NOT NULL, l.serial, julianday(c.scanned_at), c.seller, c.seller_id, c.shop_id
  FROM listings l CROSS JOIN scans c ON c.id = l.scan_id WHERE """
@@ -214,6 +216,7 @@ def renumbered(db, s, log=print):
            or db.execute("SELECT MAX(id) FROM sales WHERE scan_id <= ?", (ref[0],)).fetchone()[0] or 0)
     s.execute("BEGIN IMMEDIATE")
     s.execute("DELETE FROM sa")
+    s.execute("DELETE FROM hr")
     s.execute("UPDATE at SET sa = ?", (now,))
     for k, v in (("sa", 0), ("sa_ready", False), ("b_sa", now), ("b_ref", sale_ref(db, now))):
         set_meta(s, k, v)
@@ -314,44 +317,55 @@ def history(db, s, perm, iid, ck, offers=True):
             sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
 
 
-def past(db, s, perm, iid, ck=None):
-    """Every sale and quote ever of an item, or of one equipment copy of it (ck), as the fair counts them, for research (GET
-    /api/history; owner, 2026-12-29: "fast fast pull for analysis"): {"name", "kind" (fair_formula.PREMIUM's), "sales": [[t, price each, units, seller, serial key,
-    copy]], "quotes": [[t, price each, seller, serial key, copy]], "copies": [copy key]}, in time order; a slot's sale read again: the
-    later one. copy: its place in "copies" (None: not equipment); a serial key: equipment's alone. None: no such item. From the
-    packed rows, where an item's are together: /api/rows walks every shop read of its window for them (ten minutes for the
-    history of three items)."""
-    got = same_ids(db, iid)
-    if got is None:
-        return None
-    (name, ids), top = got, tops(db)
+def past_rows(db, s, perm, iid, ck, name, ids, after, top):
+    """(the sales {its slot, else its id: [t, price each, id, seller, serial key, copy]}, the quotes [[t, price each, seller, serial key,
+    copy]], the copy keys) of an item, or of one equipment copy of it (ck), as the fair counts them: the rows after the ids
+    `after` (listings, sales) up to `top`. A slot's sale read again: the later one. copy: its place in the keys (-1: not equipment)."""
     names, sales, quotes, most = {}, {}, [], F.PRICE_MAX.get(f"{iid}|{ck}", math.inf)
 
     def place(e, c):
         """The place in names of the row's copy, or None: another copy than the one asked for, or with none known."""
         k = None if c is None else e["st"][c][0]
         return None if ck is not None and k != ck else -1 if k is None else names.setdefault(k, len(names))
-    for item, e in rows_of(db, s, "sa", name, ids, 0, top[1]):
+    for item, e in rows_of(db, s, "sa", name, ids, after[1], top[1]):
         for rid, t, price, bundle, seller, slot, sk, c, exp in e["r"]:
-            pe, at = low_offers.price_each(item, price, bundle), place(e, c)
-            if pe is not None and pe <= most and at is not None and not (exp and item in perm):
-                sales[slot or rid] = [t, pe, rid, seller, sk, at]
-    for item, e in rows_of(db, s, "li", name, ids, 0, top[0]):
-        for _, sc, price, bundle, f, sk, c in e["r"]:
+            if rid > after[1]:
+                pe, at = low_offers.price_each(item, price, bundle), place(e, c)
+                if pe is not None and pe <= most and at is not None and not (exp and item in perm):
+                    sales[slot or rid] = [t, pe, rid, seller, sk, at]
+    for item, e in rows_of(db, s, "li", name, ids, after[0], top[0]):
+        for rid, sc, price, bundle, f, sk, c in e["r"]:
             _, t, _, seller, first = e["sc"][sc]
-            if first and not f & 1 and not (f & 2 and item in perm):
+            if rid > after[0] and first and not f & 1 and not (f & 2 and item in perm):
                 pe, at = low_offers.price_each(item, price, bundle), place(e, c)
                 if pe is not None and pe <= most and at is not None:
                     quotes.append([t, pe, seller, sk, at])
+    return sales, quotes, list(names)
+
+
+def past(db, s, perm, iid, ck=None):
+    """Every sale and quote ever of an item, or of one equipment copy of it (ck), as the fair counts them, for research (GET
+    /api/history; owner, 2026-12-29: "fast fast pull for analysis"): {"name", "kind" (fair_formula.PREMIUM's), "sales": [[t, price each, units, seller, serial key,
+    copy]], "quotes": [[t, price each, seller, serial key, copy]], "copies": [copy key]}, in time order (past_rows). copy: its
+    place in "copies" (None: not equipment); a serial key: equipment's alone. None: no such item. From the packed rows, where
+    an item's are together: /api/rows walks every shop read of its window for them (ten minutes for the history of three items)."""
+    got = same_ids(db, iid)
+    if got is None:
+        return None
+    sales, quotes, names = past_rows(db, s, perm, iid, ck, *got, (0, 0), tops(db))
     rids, units = sorted(r[2] for r in sales.values()), {}
     for i in range(0, len(rids), 500):
         part = rids[i:i + 500]
         units.update(db.execute(f"SELECT id, quantity FROM sales WHERE id IN ({','.join('?' * len(part))})", part))
     for r in (*sales.values(), *quotes):
         r[-1] = None if r[-1] < 0 else r[-1]
-    cat, cash = db.execute("SELECT category, is_cash FROM game_items WHERE item_id = ?", (iid,)).fetchone()
-    return {"name": name, "kind": F.kind(iid, cat, cash), "copies": list(names), "quotes": sorted(quotes, key=lambda r: r[0]),
+    return {"name": got[0], "kind": kind_of(db, iid), "copies": names, "quotes": sorted(quotes, key=lambda r: r[0]),
             "sales": sorted(([t, pe, units.get(rid) or 1, *rest] for t, pe, rid, *rest in sales.values()), key=lambda r: r[0])}
+
+
+def kind_of(db, iid):
+    """The premium's kind of an item of the game's table (fair_formula.kind)."""
+    return F.kind(iid, *db.execute("SELECT category, is_cash FROM game_items WHERE item_id = ?", (iid,)).fetchone())
 
 
 def lifetime(db, s, perm, was=None, step=20_000):
@@ -392,14 +406,20 @@ def orders_of(ops, iid, after):
             max([r[0] for r in rows], default=after))
 
 
+ORDERS_BACK = 2_000   # an order still open or on its way, or just done, is among this many newest ones (some 5 days of them)
+
+
 def held_buys(ops, key, since=0, waiting=False):
     """What our traders bought of a held item (pricing.held_id's key; not for an NPC): [(t, price each, the blend its order was judged on
-    or None)] done after since (ms), oldest first; waiting: the orders still open or on their way too, as if bought now."""
+    or None)] done after since (ms), oldest first; waiting: the orders still open or on their way too, as if bought now, and only
+    the newest ORDERS_BACK orders looked at (asked at every order of a held item)."""
     iid, _, ck = key.partition("|")
     out = []
     for created, done, status, price, bundle, low_key, lows in ops.execute(
-            "SELECT julianday(created_at), julianday(done_at), status, price, bundle_size, low_key, lows FROM buy_orders WHERE item_id = ? "
-            "AND COALESCE(purpose, '') != 'npc' AND (status = 'done' AND result LIKE 'bought %' OR status IN ('open', 'claimed'))", (int(iid),)):
+            "SELECT julianday(created_at), julianday(done_at), status, price, bundle_size, low_key, lows FROM buy_orders WHERE "
+            + (f"id > (SELECT MAX(id) FROM buy_orders) - {ORDERS_BACK} AND " if waiting else "")
+            + "item_id = ? AND (status = 'done' AND result LIKE 'bought %' OR status IN ('open', 'claimed')) AND COALESCE(purpose, '') != 'npc'",
+            (int(iid),)):
         each, t = low_offers.price_each(int(iid), price, bundle), _ms(done if status == "done" else created)
         if each is None or t is None or (ck and low_key != key) or not (t > since if status == "done" else waiting):
             continue
@@ -407,10 +427,45 @@ def held_buys(ops, key, since=0, waiting=False):
     return sorted(out, key=lambda r: r[0])
 
 
+HELD_KEEP_D = 20   # the days of a held item's sales and quotes kept beside its points: the 10-day average, and as long again for the
+#                    fair to be what it is from the first sale on (N halves every day, a refresh takes a quarter of the way)
+
+
+def held_item(db, s, perm, ops, key, top):
+    """A held item's numbers now (buy_level.held_numbers; None: no such item, or no fair), and what was read of it kept (hr) for the
+    next time, so that a refresh reads only what came in since the last: the ids read up to ("li", "sa"), the last HELD_KEEP_D days'
+    sales and quotes (and before them what a median takes and the sellers of B.SEEN_MS), its points at their beginning ("from")."""
+    iid, _, ck = key.partition("|")
+    got, r = same_ids(db, int(iid)), s.execute("SELECT b FROM hr WHERE key = ?", (key,)).fetchone()
+    if got is None:
+        return None
+    k = unpack(r[0]) if r else None
+    if k is None or k["li"] > top[0] or k["sa"] > top[1]:   # (the first time, or another database: its whole past)
+        k = {"li": 0, "sa": 0, "from": 0, "points": 0.0, "s": {}, "q": []}
+    sales, quotes, _ = past_rows(db, s, perm, int(iid), ck or None, *got, (k["li"], k["sa"]), top)
+    k["s"].update({str(ref): r[:2] for ref, r in sales.items()})
+    k["q"] = sorted(k["q"] + [[t, pe, B.offerer(seller, sk)] for t, pe, seller, sk, _ in quotes], key=lambda r: r[0])
+    k["li"], k["sa"] = top
+    now, log = int(time.time() * 1000), lambda rows: [(r[0], math.log10(r[1])) for r in rows]
+    line = list(F.line_of(key, log(sorted(k["s"].values())), log(k["q"]), F.PREMIUM[kind_of(db, int(iid))], until=now))
+    offers, buys = [(t, who) for t, _, who in k["q"]], [r[:2] for r in held_buys(ops, key, k["from"])] if ops else []
+    n = B.held_numbers(offers, line, buys, now, k["from"], k["points"])
+    cut = now - HELD_KEEP_D * B.DAY
+    if n and cut - k["from"] > B.DAY:   # (once a day: the points as of then, and what came before it out)
+        fair = B.held_fair(line)
+        k["points"] = B.held_points(offers, [t for t, each in buys if each > P.HELD_LOW * fair(t)], k["from"], k["points"], cut)
+        k["from"], by_t = cut, sorted(k["s"].items(), key=lambda r: r[1][0])
+        k["s"] = dict([x for x in by_t if x[1][0] < cut][-F.keep(F.SALES):] + [x for x in by_t if x[1][0] >= cut])
+        seen = cut - B.SEEN_MS
+        k["q"] = [x for x in k["q"] if x[0] < seen][-F.keep(F.QUOTES):] + [x for x in k["q"] if x[0] >= seen]
+    s.execute("INSERT OR REPLACE INTO hr VALUES (?, ?)", (key, pack(k)))
+    return n
+
+
 def held_rule(db, s, perm, ops, path, log=print):
-    """The held items' numbers (buy_level.held_numbers: their bid's averages and points, pricing.held_rate) as of now into the
-    file at path, {held_id: numbers}, after each refresh (10 s of the server's time): from every sale and quote they ever had, their
-    fair by the rule of now. central_server.held_live reads it and adds what we bought since. One that fails keeps its last ones."""
+    """The held items' numbers (held_item) as of now into the file at path, {held_id: numbers}, after each refresh.
+    central_server.held_live reads it and adds what we bought since. One that fails keeps its last ones."""
+    t0 = time.time()
     try:
         with open(path, encoding="utf-8") as fh:
             got = json.load(fh)
@@ -418,20 +473,13 @@ def held_rule(db, s, perm, ops, path, log=print):
         got = {}
     for key in [str(i) for i in trade_items.HOLD_IDS] + [P.held_id(i, ck) for i, cks in trade_items.HOLD_COPIES.items() for ck in cks]:
         try:
-            iid, _, ck = key.partition("|")
-            d, now = past(db, s, perm, int(iid), ck or None), int(time.time() * 1000)
-            if d is None:
-                continue
-            logs = [[(r[0], math.log10(r[1])) for r in d[side]] for side in ("sales", "quotes")]
-            n = B.held_numbers(d["quotes"], list(F.line_of(key, *logs, F.PREMIUM[d["kind"]], until=now)),
-                               [r[:2] for r in held_buys(ops, key)] if ops else [], now)
-            if n:
-                got[key] = n
+            got[key] = held_item(db, s, perm, ops, key, tops(db)) or got[key]
         except Exception as e:   # noqa: BLE001  (its last numbers stand: pricing.HELD_MAX_MS)
             log(f"{key}: the hold list's numbers not worked out: {type(e).__name__}: {e}")
     with open(path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(got, fh)
     os.replace(path + ".tmp", path)
+    log(f"the hold list's numbers in {time.time() - t0:.2f} s")
 
 
 # ---------- a line ----------

@@ -382,11 +382,21 @@ got = json.load(open(held_to))
 checks.append(("the held items' numbers after a refresh: each one's buys a point (not a miss, an open one, an NPC's, one under 0.80, another copy's)",
                ({k: v["points"] for k, v in got.items()}, got[str(SCROLL)]["at"], 800_000 < got[str(SCROLL)]["a2"] < 1_050_000), ({str(SCROLL): 1.0, key: 0.99}, at(0), True)))   # (the copy: one new offer since)
 checks.append(("... the orders on their way are asked for apart", [len(level_store.held_buys(_o, str(SCROLL), at(0) - 1, w)) for w in (False, True)], [0, 1]))
-_past, level_store.past = level_store.past, None   # (an error: the last numbers stand)
+# (a refresh reads only what came in since the last one: in three steps, what was read each time, beside all of it at once)
+_top, _rows, steps, asked = level_store.tops(ro()), level_store.past_rows, level_store.open_store(os.path.join(TMP, "steps.db")), []
+level_store.past_rows = lambda *a: (asked.append(a[7]), _rows(*a))[1]
+for part in (0.4, 0.8, 1):
+    level_store.tops = lambda db, part=part: tuple(int(part * n) for n in _top)
+    last = level_store.held_item(ro(), steps, set(), _o, str(SCROLL), level_store.tops(None))
+level_store.tops, level_store.past_rows = tops, _rows
+once = level_store.held_item(ro(), level_store.open_store(os.path.join(TMP, "once.db")), set(), _o, str(SCROLL), _top)
+checks.append(("... only what came in since the last refresh is read, and the numbers are those of the whole past",
+               (last == once == got[str(SCROLL)], asked), (True, [(0, 0), *[tuple(int(p * n) for n in _top) for p in (0.4, 0.8)]])))
+_past, level_store.past_rows = level_store.past_rows, None   # (an error: the last numbers stand)
 said = []
 level_store.held_rule(ro(), S2, set(), _o, held_to, said.append)
-level_store.past = _past
-checks.append(("... one that can't be worked out keeps its last ones, and says so", (json.load(open(held_to)) == got, len(said)), (True, 2)))
+level_store.past_rows = _past
+checks.append(("... one that can't be worked out keeps its last ones, and says so", (json.load(open(held_to)) == got, len([x for x in said if "not worked out" in x])), (True, 2)))
 trade_items.HOLD_IDS.clear(), trade_items.HOLD_COPIES.clear()
 trade_items.HOLD_IDS.update(ids_was), trade_items.HOLD_COPIES.update(copies_was)
 

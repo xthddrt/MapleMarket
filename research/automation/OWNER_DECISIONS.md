@@ -3941,8 +3941,9 @@ this file behind the live code); each cites the commit that carries the owner's 
        number: pricing.HELD_OFFERS (100).
      - A new offer: a seller's (a copy's: its serial's) not read in the 3 days before; ours are none. A buy: an order bought, a stack one buy.
        The buys of before the rule count.
-     - Worked out after each refresh from the item's whole history (level_store.held_rule, buy_level.held_numbers: 10 s, in the lines' own
-       process), into held_rule.json; the server adds what was bought or ordered since at every order (central_server.held_live), so two
+     - Worked out after each refresh (level_store.held_rule, buy_level.held_numbers, in the lines' own process) from the item's last 20 days
+       and its points before them, kept in buy_level.db and only added to (at first its whole history each time, 13 s, the longer the
+       more: owner, "the most memory efficient and cpu efficient and fastest way"), into held_rule.json; the server adds what was bought or ordered since at every order (central_server.held_live), so two
        cheap ones at once don't both go at the first one's bid. The scrapers get the numbers with the feed (its meta "held"). The
        trader takes the server's word and only checks the top, the blend itself. Without numbers, or older than a day: 0.80.
      - Replay, 40 days to 12-29, every offer won: ring 28, scepter 17, GFA 70, gloves 6; 125.9M a week, 87.5% of the fair's own two-week
