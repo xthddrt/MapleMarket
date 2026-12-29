@@ -86,6 +86,17 @@ orders.send(dict(ORDER))
 got = last_log()
 checks.append(("a lost answer, then a 500: sent again (3 tries), the same order id, no second order",
                (got.get("tries"), got.get("ids"), n_orders() - before, list(waits)), (3, first["ids"], 0, [2, 5])))
+# the same, its order done before the resend arrives (orders 8408-8411, 2026-12-29): no second order; seen again later: one
+db = cs.ops()
+db.execute("UPDATE buy_orders SET status = 'done' WHERE id = ?", (first["ids"][0],))
+db.commit()
+before = n_orders()
+sync_client.post = server()
+orders.send(dict(ORDER))
+again = last_log()["ids"]
+orders.send(dict(ORDER, seen_at="2026-11-29T23:59:59.000-06:00"))
+checks.append(("resent after its order was done: the same id, no second order; a later sighting: a new order",
+               (again, n_orders() - before, last_log()["ids"] != first["ids"]), (first["ids"], 1, True)))
 sync_client.post = server(urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer")))
 orders.send(dict(ORDER, seller="Ann", slot=5))
 got = last_log()

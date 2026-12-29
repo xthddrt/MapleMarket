@@ -1323,9 +1323,9 @@ def post_orders(body):
                 spot = str(o.get("bought") or "")[:500] or None
                 same = None if spot else db.execute(
                     "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
-                    "AND price IS ? AND status != 'done' "
-                    "ORDER BY id DESC LIMIT 1",
-                    (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"])).fetchone()
+                    "AND price IS ? AND (status != 'done' OR seen_at = ?) "   # (done, the same sighting: a late resend)
+                    "ORDER BY id DESC LIMIT 1", (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"],
+                                                 row["price"], row["seen_at"])).fetchone()
                 if same:
                     # (seen again: its hour counts from now; owner, 2026-12-02)
                     db.execute("UPDATE buy_orders SET seen_at = ? WHERE id = ? AND ? IS NOT NULL AND (seen_at IS NULL OR "

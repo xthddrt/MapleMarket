@@ -116,7 +116,7 @@ checks.append(("the line on: over 0.90 x the lowest of the 60 minutes (OWNER_DEC
 checks.append(("... the Buyers tab's verdict for it", buyers.no_trip(result), "over_line"))
 checks.append(("... and no buyer is sent for it", [o["id"] for o in cs.claim_orders({"machine": "buyer-pc"})["orders"]
                                                   if o["id"] == oid], []))
-again = send(2, 950, "Dave", 22)
+again = send(2, 950, "Dave", 22, seen_at=iso(1))
 checks.append(("the same offer read again: judged again, a new closed order", (again != oid, row(again)[0]), (True, "done")))
 ok = send(3, 900, "Erin", 23)
 checks.append(("exactly 10% under: ordered", row(ok)[0], "open"))

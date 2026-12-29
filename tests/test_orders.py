@@ -25,9 +25,13 @@ def order(**kw):
     return o
 
 
+sightings = []
+
+
 def post(**kw):
-    """One order posted: [its id], [None] for a blocked seller's."""
-    return cs.post_orders({"orders": [order(**kw)]})["ids"]
+    """One order posted, a sighting of its own (seen_at a ms later each): [its id], [None] for a blocked seller's."""
+    sightings.append(1)
+    return cs.post_orders({"orders": [order(**{"seen_at": f"2026-10-11T20:00:00.{len(sightings):03d}-06:00", **kw})]})["ids"]
 
 
 def claim(machine, **kw):
