@@ -270,11 +270,8 @@ function render() {
     <td class="l line">${infoText(p)}</td>${phoneCells(p)}</tr>`).join("")).join("");
   blockedList();
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
-    `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game. ` +
-    `Needs Nexon's code (blue): Nexon emailed a sign-in code 3 times in a row; the PC stopped trying and waits for you to enter it on its display. ` +
-    `Under maintenance: the game told the PC so; gone once it's back in the game. ` +
-    `A buyer/seller: green while it moves (an order's trip, setting up its store, or a move in the last ${data.idle_s / 60} min), ` +
-    `amber when it has sat in its store or the FM longer, grey once it's closed (no word from it for ${data.live_s} s).`;
+    `Needs sign-in or Nexon's code (blue): enter it on that display. ` +
+    `A buyer/seller: green while it moves, amber after ${data.idle_s / 60} min still, grey once it's closed.`;
 }
 // Mysterium plans (owner, 2026-12-10): every PC's tunnels by the plan each is signed in to (vpn_plans.py), each plan named
 // here once
@@ -302,8 +299,7 @@ function renderVpn() {
   const on = vpn.plans.reduce((n, p) => n + p.connected, 0), fix = (vpn.todo || []).length;
   el.innerHTML = `<div class="fold"><span>Mysterium plans <span class="muted" style="font-weight:400">· ${on} of ${total} connected` +
     (fix ? ` · </span><span class="err" style="font-weight:400">${fix} to fix</span>` : " · nothing to fix</span>") + `</span></div>` +
-    `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel · each account allows so many at once ·
-    a PC reports its tunnels when a display starts and when its shift timer stops or starts one</span></div>` +
+    `<div><b>Mysterium plans</b></div>` +
     `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` +
     ((vpn.own_line || []).length ? `<div style="margin-top:4px">No VPN, on their PC's own line: ${vpn.own_line.map(o => `<b>${esc(o.pc)}</b>`).join(" · ")}</div>` : "") +
     (minis ? `<div class="muted" style="margin-top:4px">Sign-ins a Mini (it needs ${vpn.mini_live}, one for each live display, best one on each account; hover for which): ${minis}</div>` : "") +
@@ -343,7 +339,7 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
       return `<i class="${upLevel(f)}" title="${esc(p.name)} · ${new Date(a).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})} ${t(a)}–${t(Math.min(b, now))} · scraping ${hm(l)} of ${hm(span)} (${Math.round(100 * f)}%)"></i>`;
     }).join("")}</div></td>`).join("") + `<td class="muted">${(live(p.uptime || [], now - 86400000, now) / 3600000).toFixed(1)} h</td></tr>`;
   document.getElementById("up").innerHTML = `<div class="fold"><span>Uptime <span class="muted" style="font-weight:400">· today, a dot per 2 hours</span></span></div>` +
-    `<div class="muted dk" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was scraping (a room read; a buyer/seller: its log), saved every 3 hours (the last few hours show at the next save); grey: not scraping. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
+    `<div class="muted dk" style="margin-bottom:6px">Uptime · a dot is 2 hours, greener the more it scraped; saved every 3 hours. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
     `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Scraping, 24 h</th></tr></thead><tbody>` +
     groups().map(([label, ps]) => `<tr class="grp"><td colspan="${days.length + 2}" style="padding-top:8px;background:none">${label}</td></tr>` +
       [...ps].sort((x, y) => x.name.localeCompare(y.name, undefined, {numeric: true})).map(row).join("")).join("") + `</tbody></table>`;

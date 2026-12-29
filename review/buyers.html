@@ -146,15 +146,15 @@
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
   <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10) -->
-  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what our own rules said no to: Refused, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
+  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take, ordered or not; click a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th title="how far under its full price it sold, and in brackets how many timed cuts that took; — : sold before the timed cuts began (Dec 15)">Cut</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Stock <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
-  <details class="sec" data-sec="held"><summary>Held <span class="hint">the hold list's: never sold; WG and GFA in storage, IN and CS in the Deco tab (storage takes no Deco items). Others: anything worth 5,000,000 or more when we got it, sold only with the owner's OK</span></summary>
+  <details class="sec" data-sec="held"><summary>Held <span class="hint">never sold; Others: worth 5,000,000 or more, sold only with the owner's OK</span></summary>
   <div id="held"></div></details>
-  <details class="sec" data-sec="low"><summary>Refused <span class="hint">what our own rules said no to, in no total above: over 87.5% of the lowest other offer of the last 60 min, not a buy once our list price is cut under a lower one, or refused by the buy rule (too few sales, over our bid, under the minimum profit); hover an outcome for why, click a column to sort, a row for its item's 7 days</span></summary>
+  <details class="sec" data-sec="low"><summary>Refused <span class="hint">what our own rules said no to, in no total above; hover an outcome for why</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="lowHead"></tr></thead><tbody id="lowRows"></tbody></table></div></details>
   <p class="muted" id="note"></p>
 </main>
@@ -176,7 +176,7 @@ const OPEN_FIRST = {trades: true};
 let hours = 1, data = null, fetchedAt = 0, asked = 0;
 // An order's purpose (buy_orders.purpose): a lot bought to sell to an NPC; "shop": an offer under its kind's minimum profit,
 // taken for what the shop's offers bring together (OWNER_DECISIONS 165; off since 201)
-const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more for the whole lot"],
+const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 10,000 or more for the whole lot"],
   shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 50,000 or more"]};
 // The trades table (owner, 2026-12-05): our buy orders (each with its verdict) and the listings the buy rule would take, sold
 // or not, that had no order of ours. [key, header, left, hover]: short headers, the words on hover, so it fits without scrolling
@@ -328,27 +328,9 @@ function render() {
   const f = data.flips, made = f.reduce((s, x) => s + x.profit, 0);
   $("flipsSum").innerHTML = `<b style="color:var(${made >= 0 ? "--ok" : "--bad"})">${fmt(made)}</b> <span class="muted">from ${f.length} sold in the last ${W}</span>`;
   flipsTable(W);
-  $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
-    Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee,
-    none of the Refused table's (orders our rules refused, and no-orders they would have);
-    a "no order" comes in with the buy orders, the moment the scraper reads the shop (sold before we read it, or skipped there, with why).
-    <br>The buy rule (pricing.py, owner 2026-12-14 and 12-15): the fair is the lower of the sales median and the quote
-    median ÷ its premium; the list price a buy is judged on is that fair, or the credible low
-    under it (the blend when the credible low and the cheapest other offer are both over it), cut 2.5% to 5% under another
-    seller's lower offer of the last 60 minutes; the bid is 0.80 x that list price (never over the fair) x the chance it
-    sells (its sales N x fair against 250,000), and no more than leaves a unit
-    10,000 for NX, 80,000 for equipment and star sets, 20,000 for the rest at our list price after the fee; never over 90% of
-    the lowest other offer of the last 60 minutes (the low line); a lot for an NPC 10,000 for the whole lot
-    (<span class="v">npc</span>). The server asks the rule again on every order: one the sending PC (older code) took for a
-    buy can be refused (the Refused table says by what). Our store lists at the blend for its first 30 minutes, then cuts its price once a
-    relist every 30 minutes.
-    The 4 held items (WG, CS, IN, GFA) have one rule of their own instead: a rate x the lower of their fair and its 2-day average;
-    the rate is 0.90 plus how far that average is under the 10-day one, 3 points less for each buy, back within 12 to 14 hours
-    as new offers come in (a point for every N ÷ 8 of them, N its offers, each counting half as much a day later), from 0.80 to 1.00; their rows show their own fair.
-    The server sends the next trip to the room whose open orders bring the most together, to the
-    account whose last trip is oldest of those that can take it (every account at once for a room whose orders bring 500,000 or more together);
-    in the shop it buys the most profitable first and everything it was sent for, gone ones aside.
-    Stock: only what we bought to sell; Listed = hours in our store.`;
+  $("note").innerHTML = `Hover an outcome for details, click a row for its item's 7 days. Market edge: the profit in everything the buy rule would take.
+    "No order": sold before we read it, or skipped there. What we pay: the green line on the Fair and Variants tabs; the held items (WG, CS, IN, GFA)
+    80% to 100% of their fair. Our store lists at the fair, then cuts its price every 30 minutes.`;
 }
 
 // (where a Stock or Held row's units are: our store now (bold italic, so what is listed shows; owner, 2026-12-27), storage,
