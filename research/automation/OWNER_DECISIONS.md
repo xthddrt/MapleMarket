@@ -3958,3 +3958,16 @@ this file behind the live code); each cites the commit that carries the owner's 
        usual rule's (a ring bought at 9.8M, fair 11.09M: "fair 8,100,000, profit -1,943,001"). The order's stored profit, which picks the next
        trip's room and the races, stays the usual rule's.
      tests/test_hold_list_buy.py, test_buy_level.py; the self-checks of pricing.py and buy_level.py.
+355. **A held item's buy takes 3 points off its bid, a point back for every N / 8 of its offers (2026-12-29, HOME-2-NA).** Owner, on 354's 1 point and
+     100 new offers: "i think it's ridiculous that wg for example hasn't recovered by now. Or should we do it based on say offer N", and after five
+     rounds of plots: "let's push and deploy n/8 with 3 points dip. And update the code with that. Then have the current dip count reset".
+     - pricing.HELD_BUY 3.0, HELD_BACK 8. N: the item's offers (every shop opening's first read), each counting half as much a day later, as the
+       fair counts them (fair_formula.add_n); so a buy is back in 12 to 14 hours on every item, where 100 new offers took GFA 4.5 hours
+       and the gloves 9.6 days. The rest of the rule as in 354. No more telling a new offer from one seen before.
+     - Reset: what we bought before 2026-12-29 14:19 CST takes nothing off (level_store.HELD_FROM).
+     - Replay, 40 days to 12-29, every offer won (bought ring / scepter / GFA / gloves; a week; most in 7 days; paid against the fair's two-week
+       average): 1 point per 100 offers 28 / 17 / 70 / 6, 126M, 312M, 87.5%; 1 per 50 34 / 21 / 96 / 6, 155M, 415M, 88.2%; 1 per N/2 157M, 439M, 88.6%;
+       1 per N/4 192M, 597M, 88.8%; 2.5 with N/4 20 / 20 / 42 / 7, 126M, 288M, 88.6%; 5 with N/8 17 / 17 / 39 / 6, 105M, 246M, 87.9%; 3 with N/8
+       23 / 23 / 44 / 7, 140M, 361M, 88.4%, cheaper than a flat rate on 25 of 34 other items. The traders held 353M. The built code gives
+       the replay's points.
+     tests/test_hold_list_buy.py, test_buy_level.py; the self-checks of pricing.py and buy_level.py.

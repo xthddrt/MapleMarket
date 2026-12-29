@@ -431,39 +431,36 @@ HELD_KEEP_D = 20   # the days of a held item's sales and quotes kept beside its 
 #                    fair to be what it is from the first sale on (N halves every day, a refresh takes a quarter of the way)
 
 
-# The owner's reset (2026-12-29: "Let's reset all the points right now"): what we bought before this takes no point off. Another
-# reset: the time of then, and the server deployed.
-HELD_FROM = 1_798_573_644_000
+# The owner's reset (2026-12-29, the last with the 3 points a buy: "have the current dip count reset"): what we bought before this takes
+# no points off. Another reset: the time of then, and the server deployed.
+HELD_FROM = 1_798_575_596_000
 
 
 def held_item(db, s, perm, ops, key, top):
     """A held item's numbers now (buy_level.held_numbers; None: no such item, or no fair), and what was read of it kept (hr) for the
     next time, so that a refresh reads only what came in since the last: the ids read up to ("li", "sa"), the last HELD_KEEP_D days'
-    sales and quotes (and before them what a median takes and the sellers of B.SEEN_MS), its points at their beginning ("from")."""
+    sales and quotes with what a median takes before them ("s", "q"), and its points and N at their beginning ("at": held_points')."""
     iid, _, ck = key.partition("|")
     got, r = same_ids(db, int(iid)), s.execute("SELECT b FROM hr WHERE key = ?", (key,)).fetchone()
     if got is None:
         return None
-    k = unpack(r[0]) if r else None
-    if k is None or k["li"] > top[0] or k["sa"] > top[1]:   # (the first time, or another database: its whole past)
-        k = {"li": 0, "sa": 0, "from": 0, "points": 0.0, "s": {}, "q": []}
+    k = unpack(r[0]) if r else {}
+    if "at" not in k or k["li"] > top[0] or k["sa"] > top[1]:   # (the first time, or another database: its whole past)
+        k = {"li": 0, "sa": 0, "at": B.HELD_START, "s": {}, "q": []}
     sales, quotes, _ = past_rows(db, s, perm, int(iid), ck or None, *got, (k["li"], k["sa"]), top)
     k["s"].update({str(ref): r[:2] for ref, r in sales.items()})
-    k["q"] = sorted(k["q"] + [[t, pe, B.offerer(seller, sk)] for t, pe, seller, sk, _ in quotes], key=lambda r: r[0])
+    k["q"] = sorted(k["q"] + [r[:2] for r in quotes])
     k["li"], k["sa"] = top
     now, log = int(time.time() * 1000), lambda rows: [(r[0], math.log10(r[1])) for r in rows]
     line = list(F.line_of(key, log(sorted(k["s"].values())), log(k["q"]), F.PREMIUM[kind_of(db, int(iid))], until=now))
-    since, points = (k["from"], k["points"]) if k["from"] >= HELD_FROM else (HELD_FROM, 0.0)
-    offers, buys = [(t, who) for t, _, who in k["q"]], [r[:2] for r in held_buys(ops, key, since)] if ops else []
-    n = B.held_numbers(offers, line, buys, now, since, points)
+    start = k["at"] if k["at"]["from"] >= HELD_FROM else dict(k["at"], points=0.0)
+    read, buys = [t for t, _ in k["q"]], [r[:2] for r in held_buys(ops, key, max(HELD_FROM, start["from"]))] if ops else []
+    n = B.held_numbers(read, line, buys, now, start)
     cut = now - HELD_KEEP_D * B.DAY
-    if n and cut - k["from"] > B.DAY:   # (once a day: the points as of then, and what came before it out)
-        fair = B.held_fair(line)
-        k["points"] = B.held_points(offers, [t for t, each in buys if each > P.HELD_LOW * fair(t)], since, points, cut)
-        k["from"], by_t = cut, sorted(k["s"].items(), key=lambda r: r[1][0])
+    if n and cut - start["from"] > B.DAY:   # (once a day: the points as of then, and what came before it out)
+        k["at"], by_t = B.held_points(read, B.held_took(line, buys), cut, start), sorted(k["s"].items(), key=lambda r: r[1][0])
         k["s"] = dict([x for x in by_t if x[1][0] < cut][-F.keep(F.SALES):] + [x for x in by_t if x[1][0] >= cut])
-        seen = cut - B.SEEN_MS
-        k["q"] = [x for x in k["q"] if x[0] < seen][-F.keep(F.QUOTES):] + [x for x in k["q"] if x[0] >= seen]
+        k["q"] = [x for x in k["q"] if x[0] < cut][-F.keep(F.QUOTES):] + [x for x in k["q"] if x[0] >= cut]
     s.execute("INSERT OR REPLACE INTO hr VALUES (?, ?)", (key, pack(k)))
     return n
 

@@ -1131,8 +1131,8 @@ HELD_FILE = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "held_rule.j
 
 def held_live(db=None):
     """The held items' numbers of this moment into pricing.HELD, for every held_bid from here on (and returned: the feed's meta
-    "held", for the PCs): the refresh's (HELD_FILE), each buy of ours since then a point more, and each order of one still open or on
-    its way (it may be bought). db: the ops connection the caller writes with, whose new orders count at once."""
+    "held", for the PCs): the refresh's (HELD_FILE), pricing.HELD_BUY points more for each buy of ours since then, and for each order
+    of one still open or on its way (it may be bought). db: the ops connection the caller writes with, whose new orders count at once."""
     try:
         with open(HELD_FILE, encoding="utf-8") as fh:
             held = json.load(fh)
@@ -1140,7 +1140,7 @@ def held_live(db=None):
         try:
             for key, n in held.items():
                 new = level_store.held_buys(ops_db, key, n["at"], waiting=True)
-                n["points"] = round(n["points"] + sum(blend is None or each > pricing.HELD_LOW * blend for _, each, blend in new), 2)
+                n["points"] = round(n["points"] + pricing.HELD_BUY * sum(blend is None or each > pricing.HELD_LOW * blend for _, each, blend in new), 2)
         finally:
             if db is None:
                 ops_db.close()

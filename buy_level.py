@@ -91,30 +91,21 @@ def held_level(key, blend):
     return {"pay": P.held_bid(blend, key), "why": "held", "on": blend, "chance": None, "fair": blend}
 
 
-SEEN_MS = 3 * DAY   # an offer of a held item read again within this long of its last read is no new one
+HELD_START = {"from": 0, "points": 0.0, "n": 0.0, "nt": None}   # (held_points before the first offer)
 
 
-def offerer(seller, serial=None):
-    """Whose offer a held item's is, for held_points: its serial's, else its seller's; None: ours."""
-    seller = (seller or "").lower()
-    return None if seller in OURS else serial or seller
-
-
-def held_points(offers, bought, since=0, points=0.0, until=math.inf):
-    """The points our buys took off a held item's rate and new offers haven't brought back by until (ms), from points at since on.
-    offers: [(t, offerer)] in time order, from SEEN_MS before since; one read within SEEN_MS of its last read is the same offer.
-    bought: when we bought one that takes a point."""
-    seen, moves = {}, [(t, 1) for t in bought if since < t <= until]
-    for t, who in offers:
-        if t > until:
-            break
-        if who is not None:
-            if t > since and t - seen.get(who, -math.inf) > SEEN_MS:
-                moves.append((t, 0))
-            seen[who] = t
-    for _, buy in sorted(moves):
-        points = points + 1 if buy else max(0.0, points - 1 / P.HELD_OFFERS)
-    return points
+def held_points(quotes, bought, until, start=HELD_START):
+    """The points our buys took off a held item's rate (pricing.HELD_BUY each) and its offers haven't brought back (HELD_BACK / N each)
+    by until (ms): {"from": until, "points", "n", "nt": N as of the newest offer and when (fair_formula.add_n)}, gone on from start,
+    the same of an earlier moment. quotes: when each offer was read; bought: when we bought one that takes points."""
+    p, n, nt = start["points"], start["n"], start["nt"]
+    for t, buy in sorted([(t, 0) for t in quotes if start["from"] < t <= until] + [(t, 1) for t in bought if start["from"] < t <= until]):
+        if buy:
+            p += P.HELD_BUY
+        else:
+            n, nt = F.add_n(n, nt, t)
+            p = max(0.0, p - P.HELD_BACK / n)
+    return {"from": until, "points": p, "n": n, "nt": nt}
 
 
 def held_fair(line):
@@ -123,17 +114,21 @@ def held_fair(line):
     return lambda t: 10 ** line[max(0, bisect.bisect_right(ts, t) - 1)][1]
 
 
-def held_numbers(offers, line, bought, now, since=0, points=0.0):
+def held_took(line, bought):
+    """When we bought one of a held item that takes points: bought [(t, price each)] less those at pricing.HELD_LOW x the fair of then."""
+    fair = held_fair(line)
+    return [t for t, each in bought if each > P.HELD_LOW * fair(t)]
+
+
+def held_numbers(quotes, line, bought, now, start=HELD_START):
     """A held item's numbers for pricing.held_rate as of now (ms): {"at": now, "a2", "a10": the averages of its fair over
-    pricing.HELD_DAYS (on the hour), "points": held_points'}. line: its fair [(t, log10)] by the rule of now, begun well before the
-    longer average (fair_formula.line_of); bought: our buys [(t, price each)], those at pricing.HELD_LOW x the fair of then or less
-    taking no point; None: no fair."""
+    pricing.HELD_DAYS (on the hour), "points": held_points'}; None: no fair. line: its fair [(t, log10)] by the rule of now, begun well
+    before the longer average (fair_formula.line_of); bought: our buys [(t, price each)]."""
     if not line:
         return None
     fair = held_fair(line)
     a2, a10 = (sum(fair(now - k * HOUR) for k in range(24 * d)) / (24 * d) for d in P.HELD_DAYS)
-    took = [t for t, each in bought if each > P.HELD_LOW * fair(t)]
-    return {"at": now, "a2": round(a2), "a10": round(a10), "points": round(held_points(offers, took, since, points, now), 2)}
+    return {"at": now, "a2": round(a2), "a10": round(a10), "points": round(held_points(quotes, held_took(line, bought), now, start)["points"], 2)}
 
 
 def item_level(row, low=None, at_ms=None):
@@ -583,17 +578,16 @@ def self_check():
     P.take_held({"1702048": {"at": b, "a2": 24e6, "a10": 25e6, "points": 1.5}})   # (4% under its 10-day average, 1.5 points off)
     assert held_level("1702048", 25e6)["why"] == "held" and P.held_rate("1702048", b) and abs(P.held_bid(25e6, "1702048", b) - 0.925 * 24e6) < 1e-3
     P.take_held(None)
-    # its numbers: flat at 100, then 12 hours at 80; new offers by seller, one read again within 3 days the same offer, ours none
-    ln = [(0, 2.0), (20 * DAY, math.log10(80))]
-    at20 = 20 * DAY + 12 * HOUR - 1
-    q = sorted([(k * HOUR, offerer(f"s{k}")) for k in range(150)] + [(k * HOUR + 1, offerer(f"S{k}")) for k in range(150)]
-               + [(k * HOUR, offerer(trade_items.OUR_SELLERS[0], "a1")) for k in range(150)], key=lambda r: r[0])
-    n = held_numbers(q, ln, [(200 * HOUR, 99), (201 * HOUR, 99), (202 * HOUR, 80)], at20)
-    assert n == {"at": at20, "a2": 95, "a10": 99, "points": 2.0}, n   # (the third at 0.80 x the fair of then: no point)
-    n = held_numbers(q, ln, [(49.5 * HOUR, 99)], at20)   # (100 new offers after it: its point is back)
-    assert n["points"] == 0.0 and held_numbers(q, ln, [(99.5 * HOUR, 99)], at20)["points"] == 0.5 and held_numbers(q, [], [], 1) is None, n
-    p, cut = held_points(q, [49.5 * HOUR, 99.5 * HOUR], until=120 * HOUR), [x for x in q if x[0] >= 120 * HOUR - SEEN_MS]
-    assert round(p, 2) == 1.29 and abs(held_points(cut, [], 120 * HOUR, p) - held_points(q, [49.5 * HOUR, 99.5 * HOUR])) < 1e-9   # (gone on with)
+    # its numbers: flat at 100, then 12 hours at 80; an offer an hour, so N comes to 1 / (1 - 0.5 ^ (1 / 24)) = 35.1 and brings back
+    # 8 / 35.1 of a point: a buy's 3 are back after 14 offers
+    ln, at20 = [(0, 2.0), (20 * DAY, math.log10(80))], 20 * DAY + 12 * HOUR - 1
+    q = [k * HOUR for k in range(20 * 24 + 12)]
+    n = held_numbers(q, ln, [(at20 - 2, 79), (at20 - 1, 79), (19 * DAY, 80)], at20)
+    assert n == {"at": at20, "a2": 95, "a10": 99, "points": 6.0}, n   # (the third at 0.80 x the fair of then: none; the two have had no offer yet)
+    back = [held_points(q, [10 * DAY + 1], 10 * DAY + h * HOUR)["points"] for h in (0.5, 1, 13, 14)]
+    assert [round(x, 2) for x in back] == [3.0, 2.77, 0.04, 0.0] and held_numbers(q, [], [], 1) is None, back
+    mid = held_points(q, [10 * DAY + 1], 10 * DAY + 5 * HOUR)   # (gone on with from there: the same)
+    assert held_points(q, [10 * DAY + 1], 10 * DAY + 9 * HOUR, mid) == held_points(q, [10 * DAY + 1], 10 * DAY + 9 * HOUR)
     gp = EF.price({"s": [[44_000_000 + 10_000 * i, f"s{i}", f"{i:010d}", b - i * HOUR] for i in range(6)], "a": [], "w": []}, None, None, b)
     assert copy_level(gp, None, b)["why"] != "held"
     assert copy_level({"n": 0})["why"] == "sales"

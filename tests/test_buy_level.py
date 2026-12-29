@@ -366,7 +366,7 @@ _o = sqlite3.connect(":memory:")
 _o.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, item_id INTEGER, created_at TEXT, done_at TEXT, status TEXT, result TEXT, price REAL, "
            "bundle_size INTEGER, low_key TEXT, purpose TEXT, lows TEXT)")
 _o.executemany("INSERT INTO buy_orders (item_id, created_at, done_at, status, result, price, bundle_size, low_key, purpose) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", [
-    (SCROLL, iso(at(9)), iso(at(9)), "done", "bought 1 at 950000", 950_000, None, None),       # a point
+    (SCROLL, iso(at(9)), iso(at(9)), "done", "bought 1 at 950000", 950_000, None, None),       # its points
     (SCROLL, iso(at(8)), iso(at(8)), "done", "bought 1 at 300000", 300_000, None, None),       # (under 0.80 x the fair: none)
     (SCROLL, iso(at(8)), iso(at(8)), "done", "sold out", 950_000, None, None),
     (SCROLL, iso(at(8)), iso(at(8)), "done", "bought 1 at 950000", 950_000, None, "npc"),
@@ -380,8 +380,8 @@ level_store.time.h, held_to = 0, os.path.join(TMP, "held_rule.json")
 level_store.HELD_FROM, _reset = 0, level_store.HELD_FROM
 level_store.update(ro(), S2, None, _o, {}, 0.0, lambda m: None, held_to=held_to)
 got = json.load(open(held_to))
-checks.append(("the held items' numbers after a refresh: each one's buys a point (not a miss, an open one, an NPC's, one under 0.80, another copy's)",
-               ({k: v["points"] for k, v in got.items()}, got[str(SCROLL)]["at"], 800_000 < got[str(SCROLL)]["a2"] < 1_050_000), ({str(SCROLL): 1.0, key: 0.99}, at(0), True)))   # (the copy: one new offer since)
+checks.append(("the held items' numbers after a refresh: each one's buys 3 points (not a miss, an open one, an NPC's, one under 0.80, another copy's), the copy's back by the offer after it (its N under 2)",
+               ({k: v["points"] for k, v in got.items()}, got[str(SCROLL)]["at"], 800_000 < got[str(SCROLL)]["a2"] < 1_050_000), ({str(SCROLL): 3.0, key: 0.0}, at(0), True)))
 checks.append(("... the orders on their way are asked for apart", [len(level_store.held_buys(_o, str(SCROLL), at(0) - 1, w)) for w in (False, True)], [0, 1]))
 # (a refresh reads only what came in since the last one: in three steps, what was read each time, beside all of it at once)
 _top, _rows, steps, asked = level_store.tops(ro()), level_store.past_rows, level_store.open_store(os.path.join(TMP, "steps.db")), []
@@ -393,13 +393,13 @@ level_store.tops, level_store.past_rows = tops, _rows
 once = level_store.held_item(ro(), level_store.open_store(os.path.join(TMP, "once.db")), set(), _o, str(SCROLL), _top)
 checks.append(("... only what came in since the last refresh is read, and the numbers are those of the whole past",
                (last == once == got[str(SCROLL)], asked), (True, [(0, 0), *[tuple(int(p * n) for n in _top) for p in (0.4, 0.8)]])))
-# (the owner's reset: what was bought before it takes no point, the averages as they were; one bought after it does)
+# (the owner's reset: what was bought before it takes no points, the averages as they were; one bought after it does)
 again = []
 for level_store.HELD_FROM in (at(8.5), at(9.5)):
     again.append(level_store.held_item(ro(), steps, set(), _o, str(SCROLL), _top))
     again.append(level_store.held_item(ro(), level_store.open_store(os.path.join(TMP, f"reset{len(again)}.db")), set(), _o, str(SCROLL), _top))
 level_store.HELD_FROM = 0
-checks.append(("... after a reset: only what is bought after it takes a point, on what was kept and on a new store alike",
+checks.append(("... after a reset: only what is bought after it takes points, on what was kept and on a new store alike",
                again, [dict(once, points=0.0)] * 2 + [once] * 2))
 _past, level_store.past_rows = level_store.past_rows, None   # (an error: the last numbers stand)
 said = []

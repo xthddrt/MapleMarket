@@ -361,10 +361,12 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
 
 
 # The owner's hold list (trade_items.held_key: 4 items, held for ever), in place of the usual rule: no cap, minimum profit, chance,
-# new item's cut, sales count or buy line. One rule for all of them (owner, 2026-12-29; OWNER_DECISIONS 354):
+# new item's cut, sales count or buy line. One rule for all of them (owner, 2026-12-29; OWNER_DECISIONS 354, 355):
 #
 #     bid  = rate x the lower of the blend and its 2-day average
-#     rate = 0.90 + how far the 2-day average is under the 10-day one - 1 point (0.01) a buy, a point back every 100 new offers
+#     rate = 0.90 + how far the 2-day average is under the 10-day one - 3 points (0.03) a buy, a point back for every N / 8 offers
+#
+# N: the item's offers, each counting half as much a day later (fair_formula's Nq), so a buy is back in 12 to 14 hours on every item
 #
 # the rate from 0.80 to 1.00; at 0.80 x the blend or less always bought, and such a buy takes no point. The blend: the smoothed fair
 # (the Fair tab's: the feed's "blend"; a copy's, equip_feed.price's), of the item's own numbers (fair_formula.OWN). The averages
@@ -372,7 +374,8 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
 # meta "held"; without them the lowest rate.
 HELD_RATE, HELD_LOW, HELD_TOP = 0.90, 0.80, 1.00
 HELD_DAYS = (2, 10)     # the averages: where the price is now, what is normal
-HELD_OFFERS = 100       # THE OWNER'S NUMBER: the new offers that bring back the point a buy takes (fewer: more buys)
+HELD_BUY = 3.0          # THE OWNER'S TWO NUMBERS: the points a buy takes off,
+HELD_BACK = 8           # and the points N offers bring back
 HELD_MAX_MS = 86_400_000   # numbers older than this are none
 HELD = {}               # {held_id: {"at" ms, "a2", "a10" the averages, "points"}}: take_held's
 

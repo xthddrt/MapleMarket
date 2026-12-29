@@ -1,5 +1,5 @@
 """The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its 4 items (trade_items.HOLD_IDS, HOLD_COPIES) are bought by a rule
-of their own (pricing.held_bid, OWNER_DECISIONS 354: a rate that follows the price and drops a point a buy) in place of the usual
+of their own (pricing.held_bid, OWNER_DECISIONS 354, 355: a rate that follows the price and drops 3 points a buy) in place of the usual
 one (cap, minimum profit, chance, sales count, the 10% buy line), by the server (_rule, _judge_order), the equipment rule
 (equip_feed.decide_key) and the scrapers; every other item by the usual rule. Our buys count from the moment of the order
 (central_server.held_live, level_store.held_buys); the refresh's part: level_store.held_rule.
@@ -146,23 +146,23 @@ def points():
 
 
 numbers()
-ids = cs.post_orders({"orders": [order_at(RING, 9_450_000, "A1"), order_at(RING, 9_450_000, "A2"), order_at(RING, 9_345_000, "A2", slot=2),
+ids = cs.post_orders({"orders": [order_at(RING, 9_450_000, "A1"), order_at(RING, 9_450_000, "A2"), order_at(RING, 9_135_000, "A2", slot=2),
                                  order_at(RING, 8_000_000, "A3"), order_at(OTHER, 1_000_000, "A4")]})["ids"]
 state = lambda: [(r[0], (r[1] or "")[:7]) for i in ids[:4] for r in cs.ops().execute("SELECT status, result FROM buy_orders WHERE id = ?", (i,))]   # noqa: E731
-checks.append(("two rings at 0.90 at once: the first an order, the second refused (now 0.89); one at 0.89 an order; one under 0.80 too, no point",
-               (state(), points()[str(RING)]), ([("open", ""), ("done", "skipped"), ("open", ""), ("open", "")], 2.0)))
+checks.append(("two rings at 0.90 at once: the first an order, the second refused (now 0.87); one at 0.87 an order; one under 0.80 too, no points",
+               (state(), points()[str(RING)]), ([("open", ""), ("done", "skipped"), ("open", ""), ("open", "")], 6.0)))
 cs.ops().execute("UPDATE buy_orders SET status = 'done', result = 'sold out', done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?", (ids[0],))
-cs.ops().execute("UPDATE buy_orders SET status = 'done', result = 'bought 1 at 9345000', done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?", (ids[2],))
+cs.ops().execute("UPDATE buy_orders SET status = 'done', result = 'bought 1 at 9135000', done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?", (ids[2],))
 cs.ops().commit()
-checks.append(("... the first missed: its point is back; the other bought: still one; and the feed's meta has it for the scrapers",
-               (points()[str(RING)], cs.feed_cl({"items": [], "meta": {}}, NOW)["meta"]["held"][str(RING)]["points"], P.HELD[str(RING)]["points"]), (1.0, 1.0, 1.0)))
+checks.append(("... the first missed: its points are back; the other bought: still 3; and the feed's meta has them for the scrapers",
+               (points()[str(RING)], cs.feed_cl({"items": [], "meta": {}}, NOW)["meta"]["held"][str(RING)]["points"], P.HELD[str(RING)]["points"]), (3.0, 3.0, 3.0)))
 _r = cs.ops().execute("SELECT result, lows FROM buy_orders WHERE id = ?", (ids[1],)).fetchone()
 checks.append(("... its row for the Buyers tab: judged by the hold list's rule on its own fair, no list price in the words",
                (json.loads(_r[1])["held"], json.loads(_r[1])["blend"], "our list price 1" in _r[0], _r[0].endswith("9,450,000 each")), (True, 10_500_000, False, True)))
-numbers(**{f"_{RING}": {"at": int(time.time() * 1000) + 2000, "points": 1.0}})   # (the next refresh, that buy in its points)
-checks.append(("... after the next refresh it isn't counted twice", points()[str(RING)], 1.0))
+numbers(**{f"_{RING}": {"at": int(time.time() * 1000) + 2000, "points": 2.5}})   # (the next refresh, that buy in its points)
+checks.append(("... after the next refresh it isn't counted twice", points()[str(RING)], 2.5))
 cs.post_orders({"orders": [order_at(EQ, round(0.90 * bl) - 1, "B1", low_key=KEQ), order_at(EQ, 1_000, "B2", low_key=KOTHER)]})
-checks.append(("... the held copy's order counts for it, another copy's not", (points()[KEQ], points()[str(SCEPTER)]), (1.0, 0.0)))
+checks.append(("... the held copy's order counts for it, another copy's not", (points()[KEQ], points()[str(SCEPTER)]), (3.0, 0.0)))
 os.remove(cs.HELD_FILE)
 checks.append(("no numbers (before the first refresh): the lowest rate", (rule(RING, 8_400_000), rule(RING, 8_400_001) is not None), (None, True)))
 # a scraper: the feed's meta gives its bids

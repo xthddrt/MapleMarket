@@ -343,8 +343,8 @@ function render() {
     buy can be refused (the Refused table says by what). Our store lists at the blend for its first 30 minutes, then cuts its price once a
     relist every 30 minutes.
     The 4 held items (WG, CS, IN, GFA) have one rule of their own instead: a rate x the lower of their fair and its 2-day average;
-    the rate is 0.90 plus how far that average is under the 10-day one, 1 point less for each buy, 1 point back every 100 new
-    offers, from 0.80 to 1.00; their rows show their own fair.
+    the rate is 0.90 plus how far that average is under the 10-day one, 3 points less for each buy, back within 12 to 14 hours
+    as new offers come in (a point for every N ÷ 8 of them, N its offers, each counting half as much a day later), from 0.80 to 1.00; their rows show their own fair.
     The server sends the next trip to the room whose open orders bring the most together, to the
     account whose last trip is oldest of those that can take it (every account at once for a room whose orders bring 500,000 or more together);
     in the shop it buys the most profitable first and everything it was sent for, gone ones aside.
