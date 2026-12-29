@@ -3904,3 +3904,18 @@ this file behind the live code); each cites the commit that carries the owner's 
      push and deploy". The ring 1112223 from 0.95 (350, that morning): pricing.HOLD_BIDS. The scepter and GFA 60% stay at 0.95, the
      Work Gloves copy at 0.97. A lower share counts at once: the server refuses an order over it. tests/test_hold_list_buy.py,
      pricing self-check.
+352. **The 4 held items' own blends, all four bought at 0.90 x them; a fast history pull (2026-12-29, HOME-2-NA).** Owner: "it is pretty
+     clear the the fair of ink name leans a low vs choco scepter ... from the one nx discount factor. And also work gloves and gfa ... So can you
+     recalc specifically for my 4 held items what their most optimal fair blend should be", then "implement those new fair blend metrics for our
+     4 held items. And set the bid rate to be .925x for all 4", then before the deploy "make it .9x for all the 4 items on new fair formula".
+     - The last 28 days' sales stood over the fair by 3.0% (ring), 1.6% (scepter), 0.3% (GFA 60%) and 7.0% (the gloves copy): the premium
+       of all NX and all equipment is too high for them. fair_formula.OWN, premium and quotes a sale: ring 1.06 / 10, scepter 1.075 / 2, GFA
+       1.04 / 160, gloves 1.025 / 7 (were 1.10, 1.10, 1.04, 1.09, each 20). Rolling cross-validation of C and premium, live -> own: 5.18 -> 4.70%,
+       4.36 -> 4.08%, 2.50 -> 2.38%, 7.99 -> 4.71%, on 389, 59, 5,186 and 13 sales: the scepter's and the gloves' are rough.
+       Medians' half and N's half-life: no gain that holds, left alone. research/bt/item_fit.py.
+     - Every fair of theirs by it: the refresh, the buyers' table ("own" in the copy's group, so any PC on this code follows the server), both
+       tabs' lines from now on (no backfill). The first refresh puts them at the new blend at once. The chance's N stays 20 quotes a sale.
+     - pricing.HOLD_BID 0.90, HOLD_BIDS empty (350, 351 were 0.95 / 0.925 / 0.95 / 0.97 on the old blends).
+     - GET /api/history?key=: an item's or copy's every sale and quote from the packed by-item rows (level_store.past); /api/rows took ten
+       minutes for three items, walking every shop read.
+     tests/test_fair_smoothing.py, test_fair_cut.py, test_hold_list_buy.py, test_buy_level.py.

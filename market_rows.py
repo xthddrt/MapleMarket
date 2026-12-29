@@ -22,6 +22,9 @@ the database's write-ahead log from being folded back meanwhile), and sent as th
 holds a batch, not the answer. A row written while an answer is sent is in it if its scan comes after the batch being
 read then.
 
+One item's or copy's whole history of sales and quotes: GET /api/history (level_store.past), a second or two; here the server walks
+every read of the window for it.
+
     python market_rows.py      its self-check
 """
 import json

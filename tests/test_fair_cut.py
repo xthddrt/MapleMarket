@@ -150,12 +150,11 @@ got_q = {k: v for k, *v in st.execute("SELECT key, q, k FROM quote")}
 checks.append(("a state of the rules before: its marks gone, both sides cut again, as a state that never had them",
                ([k for k in keys if not same(k)], all(near(got_q[k][0], own[k][0], 1e-9) and near(got_q[k][1], own[k][1], 1e-9) for k in own), [r[1] for r in st.execute("PRAGMA table_info(quote)")]),
                ([], True, ["key", "pts", "q", "n", "nt", "k"])))
-half = lambda k: F.SALES_HALF_FIXED.get(k)   # noqa: E731
 prem = lambda k: 1.09 if "|" in k else 1.10 if k == str(RING) else 1.09 if k == str(CAP) else 1.06   # noqa: E731
-ends = {k: [f for _, f in F.line([(r[0], r[1]) for r in now[k]["s"]], [(q[0], q[2]) for q in json.loads((st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone() or ("[]",))[0])], prem(k), half(k))][-1]
+ends = {k: [f for _, f in F.line_of(k, [(r[0], r[1]) for r in now[k]["s"]], [(q[0], q[2]) for q in json.loads((st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone() or ("[]",))[0])], prem(k))][-1]
         for k in keys if want[k]["s"]}
 quote = lambda k: (st.execute("SELECT q, n, nt, k FROM quote WHERE key = ?", (k,)).fetchone())   # noqa: E731
-blend_of = lambda k: SF.fair_at(now[k], quote(k), prem(k), max(now[k]["Nt"], (quote(k) or (0, 0, 0))[2]))   # noqa: E731
+blend_of = lambda k: SF.fair_at(now[k], quote(k), F.own(k, prem(k))[0], max(now[k]["Nt"], (quote(k) or (0, 0, 0))[2]), F.own(k, prem(k))[1])   # noqa: E731
 checks.append(("... every fair where refresh after refresh of its own history leaves it and one more, not at its blend, nor smoothed from the old one",
                ([k for k in ends if abs(now[k]["sf"] - F.smooth(ends[k], blend_of(k))) > 1e-5], 1.05 * e3["bl0"] < e3["bl"] < 10 ** 5.5 * 5), ([], True)))
 checks.append(("... said once", (SF.meta(st, "cut"), SF.meta(st, "cheap")), ([1.5, 3], None)))

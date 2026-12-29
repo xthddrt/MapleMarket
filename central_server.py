@@ -4204,6 +4204,14 @@ class Handler(review_server.Handler):
             except ValueError as e:
                 return self.send({"error": str(e)}, code=400)
             return market_rows.stream(self, DB_PATH, lo, hi, items)
+        if url.path == "/api/history":   # for research: one item's or copy's every sale and quote (?key=; level_store.past)
+            if not self.from_pc():
+                return
+            try:
+                d = _history(parse_qs(url.query).get("key", [""])[0])
+            except (ValueError, sqlite3.Error) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+            return self.send(gzip.compress(json.dumps(d, separators=(",", ":")).encode(), 1), gzipped=True) if d else self.send({"error": "no such item"}, code=404)
         if url.path == "/api/crawls":   # for the PCs: every room visit in a time window, from every machine
             # (?since=ISO&until=ISO, by visit time; default the last 24 h)
             if not self.from_pc():
@@ -4696,6 +4704,29 @@ def _variant_history(st, key):
         s.close()
         db.close()
     return got and {"sales": got[0], "quotes": got[1], "pts": pts}
+
+
+def _history(key):
+    """GET /api/history?key=<item id, or "item id|copy key">: level_store.past's, with "key" and "bought": [[t, price each]] what our
+    traders bought of it (their quotes stand in "quotes" too: the refresh takes an equipment copy's out once it is ordered). None: no
+    such item, or no packed rows yet."""
+    iid, _, ck = key.partition("|")
+    if not iid.isdigit() or not os.path.exists(LEVELS_DB):
+        return None
+    if ck:
+        json.loads(ck)   # (ValueError: no copy key)
+    st = _lean_state()
+    try:
+        perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0]))
+    finally:
+        st.close()
+    s, db = _levels_ro(), _central_ro()
+    try:
+        d = level_store.past(db, s, perm, int(iid), ck or None)
+    finally:
+        s.close()
+        db.close()
+    return d and {"key": key, **d, "bought": [r[:2] for r in our_buys(int(iid), key if ck else None)]}
 
 
 def buy_level_api(query):

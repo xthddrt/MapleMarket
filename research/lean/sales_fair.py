@@ -86,7 +86,8 @@ FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w)
               "and the other sellers' offers (pricing.py: 15% band, none for NX); S the "
               "sales median, Q the quote median (first-scan asks; weighted medians of the newest 60 sales / 300 quotes, half every "
               "N / 8 points, 2-10 sales, 3-25 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
-              "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15); the blend shown smoothed (owner "
+              "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15), the 4 held items' premium and weight their own "
+              "(owner 2026-12-29); the blend shown smoothed (owner "
               "2026-12-18): each refresh moves it a quarter of the way to the formula's (owner 2026-12-25), "
               "never under the lower of the two; both medians, for everything, without the sales under the sales median / 1.5 "
               "and the offers over the quote median x 1.5 (owner 2026-12-25); "
@@ -199,14 +200,14 @@ def new_group(first):
     return {"s": [], "m": [], "n": 0, "first": first, "S": None, "N": 0.0, "Nt": None, "f": None, "f0": None}
 
 
-def fair_at(g, q, prem, now):
+def fair_at(g, q, prem, now, say=F.Q_SAY):
     """The group's fair (log) as of now: the blend (fair_formula.fair) on its sales and offers after the cut (sales_side,
-    quote_side), q its quote side (Quotes.num's list, None: no quotes), prem its kind's premium (pricing.KINDS). What we
+    quote_side), q its quote side (Quotes.num's list, None: no quotes), prem its premium, say what its quotes count for (fair_formula.own). What we
     buy on, the lower of the two medians, is worked out from the table's medians (research/lean/feed.step1,
     equip_feed.price)."""
     s, n, nt = sales_side(g)
     qm, qn, qt = quote_side(q)
-    return F.fair(s, F.n_at(n, nt, now), qm, F.n_at(qn, qt, now), prem)
+    return F.fair(s, F.n_at(n, nt, now), qm, F.n_at(qn, qt, now), prem, say)
 
 
 def sales_side(g):
@@ -229,7 +230,7 @@ SETTLE = 100   # the quarter hours with something new that refit goes back to se
 
 def refit(groups, quotes, prem_of, now, log):
     """One time (meta "cut"): every group's medians by the cut, and its fair where the rule's own history leaves it as of now
-    (fair_formula.line), not where the rules before left it (OWNER_DECISIONS 331, 337). prem_of(key): its premium.
+    (fair_formula.line), not where the rules before left it (OWNER_DECISIONS 331, 337). prem_of(key): its kind's premium.
     Returns the groups changed: all of them."""
     n = quotes.refit()
     for k, g in groups.items():
@@ -244,7 +245,7 @@ def refit(groups, quotes, prem_of, now, log):
         if "|" in k:   # (a copy's "f" is its sales median)
             g["f"] = fair_at(g, None, 1.0, g["Nt"])
         r = quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()
-        for _, g["sf"] in F.line([(x[0], x[1]) for x in g["s"]], [(x[0], x[2]) for x in json.loads(r[0])] if r else [], prem_of(k), half, SETTLE, until=now):
+        for _, g["sf"] in F.line_of(k, [(x[0], x[1]) for x in g["s"]], [(x[0], x[2]) for x in json.loads(r[0])] if r else [], prem_of(k), last=SETTLE, until=now):
             pass
     log(f"sales fair: every median by the cut, every fair settled again: {sum(bool(g.get('c')) for g in groups.values()):,} of {len(groups):,} groups "
         f"with a low sale out, the offers of {n:,}")
@@ -259,10 +260,10 @@ def smooth(g, raw, floor, first=False):
     return f
 
 
-def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, half=None):
-    """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem:
+def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, half=None, say=F.Q_SAY):
+    """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem, say:
     fair_at's. half: the group's fair_formula.SALES_HALF_FIXED (its sales median's H; None: the formula's)."""
-    before = fair_at(g, q, prem, t)
+    before = fair_at(g, q, prem, t, say)
     s = g["s"]
     if slot is not None:   # (the same slot read again: this read's sale replaces the kept one)
         for i in range(len(s) - 1, -1, -1):
@@ -278,7 +279,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     if before is not None:
         g["m"] = (g["m"] + [lp - before])[-MISS_N:]
     median(g, half)
-    g["f"] = fair_at(g, q, prem, g["Nt"])
+    g["f"] = fair_at(g, q, prem, g["Nt"], say)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes them all)
         del s[:-KEEP_MIN]
@@ -545,6 +546,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
     one = same_item(db, groups)   # (an NX id's sales and quotes: its item's)
     premium = lambda item: P.KINDS[P.fair_kind(item, *gi.get(item, (None, None, None))[1:])]["premium"]   # noqa: E731
+    own = lambda k: F.own(k, premium(int(k)))   # noqa: E731  (an item's premium and what a quote of it counts for: its kind's, a held one's own)
     # the items seen listed without an expiry: their copies with one are another product (left out)
     perm = set(meta(st, "perm", []))
     last_listing = (db.execute("SELECT MAX(id) FROM listings").fetchone()[0] if upto_scan is None else
@@ -633,7 +635,8 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             lp, pe = lp + adj, pe * 10 ** adj
         g["first"] = min(g["first"], t)
         shown = None if first else g.get("sf")   # (the fair that stood when it sold: the last run's, smoothed)
-        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item))
+        pr, say = own(k)
+        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=pr, say=say)
         changed.add(k)
         fresh.add(k)
         ln = lines.setdefault(k, {"f": [], "s": []})
@@ -664,14 +667,18 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             if k not in fresh:
                 g.pop("sf", None)
     set_meta(st, "unstuck", 1)
+    if meta(st, "own") != json.loads(json.dumps(F.OWN)):   # (a group given its own numbers: at its new blend at once, not hours from now; 352)
+        for g in filter(None, map(groups.get, F.OWN)):
+            g.pop("sf", None)
+        set_meta(st, "own", F.OWN)
     # every item's fair as of now (its N's fade and its quotes come in between its sales), smoothed (smooth); the Fair
     # tab's line gets a point where the item sold in this run, or where the fair moved LINE_STEP since its last one
     fairs, sigmas = {}, {}
     for k, g in groups.items():
         if "|" in k or not g["s"] or int(k) in one:   # (an id of another's item: its row is that one's, below)
             continue
-        q, pr, was = quotes.get(k), premium(int(k)), g.get("sf")
-        f = fairs[k] = smooth(g, fair_at(g, q, pr, now), F.fair_min(g["S"], q[0] if q else None, pr), first)
+        q, (pr, say), was = quotes.get(k), own(k), g.get("sf")
+        f = fairs[k] = smooth(g, fair_at(g, q, pr, now, say), F.fair_min(g["S"], q[0] if q else None, pr), first)
         sg = sigmas[k] = sigma(g)
         if g["sf"] != was:
             changed.add(k)
@@ -706,7 +713,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      "listed_now": None, "listed_days": None, "first_seen": g["first"], "timed": 0,
                      # the formula's four numbers, and the sales median's share of the fair
                      "s_med": rnd(10 ** g["S"], 6), "s_n": rnd(ns, 3), "q_med": rnd(10 ** q[0], 6) if q else None,
-                     "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn) if q else 1.0, 3),
+                     "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn, own(k)[1]) if q else 1.0, 3),
                      # (how many of the kept sales are out of the median, under it / 1.5: fair_formula.CUT)
                      **({"s_out": g["c"]} if g.get("c") else {}),
                      # the chance's N (pricing.chance; OWNER_DECISIONS 224): the sales N as of the newest sale plus the
@@ -772,7 +779,7 @@ def entries(st, groups, quotes, fresh, dropped, now, run_no, first, changed):
         g = groups.get(k)
         if not g or not g["s"]:   # (offered alone so far: no entry)
             continue
-        e = {**table_sales(g), **F.half_fixed(k), "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k))}
+        e = {**table_sales(g), **F.one_off(k), "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k))}
         p = EF.price({**e, "a": [], "w": []}, None, None, now_ms=now, min_n=1)
         if p is not None and p["blend"]:
             was = g.get("sf")
@@ -1001,7 +1008,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, qf=None):
         k = f"{item}|{ck}"
         g = groups.get(k)
         a, w, _ = asks.get(k, NO_ASKS)   # (the tab on the formula's fair: no credible low)
-        p = EF.price({**(table_sales(g, t) if g else {"s": []}), **F.half_fixed(k), "a": a, "w": w, **(qf or {}).get(k, {})},
+        p = EF.price({**(table_sales(g, t) if g else {"s": []}), **F.one_off(k), "a": a, "w": w, **(qf or {}).get(k, {})},
                      seller, serial, now_ms=t)
         if p is None:
             unpriced += 1

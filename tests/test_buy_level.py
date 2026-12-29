@@ -411,6 +411,15 @@ _line, level_store.FAIR_LINES = _fr(), level_store.FAIR_LINES + 1
 FL.execute("UPDATE fr SET pts = ?", (level_store.pack([[0, 1, 1, 1]]),))
 got += [len(_again()), _fr()[:-1] == _line[:-1]]
 _s, _q = level_store.history(ro(), FL, set(), SCROLL, None)
+_p = level_store.past(ro(), FL, set(), SCROLL)
+checks.append(("an item's whole past for research (/api/history): the same quotes and sales, each sale's units",
+               ([tuple(r[:2]) for r in _p["quotes"]] == [tuple(r[:2]) for r in _q], sorted({tuple(r[:2]) for r in _p["sales"]}) == sorted({tuple(r[:2]) for r in _s}),
+                min(r[2] for r in _p["sales"]) >= 1, _p["kind"], _p["copies"], level_store.past(ro(), FL, set(), 999)), (True, True, True, "scroll", [], None)))
+_s2, _q2 = level_store.history(ro(), FL, set(), SWORD, CK)
+_p, _all = level_store.past(ro(), FL, set(), SWORD, CK), level_store.past(ro(), FL, set(), SWORD)
+checks.append(("... one copy of an equipment item, and every copy of it, each row's copy named",
+               ([tuple(r[:2]) for r in _p["quotes"]] == [tuple(r[:2]) for r in _q2], len(_p["sales"]) == len(_s2) > 0, _p["copies"],
+                CK in _all["copies"], sum(_all["copies"][r[-1]] == CK for r in _all["quotes"]) == len(_q2)), (True, True, [CK], True, True)))
 _want = [f for _, f in F.line([(t, math.log10(p)) for t, p, *_ in _s], [(t, math.log10(p)) for t, p in _q], pricing.KINDS["Scroll"]["premium"], until=int(time.time() * 1000))]
 checks.append(("an item's fair line: drawn once from its first sale to now, by the refresh's own steps; again only for another FAIR_LINES",
                (got, abs(_line[-1][1] / 10 ** _want[-1] - 1) < 2 * buy_level.NEAR, _line[0][1]), ([1, 0, 1, True], True, 1_000_000)))   # (a point where it moved NEAR)

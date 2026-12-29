@@ -8,6 +8,8 @@ Through the server's refresh (research/lean/sales_fair.run) on made-up sales and
   - a jump that lifts both medians over the smoothed fair: the fair is the lower of the two, never under it
   - an equipment copy: the buyer's table carries the smoothed "bl" over "bl0", the blend it was smoothed from, and
     equip_feed.price's blend is the smoothed one, its bid as before
+  - a held item and the held copy: their own premium and weight (fair_formula.OWN; OWNER_DECISIONS 352), in the table, the feed's fair and
+    the buyers' table alike; given them, at the new blend at once
 and the Variants tab's line (variants.smoothed) the same on a 15-minute clock. Ends with "FAILURES: n".
 
     python tests/test_fair_smoothing.py
@@ -160,6 +162,37 @@ r7, _ = run()
 checks.append(("a fair left at 50M by the rule before: at its blend after the first run of this one", near(lg(r7["fair"]), blend(r6)), True))
 checks.append(("...the buyer's blend is the smoothed one", near(p["blend"], eq2["bl"]), True))
 checks.append(("...its bid as before (on the lower)", (p["bid"], p["fair_formula"]), (p0["bid"], p0["fair_formula"])))
+
+# the held items' own premium and weight (352): the ring's fair by them, the ore's as before; the held copy's in the buyers' table
+import feed  # noqa: E402
+GLOVE = next(k for k in F.OWN if "|" in k).split("|", 1)
+GSTATS = json.dumps({"CR": {"value": 2}, "Critical Rate": {"value": 2}, "Weapon Attack": {"value": 10}, "Weapon Defense": {"value": 6}, "Remaining Enhancements": {"value": 0}})
+GKEY = EF.copy_key(GSTATS)
+db.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (1112223, 'Ring', 'Equip', 1, '1'), (1082000, 'Work Gloves', 'Equip', 0, '1')")
+for i in range(120, 126):
+    listing(db, i, 1112223, 11_000_000, f"r{i}", None, None)
+    listing(db, i, 1082000, 45_000_000, f"g{i}", GSTATS, f"{i + 900:016x}")
+sale(db, 121, 1112223, 9_000_000, seller="r")
+sale(db, 121, 1082000, 40_000_000, seller="g", stats=GSTATS, serial=f"{899:016x}")
+own_was, F.OWN = F.OWN, {"1112223": F.OWN["1112223"], f"1082000|{GKEY}": F.OWN["|".join(GLOVE)]}
+both = lambda: (rows(out)["1112223"], json.load(open(os.path.join(out, "equip_deviation_web", "equip_feed.json")))["items"]["1082000"][GKEY])   # noqa: E731
+mine, F.OWN = F.OWN, {}
+run()
+ring0, glove0 = both()
+F.OWN = mine
+run()
+ring, glove = both()
+c, prem = mine["1112223"]
+at = lambda r, prem, say: 10 ** F.fair(lg(r["s_med"]), r["s_n"], lg(r["q_med"]), r["q_n"], prem, say)   # noqa: E731
+checks.append(("the ring without numbers of its own: the NX premium, 20 quotes a sale", near(ring0["fair"], at(ring0, 1.10, 0.05), 1e-3), True))
+checks.append(("...with them: 1.06 and 10 quotes a sale, at that blend at once", (near(ring["fair"], at(ring, prem, 1 / c), 1e-3), (c, prem), ring["fair"] > ring0["fair"]), (True, (10, 1.06), True)))
+checks.append(("...the sales' share of it by them too", near(ring["s_w"], F.weight(ring["s_n"], ring["q_n"], 1 / c), 2e-3), True))
+checks.append(("...the feed's fair (the lower) by its own premium", near(feed.step1(ring), min(ring["s_med"], ring["q_med"] / prem), 1e-6), True))
+c, prem = mine[f"1082000|{GKEY}"]
+pg = EF.price(glove, None, None, now_ms=glove["nqt"], min_n=1)
+checks.append(("the held copy: its numbers in the buyers' table, any PC's blend by them, at once", (glove["own"], "own" in glove0, near(pg["blend"], at(
+    {"s_med": pg["s_med"], "s_n": pg["s_n"], "q_med": pg["q_med"], "q_n": pg["q_n"]}, prem, 1 / c), 1e-6), glove["bl"] == glove["bl0"] > glove0["bl0"]), ([prem, 1 / c], False, True, True)))
+F.OWN = own_was
 
 # the Variants tab's line from its first point on: at each 15 minutes a quarter of the way to the blend standing then (337)
 T0 = 1_797_609_600_000

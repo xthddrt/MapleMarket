@@ -244,8 +244,8 @@ class Item:
         if s is None:
             return None
         ns, nq = F.n_at(g.ns, g.nt, t) * ks, F.n_at(g.nq, g.nqt, t) * kq
-        f = 10 ** P.fair(k, s, ns, q, nq)
-        blend = max(f, 10 ** P.blend(k, s, ns, q, nq))
+        f = 10 ** P.fair(k, s, ns, q, nq, F.own(self.key))
+        blend = max(f, 10 ** P.blend(k, s, ns, q, nq, F.own(self.key)))
         least = self.floor(t) if self.floor else None
         f = max(f, least or 0.0)
         return {"item_id": self.i["item_id"], "group": self.i["group"], "fair": f, "blend": blend, "n_sales": g.n,
@@ -338,7 +338,7 @@ class Copy(Item):
         """The table's group as of t (sales_fair.run: table_sales, quote_fields, asks_of, the credible low)."""
         g, (a, c) = self.g, offers or self._offers(t)
         rows = [[round(p), who, sk, at] for _, p, who, sk, at, *_ in g.s]
-        e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt, **F.half_fixed(self.key)}
+        e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt, **F.one_off(self.key)}
         if g.q:
             e.update(q=10 ** g.Q(), nq=g.nq * g.quotes()[1], nqt=g.nqt)
         e["a"] = sorted(a)
@@ -373,7 +373,7 @@ class Copy(Item):
             return 0.0
         if self._top is None:
             s, q = self.g.S(), self.g.Q()
-            f = 10 ** P.fair(EF.K, s, self.g.ns, q, self.g.nq)
+            f = 10 ** P.fair(EF.K, s, self.g.ns, q, self.g.nq, F.own(self.key))
             self._top = P.bid(EF.K, f, P.chance(self.g.ns, self.g.nq, f), fair=f)
         return self._top
 

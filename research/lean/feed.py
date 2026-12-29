@@ -29,12 +29,12 @@ PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon
 
 def step1(r):
     """r's fair by pricing.py's step 1 (pricing.fair): the lower of its sales median and its quote median over its kind's
-    premium (the one there is when only one); a kind on the blend (none since OWNER_DECISIONS 250): the table's fair."""
+    premium (its own: fair_formula.OWN; the one there is when only one); a kind on the blend (none since OWNER_DECISIONS 250): the table's fair."""
     k = pricing.fair_kind(int(r["key"]), r.get("category"), r.get("kind") == "NX")
     if pricing.KINDS[k]["fair"] == "blend" or not (r.get("s_med") or r.get("q_med")):
         return float(r["fair"])
     lg = lambda x: math.log10(x) if x else None   # noqa: E731
-    return 10 ** pricing.fair(k, lg(r.get("s_med")), r.get("s_n") or 0.0, lg(r.get("q_med")), r.get("q_n") or 0.0)
+    return 10 ** pricing.fair(k, lg(r.get("s_med")), r.get("s_n") or 0.0, lg(r.get("q_med")), r.get("q_n") or 0.0, pricing.F.own(str(r["key"])))
 
 
 def nx_floor(items):

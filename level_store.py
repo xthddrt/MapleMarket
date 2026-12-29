@@ -314,6 +314,46 @@ def history(db, s, perm, iid, ck, offers=True):
             sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
 
 
+def past(db, s, perm, iid, ck=None):
+    """Every sale and quote ever of an item, or of one equipment copy of it (ck), as the fair counts them, for research (GET
+    /api/history; owner, 2026-12-29: "fast fast pull for analysis"): {"name", "kind" (fair_formula.PREMIUM's), "sales": [[t, price each, units, seller, serial key,
+    copy]], "quotes": [[t, price each, seller, serial key, copy]], "copies": [copy key]}, in time order; a slot's sale read again: the
+    later one. copy: its place in "copies" (None: not equipment); a serial key: equipment's alone. None: no such item. From the
+    packed rows, where an item's are together: /api/rows walks every shop read of its window for them (ten minutes for the
+    history of three items)."""
+    got = same_ids(db, iid)
+    if got is None:
+        return None
+    (name, ids), top = got, tops(db)
+    names, sales, quotes = {}, {}, []
+
+    def place(e, c):
+        """The place in names of the row's copy, or None: another copy than the one asked for, or with none known."""
+        k = None if c is None else e["st"][c][0]
+        return None if ck is not None and k != ck else -1 if k is None else names.setdefault(k, len(names))
+    for item, e in rows_of(db, s, "sa", name, ids, 0, top[1]):
+        for rid, t, price, bundle, seller, slot, sk, c, exp in e["r"]:
+            pe, at = low_offers.price_each(item, price, bundle), place(e, c)
+            if pe is not None and at is not None and not (exp and item in perm):
+                sales[slot or rid] = [t, pe, rid, seller, sk, at]
+    for item, e in rows_of(db, s, "li", name, ids, 0, top[0]):
+        for _, sc, price, bundle, f, sk, c in e["r"]:
+            _, t, _, seller, first = e["sc"][sc]
+            if first and not f & 1 and not (f & 2 and item in perm):
+                pe, at = low_offers.price_each(item, price, bundle), place(e, c)
+                if pe is not None and at is not None:
+                    quotes.append([t, pe, seller, sk, at])
+    rids, units = sorted(r[2] for r in sales.values()), {}
+    for i in range(0, len(rids), 500):
+        part = rids[i:i + 500]
+        units.update(db.execute(f"SELECT id, quantity FROM sales WHERE id IN ({','.join('?' * len(part))})", part))
+    for r in (*sales.values(), *quotes):
+        r[-1] = None if r[-1] < 0 else r[-1]
+    cat, cash = db.execute("SELECT category, is_cash FROM game_items WHERE item_id = ?", (iid,)).fetchone()
+    return {"name": name, "kind": F.kind(iid, cat, cash), "copies": list(names), "quotes": sorted(quotes, key=lambda r: r[0]),
+            "sales": sorted(([t, pe, units.get(rid) or 1, *rest] for t, pe, rid, *rest in sales.values()), key=lambda r: r[0])}
+
+
 def lifetime(db, s, perm, was=None, step=20_000):
     """{"item id|copy key": the mesos of every sale of that equipment copy, the chart's sales (sales_of's rules)} for the
     Variants tab: the packed sales (~2 s) and the newest of the database, `step` at a time (~3,000 a second on the server's
@@ -836,7 +876,7 @@ def fairs(db, s, items, folder, rest, log=print):
                     offers, _ = offers_of(rows_of(db, s, "li", t["name"], t["ids"], 0, top[0]), t["iid"], None, items.perm)
                     quotes = sorted((e[0], e[4]) for e in offers if e[2] == "quote")
                 sales.sort()
-                pts = _bands(F.line(sales, quotes, P.KINDS[t["kind"]]["premium"], F.SALES_HALF_FIXED.get(key), until=upto), sales) if sales else []
+                pts = _bands(F.line_of(key, sales, quotes, P.KINDS[t["kind"]]["premium"], until=upto), sales) if sales else []
                 if pts:
                     s.execute("INSERT OR REPLACE INTO fr VALUES (?, ?, ?)", (key, upto, pack(pts)))
                     n += 1

@@ -134,6 +134,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
       cl            its credible low
       bl, bl0       its smoothed blend and the blend it was smoothed from (fair_formula.smooth)
       sh            its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)
+      own           its own premium and what a quote of it counts for (fair_formula.OWN, the held copy)
     ours: the serial keys of copies that are no sale, offer or unsold copy to price by (store.equip_fair: the ones we
     hold). now_ms: the time to price it at (None: now). min_n: BUY_MIN to buy; always 1 for a copy we hold (owner,
     2026-12-10: the minimum is the buy trigger's, no reason not to sell).
@@ -169,7 +170,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
     lq = math.log10(q) if q else None
     # step 1 (round: 10 ** log10(4999) is not 4999 to the last bit, and a copy offered exactly at the fair is not an offer over it)
-    fair_formula = round(10 ** P.fair(K, s_med, ns, lq, nq), 6)
+    fair_formula = round(10 ** P.fair(K, s_med, ns, lq, nq, group.get("own")), 6)
     asks = [p for p, s, c in group["a"] if other(s, c) and math.log10(p) <= s_med + math.log10(ASK_MAX)]
     # The chance's N: the sales N and the quotes N each as of its newest point, not faded to now, so the bid is flat between
     # sales and quotes and doesn't slide down every hour (owner, 2026-12-09)
@@ -181,7 +182,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     # higher list fair's line made them take turns for ever (4 of 27,699 groups, 2026-12-14); the lower stands.
     line0 = P.bargain(K, fair_formula, chance)
     cl = float(group["cl"]) if group.get("cl") else None
-    blend = round(max(10 ** P.blend(K, s_med, ns, lq, nq), fair_formula), 6)   # (rounded as fair_formula is: with no quotes it is that)
+    blend = round(max(10 ** P.blend(K, s_med, ns, lq, nq, group.get("own")), fair_formula), 6)   # (rounded as fair_formula is: with no quotes it is that)
     if group.get("bl") and group.get("bl0"):   # (the server's smoothing, OWNER_DECISIONS 290)
         blend = round(max(blend * group["bl"] / group["bl0"], fair_formula), 6)
     line = sell = None
@@ -198,7 +199,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
             "stood": min(stood) if stood else None,
             "fair_formula": fair_formula, "cl": cl, "line0": line0, "line": line, "bid": P.bid(K, sell, chance, fair=fair_formula),
             "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": P.bid_on(sell, fair_formula) * chance,
-            "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
+            "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq, (group.get("own") or (0, F.Q_SAY))[1]) if q else 1.0,
             "s_half": s_half, "s_used": s_used, "s_out": out}
 
 

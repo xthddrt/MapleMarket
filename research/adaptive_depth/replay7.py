@@ -1,4 +1,4 @@
-"""The built rule on the glove's history: equip_feed.price itself, the group with and without its fair_formula.half_fixed
+"""The built rule on the glove's history: equip_feed.price itself, the group with and without its fair_formula.one_off
 ("sh" 20: the sales median halves every 20 sales), every sale and offer read since 11-11. Local research only."""
 import json, math, sys, datetime as dt
 import numpy as np
@@ -40,7 +40,7 @@ def run(extra):
 
 pct = lambda v: 100 * (10 ** v - 1)
 out = {}
-for name, extra in (("today", {}), ("the rule (20)", F.half_fixed(KEY))):
+for name, extra in (("today", {}), ("the rule (20)", F.one_off(KEY))):
     rows, end = run(extra); out[name] = {"rows": rows, "end": end}
     line = f"{name:16} now: half {end[5]:.0f} sales, S {end[3]:,.0f}, fair {end[0]:,.0f}, bid {end[2]:,.0f}"
     for label, since in (("7 d", NOW - 7 * DAY), ("14 d", NOW - 14 * DAY), ("since 11-20", 0)):

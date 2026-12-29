@@ -100,7 +100,7 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
 
 def fair_line(sales, quotes, key=None):
     """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
-    [[t, fair]]. sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
+    [[t, fair]]. sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in time order. key: the group's (item|copy key), for what is its own (fair_formula.one_off)."""
     ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
     known, q_lps, line = [], [], []
     ns = nt = nqt = None
@@ -109,7 +109,7 @@ def fair_line(sales, quotes, key=None):
     def now(t):
         if not known:
             return None
-        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, **F.half_fixed(key)}
+        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, **F.one_off(key)}
         if q_lps:   # (sales_fair.quote_fields)
             q, kept, _ = F.cut_quotes(q_lps[-F.keep(F.QUOTES):], nq)
             g.update(q=10 ** q, nq=nq * kept, nqt=nqt)
@@ -249,7 +249,7 @@ def own_line(key, sales, quotes, pts, until):
     if saved:
         return smoothed(saved, until)
     logs = lambda rows: [(t, math.log10(p)) for t, p, *_ in rows]   # noqa: E731
-    got = F.line(logs(sales), logs(quotes), EF.P.KINDS[EF.K]["premium"], F.SALES_HALF_FIXED.get(key), until=until)
+    got = F.line_of(key, logs(sales), logs(quotes), EF.P.KINDS[EF.K]["premium"], until=until)
     return [[t, 10 ** f] for t, f in got if sales and t > sales[0][0]]
 
 
@@ -264,7 +264,7 @@ def day_ago(key, kept, quotes, pts, at):
     s, q = [(r[0], r[1]) for r in kept if r[0] <= at], [(r[0], r[2]) for r in quotes if r[0] <= at]
     if not s or (len(kept) >= F.keep(F.SALES) and len(s) < 20) or (len(quotes) >= F.keep(F.QUOTES) and len(q) < 100):
         return None
-    line = list(F.line(s, q, EF.P.KINDS[EF.K]["premium"], F.SALES_HALF_FIXED.get(key), last=LAST, until=at))
+    line = list(F.line_of(key, s, q, EF.P.KINDS[EF.K]["premium"], last=LAST, until=at))
     return 10 ** line[-1][1] if line else None
 
 

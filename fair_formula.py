@@ -23,6 +23,7 @@ two a kind takes).
   premium  how far quotes run over the next sale, by kind (PREMIUM: the owner's, 2026-12-15; OWNER_DECISIONS 216).
            No quote is left out for its price against the sales (265)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20 in the research)
+The 4 held items have a premium and a count of quotes a sale of their own, fitted on their own sales (OWN).
 H, HALF_D, Q_SAY and the premiums are fitted on the miss of the next sale, weighted by mesos, every sale of a traded item
 (research/bt/half_life_grid.py on the market tape, tools/market_tape.py; with the cut by research/bt/rolling_cv.py).
 
@@ -57,6 +58,13 @@ PRICE_MAX = {2040809: 1_000_000}            # item: a sale or a quote of it over
 # 12 to 20 score alike, under 10 it still collapses, 30 starts to lag (research/adaptive_depth/replay6.py; replay7.py the rule as
 # built). The owner looked through every equipment: this one alone.
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
+# The held items' own blend (owner, 2026-12-29; OWNER_DECISIONS 352): {group key: (quotes that count for one sale, premium)}. On the
+# numbers of everything NX and equipment their fairs stood 3% (ring), 1.6% (scepter) and 7% (gloves) under what they sold at. Fitted
+# by research/bt/item_fit.py; their medians, half-lives and cut stay the formula's.
+OWN = {"1112223": (10, 1.06),      # the Ink-and-Wash Painting Name Tag Ring
+       "1702048": (2, 1.075),      # the Soft Chocolate Fondue Scepter
+       "2040801": (160, 1.04),     # Gloves Attack Scroll: Intermediate, GFA 60%
+       '1082000|[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]': (7, 1.025)}   # the Work Gloves copy
 PULL = 0.25                                 # the share of the way to its blend a refresh moves the fair (owner, 2026-12-25; 332)
 SETTLED = 0.001                             # a fair this near its blend (log10: 0.23%) is there: it stands until the blend moves
 
@@ -137,10 +145,17 @@ def half_n(n, limits):
     return min(limits[1], max(limits[0], n / N_PER))
 
 
-def half_fixed(key):
-    """A group's one-off for whoever puts its table group together ({"sh": its SALES_HALF_FIXED}; none: {}):
-    equip_feed.price takes "sh" as the sales median's H in place of half_n's."""
-    return {"sh": SALES_HALF_FIXED[key]} if key in SALES_HALF_FIXED else {}
+def own(key, premium=None):
+    """(premium, what a quote counts for in sales) of a group: its own (OWN), else (premium, Q_SAY), its kind's; None without either."""
+    if key in OWN:
+        return OWN[key][1], 1 / OWN[key][0]
+    return None if premium is None else (premium, Q_SAY)
+
+
+def one_off(key):
+    """What is a group's alone, for whoever puts its table group together (none: {}): "sh" its SALES_HALF_FIXED, "own" its own().
+    equip_feed.price takes them in place of half_n's H and the kind's premium and Q_SAY."""
+    return {**({"sh": SALES_HALF_FIXED[key]} if key in SALES_HALF_FIXED else {}), **({"own": own(key)} if key in OWN else {})}
 
 
 def wmedian(lps, half):
@@ -162,20 +177,20 @@ def add_n(n, n_t, t):
     return n + 0.5 ** ((n_t - t) / HALF_MS), n_t
 
 
-def weight(ns, nq):
-    """The sales median's share of the fair."""
-    d = ns + Q_SAY * nq
+def weight(ns, nq, say=Q_SAY):
+    """The sales median's share of the fair. say: what a quote counts for, in sales."""
+    d = ns + say * nq
     return ns / d if d > 0 else 1.0
 
 
-def fair(s, ns, q, nq, premium):
+def fair(s, ns, q, nq, premium, say=Q_SAY):
     """The blend (log10) of the sales median s and the quote median q (log10; None: none) by their N's as of now."""
     if q is None:
         return s
     q -= math.log10(premium)
     if s is None:
         return q
-    w = weight(ns, nq)
+    w = weight(ns, nq, say)
     return w * s + (1 - w) * q
 
 
@@ -197,7 +212,7 @@ def smooth(was, raw, floor=None):
     return floor if floor is not None and f < floor else f
 
 
-def line(sales, quotes, premium, half=None, last=None, step=900_000, until=None):
+def line(sales, quotes, premium, half=None, last=None, step=900_000, until=None, say=Q_SAY):
     """The fair (log10) as every refresh since the first point would have shown it by the rule of now: (the refresh's time, fair) for
     each quarter hour (step, ms) that brought something, and for the ones after it until the fair is at its blend (after the last that
     did: only up to `until`, ms; None: none). sales, quotes: [(t ms, log price)], each in time order; half: the group's one-off H
@@ -223,7 +238,7 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000, until=None)
         if j > qj:
             Q = cut_quotes(ql[max(0, j - KEEPS[QUOTES]):j], nq)
         s, q = S and S[0], Q and Q[0]
-        raw = fair(s, n_at(ns, nst, T) * S[1] if S else 0.0, q, n_at(nq, nqt, T) * Q[1] if Q else 0.0, premium)
+        raw = fair(s, n_at(ns, nst, T) * S[1] if S else 0.0, q, n_at(nq, nqt, T) * Q[1] if Q else 0.0, premium, say)
         low = fair_min(s, q, premium)
         f = smooth(f, raw, low)
         yield T, f
@@ -232,11 +247,22 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000, until=None)
         yield T, f
 
 
+def line_of(key, sales, quotes, premium, **kw):
+    """line() of a group by its key: with its own numbers where it has some (own, SALES_HALF_FIXED), else its kind's premium."""
+    premium, say = own(key, premium)
+    return line(sales, quotes, premium, SALES_HALF_FIXED.get(key), say=say, **kw)
+
+
 def self_check():
     assert half_n(1.0, SALES) == 2.0 and half_n(40.0, SALES) == 5.0 and half_n(1e4, SALES) == 10.0 and half_n(1e4, QUOTES) == 25.0
     assert keep(SALES) == 60 and keep(QUOTES) == 300
     glove = next(iter(SALES_HALF_FIXED))
-    assert half_fixed(glove) == {"sh": 20.0} and half_fixed("1082000") == {} and half_fixed(glove.replace("5]", "4]")) == {}
+    assert one_off(glove) == {"sh": 20.0} and one_off("1082000") == {} and one_off(glove.replace("5]", "4]")) == {}
+    # the held items' own numbers: the scepter's, 2 quotes a sale; any other item its kind's
+    assert own("1702048", 1.1) == (1.075, 0.5) and own("1702049", 1.1) == (1.1, Q_SAY) and own("1702049") is None and "own" in one_off(list(OWN)[3])
+    assert abs(fair(6.0, 1, 7.0, 2, *own("1702048")) - (6.5 - math.log10(1.075) / 2)) < 1e-12
+    pq = [(i * 900_000 + 5, 2.1) for i in range(3)]
+    assert [f for _, f in line_of("1702048", [(5, 2.0)], pq, 1.1)] == [f for _, f in line([(5, 2.0)], pq, 1.075, say=0.5)] != [f for _, f in line([(5, 2.0)], pq, 1.1)]
     # (the glove's week: 1 throwaway in 3 the newest two. Halving every 2 the median is a throwaway, every 20 a real sale)
     week = [6.0, 6.0, 3.3] * 6 + [3.3, 3.3]
     assert wmedian(week, half_n(8.0, SALES)) == 3.3 and wmedian(week, SALES_HALF_FIXED[glove]) == 6.0
