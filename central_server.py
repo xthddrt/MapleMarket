@@ -1566,8 +1566,10 @@ MINI_ROTATIONS = {   # (slots 0, 1, 2; beside each the displays' names on the PC
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-8"),   # mini-7 (:5), mini-7.1 (:6), mini-7.3 (:8)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1 (:6), mini-8.2 (:7), mini-8.3 (:8)
     "mini-9": ("mini-9-8", "mini-9-6", "mini-9-9"),   # mini-9.3 (:7), mini-9.1 (:6), mini-9 (:5)
-    "mini-10": ("mini-10-13", "mini-10-6", "mini-10-12"),   # mini-10.5 (:13, 2026-12-28, in place of :10, mini-10-10, blocked
-    #   2026-12-21, deleted; owner: "for the blocked one, delete its display and make me a new one"), mini-10.1 (:6), mini-10.4 (:12)
+    "mini-10": ("mini-10-13", "mini-10-6", "mini-10-14"),   # mini-10.5 (:13, 2026-12-28, in place of :10, mini-10-10, blocked
+    #   2026-12-21, deleted; owner: "for the blocked one, delete its display and make me a new one"), mini-10.1 (:6), mini-10.6 (:14, 2026-12-30, in place of :12, mini-10-12,
+    #   mini-10.4, blocked 2026-12-29 20:33 CST, deleted; owner: "mini-10.4. delete this wayland display and create me a completely new
+    #   Wayland sandbox")
 }
 MINI_ROTATION_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "mini_rotation_on")   # by hand on the server:
 #   the Minis on their 16 h shifts, one name a line (mini-1); the scrapers' switch (SCRAPER_SHIFTS_ON or SHIFTS_ON) on too
@@ -3273,6 +3275,7 @@ PC_NAMES = {
     "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-19": "mini-2.8", "mini-2-20": "mini-2.9",
     "mini-2-21": "mini-2.10", "mini-2-22": "mini-2.11", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2",
     "mini-9-8": "mini-9.3", "mini-3-9": "mini-3.4", "mini-3-10": "mini-3.5", "mini-10-10": "mini-10.3",
+    "mini-10-14": "mini-10.6",   # (mini-10 :14, built from nothing 2026-12-30 for a new account in place of :12, mini-10-12: slot 2)
     "mini-10-13": "mini-10.5",   # (mini-10 :13, built from nothing 2026-12-28 for a new account in place of :10, mini-10-10: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}
 # Machines left off the PCs tab: displays no longer used, their logs and data kept. Not one that only rests: a PC's displays
