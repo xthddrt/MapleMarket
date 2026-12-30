@@ -3982,7 +3982,3 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The recording not fresh, a game update's numbers not known, or no such message: the screenshots as before, nothing removed.
      - Other PCs only after Mini-2's hangs, missed doors and rooms an hour are compared, on the owner's word.
      tests/test_late_room_map.py.
-     - The walk to a room's door too (owner, 2026-12-30, at 5.5 screenshots a second, ~45 a room, after the fades: "why the fuck do we have so
-       many screenshots. that's ridiculous. I thought u were just taking maybe 1 or 2 or 3 per event", "fix it if we are"): 60% of what was
-       left was rush_through_portal reading our minimap dot every 0.05 s; with the setting on, our dot from our move messages walked on by the
-       clock (packet_dot) and "enter portal" for the arrival, no screenshot; the screen's way the moment they stop. tests/test_rush_by_packets.py.
