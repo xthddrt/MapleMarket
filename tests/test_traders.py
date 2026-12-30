@@ -704,6 +704,9 @@ checks.append(("mini-10's deleted :5 (machine mini-10-5, an account that didn't 
                "(set 1) now :10's (mini-10-10, a new account, 2026-12-20)",
                ("mini-10-5" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-10"), "mini-10-5" in cs.PC_NAMES,
                 any("mini-10-5" in s for s in cs.SCRAPER_SETS)), (True, "mini-10.3", False, False)))
+checks.append(("mini-10's slot 2 is :14 (mini-10-14, mini-10.6, a new account 2026-12-30) in place of the blocked :12 (mini-10-12, mini-10.4)",
+               (cs.MINI_ROTATIONS["mini-10"][2], cs.mini_slot("mini-10-14"), cs.PC_NAMES.get("mini-10-14"), cs.PC_NAMES.get("mini-10-12"),
+                cs.mini_slot("mini-10-12")), ("mini-10-14", 2, "mini-10.6", "mini-10.4", None)))
 checks.append(("mini-10's slot 0 (set 1) is :13 (mini-10-13, mini-10.5, a new account 2026-12-28) in place of the blocked :10 (mini-10-10)",
                (cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-13"), "mini-10-13" in cs.SCRAPER_SETS[0], cs.PC_NAMES.get("mini-10-13"),
                 any("mini-10-10" in s for s in cs.SCRAPER_SETS)), ("mini-10-13", 0, True, "mini-10.5", False)))
