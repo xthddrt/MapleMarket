@@ -4022,3 +4022,5 @@ this file behind the live code); each cites the commit that carries the owner's 
        bought: arrows) by the fair of now. From then on judged as read.
      - A time-limited sale judged by 358's rule had come into 359's list: the held judgements now go with a change of the rule too (untraded.SHAPE).
      tests/test_untraded.py.
+361. **Not Traded: 0.85 x the fair floor, 40,000 (2026-12-30, HOME-2-NA).** Owner: "ok make it sold at .85x fair floor or less and 40k or more profit at
+     fair". untraded.UNDER 0.85, LEAST 40,000 (360: 0.90 and 20,000); the last 24 hours filled again by it. tests/test_untraded.py.

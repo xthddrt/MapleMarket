@@ -1,4 +1,4 @@
-"""The Buyers tab's Not Traded section (owner, 2026-12-30; OWNER_DECISIONS 357 to 360): the market's bargain sales that aren't in Trades, so that
+"""The Buyers tab's Not Traded section (owner, 2026-12-30; OWNER_DECISIONS 357 to 361): the market's bargain sales that aren't in Trades, so that
 one can see whether our rules leave something out they shouldn't. A sale at UNDER x its fair floor or less that would have brought LEAST or
 more for the units sold, had our store sold them at their fair (the blend; buyers.shown_profit). Not of what can't be traded again or
 is time-limited, nor our own stores'. The sales are the server's own count (sales.py: each once, none of them a buy of ours, 10 to
@@ -20,13 +20,13 @@ import time
 
 import pricing
 
-UNDER = 0.90      # THE OWNER'S TWO NUMBERS: at most this x the fair floor (0.80 at first),
-LEAST = 20_000    # and at least this profit, sold at its fair
+UNDER = 0.85      # THE OWNER'S TWO NUMBERS: at most this x the fair floor,
+LEAST = 40_000    # and at least this profit, sold at its fair. Another number: SHAPE raised with it, so the last BACK_H hours go by it too
 NEVER = ("resale", "timed")   # (the outcomes nothing is kept with: "AND is not untradable or time limited")
 BACK_H = 24       # the first round begins this far back: the page's longest window is full
 KEEP_D = 8        # days a sale is kept
 MOST = 5_000      # rows one answer has at most
-SHAPE = 4         # the tables' shape and the rule they were filled by: a file of another one starts anew
+SHAPE = 5         # the tables' shape and the rule they were filled by: a file of another one starts anew
 COLS = ("key", "offer", "item_id", "name", "kind", "seller", "each", "units", "fair", "blend", "profit", "low", "channel", "room", "at", "code", "why",
         "copy", "serial")   # (key: the sold listing's id; offer: buyers.offer_key; units: those sold; at: when it was read sold)
 SCHEMA = f"""CREATE TABLE IF NOT EXISTS seen ({', '.join(COLS)}, PRIMARY KEY (key)) WITHOUT ROWID;
@@ -149,7 +149,7 @@ def self_check():
     path = os.path.join(tempfile.mkdtemp(), "u.db")
     old = sqlite3.connect(path)
     old.executescript("CREATE TABLE seen (key); CREATE TABLE judged (listing); CREATE TABLE meta (k TEXT PRIMARY KEY, v); "
-                      "INSERT INTO meta VALUES ('since', 'x'), ('scan', 5), ('shape', 3); INSERT INTO seen VALUES (1); INSERT INTO judged VALUES (1);")
+                      "INSERT INTO meta VALUES ('since', 'x'), ('scan', 5), ('shape', 4); INSERT INTO seen VALUES (1); INSERT INTO judged VALUES (1);")
     old.close()
     db = open_db(path)
     assert (meta(db, "since"), meta(db, "scan"), db.execute("SELECT (SELECT COUNT(*) FROM seen), (SELECT COUNT(*) FROM judged)").fetchone()) == (None, None, (0, 0))   # (another shape: anew)
@@ -158,7 +158,7 @@ def self_check():
     db.close()
     db = open_db(path)
     assert meta(db, "scan") == 7
-    assert cheap(1e6, 1.3e6, 900_000) and not cheap(1e6, 1.3e6, 900_001) and not cheap(None, None, 1) and not cheap(1e6, None, 1)   # (the floor's 90% to the meso)
+    assert cheap(1e6, 1.3e6, 850_000) and not cheap(1e6, 1.3e6, 850_001) and not cheap(None, None, 1) and not cheap(1e6, None, 1)   # (the floor's 85% to the meso)
     assert [code_of(w) for w in ("skipped: over the line: 9 each", "fewer than 5 sales of the item known (2)", "over the bid 5: 0.8 x", "over 1/2 of the bid with 1 identical sale: 5",
                                  "a unit brings 60 at our list price", "over the hold list's bid 9: the blend 10", "no list price for it", "line", "cap", "cap 1/2", "profit 3/4")] == \
         ["line", "few", "bid", "bid", "profit", "bid", "refused", "line", "bid", "bid", "profit"]
@@ -167,7 +167,7 @@ def self_check():
     assert [level_of(line, t) for t in (100, 200, 201, 300, 999)] == [None, None, (100, 120, 70, "cap"), (100, 120, 70, "cap"), (95, 118, 60, "line")] and level_of(None, 5) is None
     T = 1_800_000_000
     iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T + s))   # noqa: E731
-    row = lambda offer, s, **kw: dict({"offer": offer, "item_id": 5, "name": offer, "kind": "etc", "seller": "A", "each": 10, "fair": 40_000, "blend": 40_000,   # noqa: E731
+    row = lambda offer, s, **kw: dict({"offer": offer, "item_id": 5, "name": offer, "kind": "etc", "seller": "A", "each": 10, "fair": 60_000, "blend": 60_000,   # noqa: E731
                                        "at": iso(s), "code": "bid", "why": "over the bid"}, **kw)
     names = lambda placed=(), **k: [r["name"] for r in view(db, 1, dict(placed), now=T, **k)["rows"]]   # noqa: E731
     for lid, r, n, ok in ((1, row("a", -100), 1, True), (2, row("b", -50, code="buy", why="our rules take it"), 3, True), (3, row("c", -40, each=30_000), 1, False),
@@ -177,7 +177,7 @@ def self_check():
     assert judged(db, 99) is None
     v = view(db, 1, {"b": "skipped: over the line: x"}, now=T)
     assert [(r["key"], r["code"], r["units"], r["profit"]) for r in v["rows"]] == \
-        [(6, "bid", 2, round(pricing.profit(40_000, 10, 2))), (2, "line", 3, round(pricing.profit(40_000, 10, 3))), (1, "bid", 1, round(pricing.profit(40_000, 10)))], v
+        [(6, "bid", 2, round(pricing.profit(60_000, 10, 2))), (2, "line", 3, round(pricing.profit(60_000, 10, 3))), (1, "bid", 1, round(pricing.profit(60_000, 10)))], v
     assert v["all"] == 3 and offers(db, 1, T) == {"a", "b", "d"} and names({"b": None}) == ["d", "a"]   # (in Trades: not here)
     assert names(sort="profit") == ["b", "d", "a"] and names(sort="profit", down=False) == ["a", "d", "b"] and names(most=1) == ["d"]
     assert sold(db, row("a", -100), 1, 4) and [r["units"] for r in view(db, 1, {}, now=T)["rows"]] == [2, 3, 4]   # (counted again: one row, its units of now)
