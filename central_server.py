@@ -1563,7 +1563,9 @@ MINI_ROTATIONS = {   # (slots 0, 1, 2; beside each the displays' names on the PC
     "mini-4": ("mini-4-9", "mini-4-10", "mini-4-11"),   # mini-4.2 (:9), mini-4.3 (:10), mini-4.4 (:11)
     "mini-5": ("mini-5-12", "mini-5-11", "mini-5-14"),   # mini-5.5 (:12), mini-5.4 (:11), mini-5.7 (:13)
     "mini-6": ("mini-6-2", "mini-6", "mini-6-6"),   # mini-6.1 (:7), mini-6 (:5), mini-6.2 (:6)
-    "mini-7": ("mini-7-5", "mini-7-6", "mini-7-8"),   # mini-7 (:5), mini-7.1 (:6), mini-7.3 (:8)
+    "mini-7": ("mini-7-5", "mini-7-6", "mini-7-9"),   # mini-7 (:5), mini-7.1 (:6), mini-7.4 (:9, built from nothing 2026-12-30
+    #   in place of mini-7.3, :8, mini-7-8, blocked by Nexon 2026-12-30; owner: "7.3 delete that Wayland and start me a new one",
+    #   then "update PC tab")
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1 (:6), mini-8.2 (:7), mini-8.3 (:8)
     "mini-9": ("mini-9-8", "mini-9-6", "mini-9-9"),   # mini-9.3 (:7), mini-9.1 (:6), mini-9 (:5)
     "mini-10": ("mini-10-13", "mini-10-6", "mini-10-14"),   # mini-10.5 (:13, 2026-12-28, in place of :10, mini-10-10, blocked
@@ -3270,7 +3272,7 @@ PC_NAMES = {
     "mini-6-2": "mini-6.1", "mini-10-6": "mini-10.1", "mini-9-6": "mini-9.1",
     "mini-9-9": "mini-9", "mini-9-5": "mini-9",   # (mini-9-5: Mini-9's :5 before mini-9-9, its account blocked)
     "mini-1-12": "mini-1.3", "mini-1-13": "mini-1.4", "mini-3-6": "mini-3.1", "mini-3-7": "mini-3.2", "mini-7-6": "mini-7.1",
-    "mini-5-10": "mini-5.3", "mini-5-14": "mini-5.7", "mini-7-8": "mini-7.3", "mini-10-12": "mini-10.4",
+    "mini-5-10": "mini-5.3", "mini-5-14": "mini-5.7", "mini-7-8": "mini-7.3", "mini-7-9": "mini-7.4", "mini-10-12": "mini-10.4",
     "mini-5-11": "mini-5.4", "mini-5-12": "mini-5.5", "linux-B-7": "mini-2.1",
     "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-19": "mini-2.8", "mini-2-20": "mini-2.9",
     "mini-2-21": "mini-2.10", "mini-2-22": "mini-2.11", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2",
@@ -3289,6 +3291,7 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",   # (li
                #   mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2, mini-10.2: defunct, owner 2026-12-22)
                "linux-B-6",   # (blocked)
                "mini-2-20",   # (mini-2.9: blocked by Nexon 2026-12-29, deleted 2026-12-30; mini-2-22, mini-2.11, in its slot)
+               "mini-7-8",   # (mini-7.3: blocked by Nexon 2026-12-30, deleted 2026-12-30; mini-7-9, mini-7.4, in its slot)
                "richard-linux-7",   # (work-1.2 before richard-linux-8: blocked 2026-12-26)
                "mini-2-17",   # (mini-2.7: its account dead at Google's sign-in)
                "mini-3-6",   # (blocked)
