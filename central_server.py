@@ -4950,6 +4950,9 @@ def keep_realized(body):
 
 
 # ---------- the Buyers tab's Not Traded (untraded.py; owner, 2026-12-30, OWNER_DECISIONS 357 to 360) ----------
+# Off since 2026-12-30 (owner: "hide the not traded section going forward. if I need it again I'll ask you to bring it back"; OWNER_DECISIONS
+# 363): nothing judged or kept, and the page shows no such section. True: back, with the last 24 hours at once (untraded.anew).
+UNTRADED_ON = False
 UNTRADED_DB = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "untraded.db")
 UNTRADED_S = 20          # between two rounds: what a shop read shows sold is judged within this long of its upload, by the fairs and rules of then
 UNTRADED_STEP = 500      # shop reads, and sales, judged and kept at a time
@@ -5108,8 +5111,9 @@ def untraded_round():
         return None
     db, u = _central_ro(), untraded.open_db(UNTRADED_DB)
     try:
-        if untraded.meta(u, "since") is None:
-            untraded.meta(u, "since", buyers.iso(time.time() - untraded.BACK_H * 3600))
+        if time.time() - (untraded.meta(u, "round") or 0) > untraded.BACK_H * 3600:   # (the first, or the first since it was switched off)
+            untraded.anew(u)
+        untraded.meta(u, "round", time.time())
         _untraded_reads(db, u)
         n = _untraded_sales(db, u)
         if time.time() - (untraded.meta(u, "trimmed") or 0) > 3600:
@@ -5133,7 +5137,7 @@ def untraded_loop():
 
 def untraded_api(q, db):
     """GET /api/buyers/untraded?hours=&sort=&dir=&n=: untraded.view."""
-    if not os.path.exists(UNTRADED_DB):
+    if not UNTRADED_ON or not os.path.exists(UNTRADED_DB):
         return {"rows": [], "all": 0, "since": None}
     one = lambda k, d: q.get(k, [d])[0]   # noqa: E731
     hours = min(max(float(one("hours", "1")), 1.0), 24.0)
@@ -5218,6 +5222,7 @@ def buyers_api(url):
             a["sells_until"] = st["sells_until"].get(a["account"])   # (TURN_SELL_S after a turn; 0 now: None)
         out["swap"], out["dual"] = st["swap"], st.get("dual")
         out["turns"], out["next_turn"] = st.get("turns"), st.get("next_turn")   # (dual sellers taking turns)
+        out["untraded"] = UNTRADED_ON   # (whether the page has its Not Traded section)
         # (every Trades row's seconds since its room was visited before: the buy orders by when the scraper saw the shop,
         #  the no-orders by when it first saw the listing; owner, 2026-12-09)
         c = _central_ro()
@@ -5266,7 +5271,8 @@ def main():
     threading.Thread(target=levels_loop, daemon=True).start()
     threading.Timer(60, blocked_fill).start()   # (the Blocked list's first runs still missing, once the start is over)
     threading.Thread(target=feed_cl_loop, daemon=True).start()   # (after lows_start: the hour's offers are in)
-    threading.Thread(target=untraded_loop, daemon=True).start()   # (the same: its rows' Low 60m and the rules' cut)
+    if UNTRADED_ON:
+        threading.Thread(target=untraded_loop, daemon=True).start()   # (the same: its rows' Low 60m and the rules' cut)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()

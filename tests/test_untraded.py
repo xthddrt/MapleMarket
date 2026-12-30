@@ -27,6 +27,8 @@ import untraded  # noqa: E402
 
 checks = []
 untraded.self_check()
+checks.append(("off (the owner's word, OWNER_DECISIONS 363)", cs.UNTRADED_ON, False))
+cs.UNTRADED_ON = True   # (the section as it is when it is brought back)
 cs.DB = db = cs.open_db()
 sales.ensure_table(db)
 cs.ensure_web_changes(db)
@@ -166,6 +168,20 @@ chart = lambda k: cs.buyers_api(urlparse(f"/api/buyers/chart?untraded={k}"))  # 
 checks.append(("the chart a row opens", [chart(by[s]["key"])["chart"] for s in ("Part", "Dear", "NoLine")],
                [["fair", str(POTION)], ["variants", f"{EQ}|{K(20)}"], ["fair", str(CUT)]]))
 checks.append(("... no such row", chart(10 ** 9), {"error": "no such listing"}))
+
+# switched off: no rows, and the page is told so; a day later, back on: begun again with the last 24 hours
+told = lambda: cs.buyers_api(urlparse("/api/buyers?hours=1"))["untraded"]  # noqa: E731
+on = told()
+cs.UNTRADED_ON = False
+checks.append(("off: the page is told, nothing to show", (on, told(), seen(24)[0]["rows"]), (True, False, [])))
+cs.UNTRADED_ON = True
+u = untraded.open_db(cs.UNTRADED_DB)
+untraded.meta(u, "round", time.time() - 25 * 3600)
+untraded.meta(u, "since", "2020-01-01T00:00:00Z")
+u.commit()
+u.close()
+cs.untraded_round()
+checks.append(("... back after a day: from 24 hours back", abs(cs._ms(seen(24)[0]["since"]) - (time.time() - 24 * 3600) * 1000) < 60_000, True))
 
 # every outcome the server gives has its words on the page
 page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()

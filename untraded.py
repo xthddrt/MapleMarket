@@ -1,7 +1,7 @@
 """The Buyers tab's Not Traded section (owner, 2026-12-30; OWNER_DECISIONS 357 to 361): the market's bargain sales that aren't in Trades, so that
 one can see whether our rules leave something out they shouldn't. A sale at UNDER x its fair floor or less that would have brought LEAST or
 more for the units sold, had our store sold them at their fair (the blend; buyers.shown_profit). Not of what can't be traded again or
-is time-limited, nor our own stores'. The sales are the server's own count (sales.py: each once, none of them a buy of ours, 10 to
+is time-limited, nor our own stores'. Off since 2026-12-30: central_server.UNTRADED_ON. The sales are the server's own count (sales.py: each once, none of them a buy of ours, 10 to
 20 minutes after the shop's read).
 
 Each with the fair of when it was read and why we didn't buy it, by our own rules as they stood at that moment. The server judges what a new
@@ -54,6 +54,12 @@ def meta(db, k, v=None):
         return v
     r = db.execute("SELECT v FROM meta WHERE k = ?", (k,)).fetchone()
     return r and r[0]
+
+
+def anew(db, now=None):
+    """Everything kept gone, and begun again BACK_H back."""
+    db.executescript("DELETE FROM seen; DELETE FROM judged; DELETE FROM meta WHERE k IN ('scan', 'sale');")
+    meta(db, "since", _ago(BACK_H / 24, now))
 
 
 def cheap(floor, blend, each):
@@ -158,6 +164,8 @@ def self_check():
     db.close()
     db = open_db(path)
     assert meta(db, "scan") == 7
+    anew(db, 1_800_000_000)
+    assert (meta(db, "scan"), meta(db, "since"), meta(db, "shape")) == (None, "2027-01-14T08:00:00Z", SHAPE)
     assert cheap(1e6, 1.3e6, 850_000) and not cheap(1e6, 1.3e6, 850_001) and not cheap(None, None, 1) and not cheap(1e6, None, 1)   # (the floor's 85% to the meso)
     assert [code_of(w) for w in ("skipped: over the line: 9 each", "fewer than 5 sales of the item known (2)", "over the bid 5: 0.8 x", "over 1/2 of the bid with 1 identical sale: 5",
                                  "a unit brings 60 at our list price", "over the hold list's bid 9: the blend 10", "no list price for it", "line", "cap", "cap 1/2", "profit 3/4", "no identical sale by other sellers")] == \

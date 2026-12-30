@@ -139,7 +139,7 @@
 <header>
   <h1>MapleStory Market</h1>
   <div class="tabs"><a data-lists hidden href="/sales">Sales</a><a data-lists hidden href="/sales#quotes">Quotes</a><a href="/fair">Fair price</a><a href="/variants">Variants</a><a data-retired hidden href="/gear">Gear</a><a data-retired hidden href="/deviation">Deviation</a><a data-retired hidden href="/equip-deviation">Equipment</a><a href="/pcs">PCs</a><button class="on">Buyers</button><a href="/whispers">Whispers</a></div>
-  <nav class="jump" id="jump"><a href="#" data-to="top">Accounts</a><a href="#" data-to="trades">Trades</a><a href="#" data-to="untraded">Not traded</a><a href="#" data-to="flips">Realized</a><a href="#" data-to="holds">Stock</a><a href="#" data-to="held">Held</a><a href="#" data-to="low">Refused</a></nav>
+  <nav class="jump" id="jump"><a href="#" data-to="top">Accounts</a><a href="#" data-to="trades">Trades</a><a href="#" data-to="untraded" data-untraded hidden>Not traded</a><a href="#" data-to="flips">Realized</a><a href="#" data-to="holds">Stock</a><a href="#" data-to="held">Held</a><a href="#" data-to="low">Refused</a></nav>
 </header>
 <main>
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
@@ -148,7 +148,7 @@
   <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10) -->
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take, ordered or not; click a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
-  <details class="sec" data-sec="untraded"><summary>Not Traded <span id="ntSum"></span> <span class="hint">every other sale at 85% of its fair floor or less with 40,000 or more profit at its fair, none untradable or time-limited; shown 10 to 20 min after it is read; hover an outcome for why we didn't buy</span></summary>
+  <details class="sec" data-sec="untraded" data-untraded hidden><summary>Not Traded <span id="ntSum"></span> <span class="hint">every other sale at 85% of its fair floor or less with 40,000 or more profit at its fair, none untradable or time-limited; shown 10 to 20 min after it is read; hover an outcome for why we didn't buy</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="ntHead"></tr></thead><tbody id="ntRows"><tr><td class="l muted">Loading…</td></tr></tbody></table></div>
   <div class="ctl" id="ntMore"></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
@@ -439,9 +439,9 @@ function tradeTable(rows, head, body, W, empty) {
   bodyRows(body, TRADE_COLS, rows, empty);
 }
 
-// Not Traded (owner, 2026-12-30): asked for only while its section is open, by itself, so the rest of the page never waits for it
+// Not Traded (owner, 2026-12-30; there only while the server has it on: data.untraded): asked for only while its section is open, by itself, so the rest of the page never waits for it
 async function loadUntraded() {
-  if (!document.querySelector('details.sec[data-sec="untraded"]').open) return;
+  if (!data || !data.untraded || !document.querySelector('details.sec[data-sec="untraded"]').open) return;
   const n = ++ntAsked, want = hours;
   try {
     const r = await fetch(`/api/buyers/untraded?hours=${want}&sort=${ntSort[0]}&dir=${ntSort[1]}&n=${ntMost}`);
@@ -548,13 +548,14 @@ async function load() {
   //  Realized profit under the new window's button, 2026-12-10)
   const n = ++asked, want = hours;
   clearTimeout(retry);
-  loadUntraded();
   try {
     const r = await fetch(`/api/buyers?hours=${want}`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const got = await r.json();
     if (n !== asked || want !== hours) return;
     data = got; fetchedAt = Date.now(); failed = null; retryMs = 5000; render();
+    document.querySelectorAll("[data-untraded]").forEach(e => e.hidden = !data.untraded);
+    loadUntraded();
   } catch (e) {
     if (n !== asked) return;
     failed = e.message || String(e);

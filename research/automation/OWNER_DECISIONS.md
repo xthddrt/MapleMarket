@@ -4035,3 +4035,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      - It decides the bid of a copy sure to sell under a list price of about 353,000 now (471,000 before); over that 0.80 x the price does.
      - The server judges by it from the deploy on; a scraper reports what brings 60,000 to 80,000, and a trader goes for it, from its next start.
      tests/test_pricing.py, test_sales_fair.py, test_buyer_rules.py; the self-checks of pricing.py and equip_feed.py.
+363. **Not Traded off (2026-12-30, HOME-2-NA).** Owner: "now you can hide the not traded section going forward. if I need it again I'll ask you to bring it
+     back but for now I don't want to see it anymore or have it updated on buyers tab". central_server.UNTRADED_ON False: nothing judged or kept, no section
+     on the page. On the owner's word True (a server deploy): it comes back by 361's rule with the last 24 hours at once. Trades' profit at the fair and
+     its Fair column stay (357). tests/test_untraded.py.
