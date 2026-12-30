@@ -13,7 +13,6 @@ ends as it started. Anything else and it stops before OK. The packets then confi
 """
 import argparse
 import os
-import random
 import sys
 import time
 
@@ -22,6 +21,8 @@ import cv2
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 KIT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, KIT)
+import random_name  # noqa: E402
 REF_ORIGIN = (4, 30)   # the game window's place on the display in that recording; every point below is the display's
 CREATE, NAME_BOX, OK, SURE_OK = (1036, 315), (926, 328), (894, 580), (665, 433)
 CANCEL = (975, 580)                           # the creation screen's Cancel: back to character select, nothing made
@@ -36,8 +37,6 @@ SURE = (600, 330, 760, 455)                   # the "are you sure" box
 TAKEN, TAKEN_OK = (579, 360, 749, 395), (685, 440)   # "You cannot use this name. Please try another." and its OK
 # (data/ref/create/taken.png; taken_in_use.png is the box's other wording, "That name is already in use. Please try
 # another!", only 0.44 against the first)
-WORDS = ("Moss Fern Willow Maple Pebble Brook Lantern Kettle Teacup Otter Finch Wren Acorn Thistle Clover Bramble "
-         "Hazel Juniper Cobble Puddle Biscuit Muffin Pickle Button Thimble Quill Comet Ember Cinder Harbor").split()
 REF_AT = {"select": "13:40:01.5", "creating": "13:40:04.0", "final": "13:40:16.5", "sure": "13:40:24.5",
           "after": "13:40:27.0"}
 SAME = 0.7   # correlation for "this screen": a live frame of the sign 0.87 against the (compressed) recording, the other
@@ -66,7 +65,7 @@ def ok_name(n):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("name", nargs="?", help="NAME, or NAME1,NAME2,... tried in turn (then made-up two-word ones); "
+    ap.add_argument("name", nargs="?", help="NAME, or NAME1,NAME2,... tried in turn (then made-up ones: random_name.py); "
                     "none: a random made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     a = ap.parse_args()
     names = a.name.split(",") if a.name else []
@@ -173,8 +172,7 @@ def main():
         check("character select", "select", SIGN, 8.0)
     print("  12/5/4/4 (counted), 0 points left", flush=True)
     # A name that's taken: its box's OK, the name box cleared, the next name typed, all on this screen (owner, 2026-11-28)
-    made = [w1 + w2 for w1 in random.sample(WORDS, len(WORDS)) for w2 in random.sample(WORDS, 3) if w1 != w2]
-    tries = names + [n for n in made if ok_name(n)][:8]
+    tries = names + random_name.made_names(8)   # (no house style: random_name.py; owner, 2026-12-30)
     for i, name in enumerate(tries):
         if i:
             sr.click(hwnd, *at(TAKEN_OK))
