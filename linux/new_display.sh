@@ -449,6 +449,8 @@ cat <<EOF
    - $( [ -n "$LAUNCHED" ] && echo "its launcher is starting now (a minute or so); again if closed:" || echo "start it with the launcher:")
        cd $CHECKOUT && MM_DISPLAY=:$N systemd-run --user --scope --quiet --unit=mm$N-launcher-\$(date +%H%M%S) linux/own_display.sh linux/nexon-launcher
    - the owner, in its window: Chrome's first-run terms, the Google sign-in ($(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('google_account') or 'its account')" "$CHECKOUT/config.local.json")), Nexon's account pages (MapleStory itself: the runner's first start downloads it)
+   - once signed in, at once: python3 linux/bind_account.py $N --start HOURS (the account tied to this display, its runner and keeper
+     started; HOURS: left in the shift slot it will have)
    - the runner through the keeper with MM_DISPLAY=:$N: on an account with no character it makes one and walks it to the FM
      itself (new_account.py, new-to-fm/new_to_fm.py), then scrapes
    - check it: MM_DISPLAY=:$N linux/setup_own_display.sh (in $CHECKOUT); once its sandbox runs, python3 linux/sandbox_audit.py :$N

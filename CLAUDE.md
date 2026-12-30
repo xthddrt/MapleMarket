@@ -88,7 +88,9 @@ automatically just get it done instead of coordinate with me so much". OWNER_DEC
   sign-in: new_display.sh takes a stopped display's and joins its shift group by itself.
 - The machine name: the next number the server has never seen (it refuses a used one; `--dry-run` says which are free).
 - Run it in the background. It ends with the launcher open on the new display; screenshot that display to see the sign-in window, then
-  tell the owner it's ready for their Gmail. Once they've signed in: the machine into `MINI_ROTATIONS`' slot, deployed on their word.
+  tell the owner it's ready for their Gmail. Once they've signed in, at once: `linux/bind_account.py N --start HOURS` (the
+  account tied to it and its scraper started, seconds; owner 2026-12-30: no long delays), then the machine into `MINI_ROTATIONS`' slot,
+  deployed on their word.
 
 ## Scrapers on this PC's own line: the owner's word only
 

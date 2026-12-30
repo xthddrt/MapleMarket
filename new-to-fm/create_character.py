@@ -24,6 +24,9 @@ sys.path.insert(0, ROOT)
 KIT = os.path.dirname(os.path.abspath(__file__))
 REF_ORIGIN = (4, 30)   # the game window's place on the display in that recording; every point below is the display's
 CREATE, NAME_BOX, OK, SURE_OK = (1036, 315), (926, 328), (894, 580), (665, 433)
+CANCEL = (975, 580)                           # the creation screen's Cancel: back to character select, nothing made
+STAT_TRIES = 3   # the stats done again from Cancel when a press didn't go in (Mini-2 :17, 2026-12-30: STR 12 with a point left
+                 # stopped it for a person; owner: "why is there such a long delay ... fix that as well")
 ROWS = {"STR": 397, "DEX": 420, "INT": 443, "LUK": 466}
 DOWN_X, UP_X = 891, 939                       # the ◄ and ► arrows
 POINTS = (975, 440, 1000, 465)                # the ability points left
@@ -120,39 +123,54 @@ def main():
             sr.press()
             presses += 1
 
+    def stats():
+        """12/5/4/4 from the creation screen just opened; None when the counter proves it, else what went wrong (nothing
+        made yet: Cancel and again)."""
+        time.sleep(sr.human_s(1.0, 2.0))               # (the owner looked at it ~2.6 s)
+        start_points = points()                         # 0
+        last[0] = start_points
+        freed = 0
+        # Up to 3 rounds, while the count is short: on a loaded PC it misses points (the counter redrawn after the next look:
+        # 6 counted in the first round and 1 in the second with all 9 freed, mini-5 :8, 2026-12-04). A round in which no row
+        # moves, after one that did, proves every stat at 4 (◄ does nothing there), whatever was counted.
+        for _ in range(3):
+            moved_now = 0
+            for row in ("LUK", "INT", "DEX", "STR"):    # (the owner's order) down to 4: two presses in a row that move nothing
+                moved_now += arrow(DOWN_X, row, lambda moved, flat: flat >= 2, 13)
+            freed += moved_now
+            floor = freed > 0 and moved_now == 0
+            if freed >= 9 or floor:
+                break
+        if freed != 9 and not floor:
+            return f"{freed} points freed, not 9 (25 - 4 x 4)"
+        # STR up to its cap of 12 (+8), DEX one press (+1); the points counter back at the 0 it started with (below) is what
+        # proves 12/5/4/4. The counts only say when to stop pressing: on a slow PC two counter changes can fall between two
+        # looks (12 presses, 7 points counted with STR at 12, linux-B :6, 2026-11-29). So STR stops at 8 counted, or at 7 with
+        # two presses that moved nothing (STR at its cap), and DEX gets exactly one press: with 2 points left (STR at 11) that
+        # leaves 1, and the 0 check stops before OK.
+        if arrow(UP_X, "STR", lambda moved, flat: moved >= 8 or (moved >= 7 and flat >= 2), 12) < 7:
+            return "STR +8 didn't go in"
+        arrow(UP_X, "DEX", lambda moved, flat: True, 1)
+        time.sleep(sr.human_s(0.8, 1.6))
+        sr.click(hwnd, *at(NAME_BOX))   # (and the cursor off the panel)
+        if abs(points() - start_points).mean() > MOVED:
+            return "the points left don't look like the 0 at the start"
+        return None
+
+    last = [None]
     t_start = time.time()
     check("character select", "select", SIGN)
-    sr.click(hwnd, *at(CREATE))
-    check("the creation screen", "final", LABEL)   # (the recording's own cursor was over the label at the start)
-    time.sleep(sr.human_s(1.0, 2.0))               # (the owner looked at it ~2.6 s)
-    start_points = points()                         # 0
-    last = [start_points]
-    freed = 0
-    # Up to 3 rounds, while the count is short: on a loaded PC it misses points (the counter redrawn after the next look:
-    # 6 counted in the first round and 1 in the second with all 9 freed, mini-5 :8, 2026-12-04). A round in which no row
-    # moves, after one that did, proves every stat at 4 (◄ does nothing there), whatever was counted.
-    for _ in range(3):
-        moved_now = 0
-        for row in ("LUK", "INT", "DEX", "STR"):    # (the owner's order) down to 4: two presses in a row that move nothing
-            moved_now += arrow(DOWN_X, row, lambda moved, flat: flat >= 2, 13)
-        freed += moved_now
-        floor = freed > 0 and moved_now == 0
-        if freed >= 9 or floor:
+    for attempt in range(1, STAT_TRIES + 1):
+        sr.click(hwnd, *at(CREATE))
+        check("the creation screen", "final", LABEL)   # (the recording's own cursor was over the label at the start)
+        why = stats()
+        if why is None:
             break
-    if freed != 9 and not floor:
-        sys.exit(f"STOPPED: {freed} points freed, not 9 (25 - 4 x 4); OK not pressed")
-    # STR up to its cap of 12 (+8), DEX one press (+1); the points counter back at the 0 it started with (below) is what
-    # proves 12/5/4/4. The counts only say when to stop pressing: on a slow PC two counter changes can fall between two
-    # looks (12 presses, 7 points counted with STR at 12, linux-B :6, 2026-11-29). So STR stops at 8 counted, or at 7 with
-    # two presses that moved nothing (STR at its cap), and DEX gets exactly one press: with 2 points left (STR at 11) that
-    # leaves 1, and the 0 check stops before OK.
-    if arrow(UP_X, "STR", lambda moved, flat: moved >= 8 or (moved >= 7 and flat >= 2), 12) < 7:
-        sys.exit("STOPPED: STR +8 didn't go in; OK not pressed")
-    arrow(UP_X, "DEX", lambda moved, flat: True, 1)
-    time.sleep(sr.human_s(0.8, 1.6))
-    sr.click(hwnd, *at(NAME_BOX))   # (and the cursor off the panel)
-    if abs(points() - start_points).mean() > MOVED:
-        sys.exit("STOPPED: the points left don't look like the 0 at the start; OK not pressed")
+        if attempt == STAT_TRIES:
+            sys.exit(f"STOPPED: {why} ({STAT_TRIES} times); OK not pressed")
+        print(f"  {why}: Cancel, and the stats again ({attempt + 1}/{STAT_TRIES})", flush=True)
+        sr.click(hwnd, *at(CANCEL))
+        check("character select", "select", SIGN, 8.0)
     print("  12/5/4/4 (counted), 0 points left", flush=True)
     # A name that's taken: its box's OK, the name box cleared, the next name typed, all on this screen (owner, 2026-11-28)
     made = [w1 + w2 for w1 in random.sample(WORDS, len(WORDS)) for w2 in random.sample(WORDS, 3) if w1 != w2]
