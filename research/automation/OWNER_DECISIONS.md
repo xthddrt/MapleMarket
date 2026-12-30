@@ -4008,3 +4008,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      - What is in Trades stays out, sale or offer. The buttons: All, Sales, Offers (the reasons' buttons gone; the column sorts).
      - The day to 12-30 03:15: 8,360 sales and 846 offers.
      tests/test_untraded.py.
+359. **Not Traded: one rule for sales and offers, 0.9 x the fair floor and 20,000 (2026-12-30, HOME-2-NA).** Owner, on 358: "can you also filter all sales
+     by at least 20k min profit. and also for the offers make it at least .9x fair floor instead of .8x. and the same filter for sales. then redeploy".
+     - Both: at most untraded.UNDER 0.90 x the fair floor, at least LEAST 20,000 at the blend (a sale: for the units sold), not untradable or
+       time-limited. What was never seen sold has no floor: out, its sale too.
+     - The day to 12-30 03:15: 181 sales and 1,270 offers (358: 8,360 and 846).
+     tests/test_untraded.py.

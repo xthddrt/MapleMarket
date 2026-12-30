@@ -148,7 +148,7 @@
   <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10) -->
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take, ordered or not; click a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
-  <details class="sec" data-sec="untraded"><summary>Not Traded <span id="ntSum"></span> <span class="hint">every other sale (10 to 20 min after it is read), and every offer at 80% of its fair floor or less with 20,000 or more profit that isn't untradable or time-limited; hover an outcome for why we didn't buy</span></summary>
+  <details class="sec" data-sec="untraded"><summary>Not Traded <span id="ntSum"></span> <span class="hint">every other sale and offer at 90% of its fair floor or less with 20,000 or more profit, none untradable or time-limited; a sale shows 10 to 20 min after it is read; hover an outcome for why we didn't buy</span></summary>
   <div class="ctl" id="ntOnly"></div>
   <div class="tbl"><table class="tight"><thead><tr id="ntHead"></tr></thead><tbody id="ntRows"><tr><td class="l muted">Loading…</td></tr></tbody></table></div>
   <div class="ctl" id="ntMore"></div></details>
@@ -174,8 +174,8 @@ const VERDICT = {
   over_line: ["over low line", ""], list_cut: ["not a buy at list price", ""], refused: ["refused by the buy rule", ""],
   on_trip: ["on trip", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
 // Why a Not Traded row isn't one of our buys (central_server.untraded_why): the words of its outcome
-const WHY = {never: "never sold before", unread: "can't price", buy: "we'd buy, no order", bid: "over our bid", profit: "under min profit", line: "over low line",
-  few: "too few sales", resale: "can't be resold", timed: "time-limited", list: "not-traded list", thin: "too little traded", item: "not our kind",
+const WHY = {buy: "we'd buy, no order", bid: "over our bid", profit: "under min profit", line: "over low line",
+  few: "too few sales", list: "not-traded list", thin: "too little traded", item: "not our kind",
   seller: "blocked seller", bundle: "less than a bundle", norule: "no rule for it", refused: "refused by the buy rule"};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
 // (the sections open by default: Trades only (owner, 2026-12-02); the window 1 h by default (owner, 2026-12-05). A section
@@ -406,7 +406,7 @@ const CELL = {
   name: r => `<td class="l nm">${esc(r.name)}</td>`,
   kind: r => `<td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>`,
   each: r => `<td>${small(r.each)}</td>`, fair: r => `<td>${fmt(r.fair)}</td>`,
-  blend: r => r.code === "never" ? `<td class="muted" title="never sold: by its offers alone">${fmt(r.blend)}</td>` : `<td>${fmt(r.blend)}</td>`,
+  blend: r => `<td>${fmt(r.blend)}</td>`,
   low: r => `<td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${small(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td>`,
   units: r => `<td>${fmt(r.units)}</td>`, profit: r => `<td><b>${fmt(r.profit)}</b></td>`,
   order: r => `<td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>`,
@@ -608,7 +608,7 @@ const TAGS = {"bought part": "part", "sold before us": "sold", "sold while insid
               "couldn't afford": "no mesos", "too old to go": "too old", "not tried": "skipped", "cancelled, shop shut": "shut",
               "over low line": "over line", "not a buy at list price": "list cut", "refused by the buy rule": "refused",
               "not judged yet": "…", "over our bid": "over bid", "under min profit": "min profit", "we'd buy, no order": "no order",
-              "never sold before": "never sold", "too few sales": "few sales", "can't be resold": "no resale", "not-traded list": "our list", "too little traded": "thin",
+              "too few sales": "few sales", "not-traded list": "our list", "too little traded": "thin",
               "blocked seller": "blocked", "less than a bundle": "bundle", "no rule for it": "no rule"};
 const PHONE = matchMedia("(max-width: 700px)");
 function short(t) {   // ("215,000" -> "215k", "1,079,999" -> "1.08m"; anything else: null)
@@ -664,8 +664,7 @@ function labelTables() {
         td.classList.toggle("wide", span > 1);
         const shown = place(td, lab, isName);
         td.classList.toggle("more", one && !shown);
-        // (Not Traded: a row without a fair keeps its place in the line)
-        td.classList.toggle("nil", one && (txt === "" || txt === "—") && !(shown && kind === "ntRows"));
+        td.classList.toggle("nil", one && (txt === "" || txt === "—"));
         if (shown && lab !== "Outcome") {
           const s = td.dataset.t ? clock(td.dataset.t) : short(txt);
           if (s != null) shorten(td, s);

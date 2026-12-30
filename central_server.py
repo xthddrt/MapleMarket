@@ -4958,15 +4958,6 @@ UNTRADED_READ = ("l.id", "l.item_id", "l.item_name", "l.price", "l.bundle_size",
                  "l.expires_at", "s.seller", "s.seller_id", "s.channel", "s.room", "s.scanned_at")
 
 
-def _offers_fair(st, iid, ck):
-    """The fair by the offers alone of something never seen sold, as the Fair and Variants tabs show it (never_sold.fair), or None:
-    not offered before either. st: the refresh's state, or None."""
-    if ck is None:
-        return (_FAIR_ITEMS["offered"].get(str(iid)) or {}).get("fair")
-    q = st and st.execute("SELECT q, n FROM num WHERE key = ?", (f"{iid}|{ck}",)).fetchone()
-    return 10 ** never_sold.fair(equip_feed.K, *q) if q and q[0] is not None else None
-
-
 def untraded_why(o, key, each, lows):
     """(the page's code, in words) why an offer isn't one of our buys at this moment: what we never buy, else the server's own
     answer to an order of it (_judge_order's steps, never taking the offer). "buy": nothing is against it."""
@@ -4994,22 +4985,17 @@ def untraded_why(o, key, each, lows):
     return ("buy", "our rules take it, and no order of it came") if lp else ("norule", "no rule for it")
 
 
-def untraded_judge(o, st, sale=False):
+def untraded_judge(o, sale=False):
     """One listing of a shop read (UNTRADED_READ's columns, "at" when it was read) as a row of the Not Traded section (untraded.COLS), by
-    the fair and the rules of now. An offer: None unless it is one of the section's (untraded.bargain, and what can't be sold on left out);
-    sale: always a row, its units and profit still to come (untraded.sold). None too: our own store's, or no price."""
+    the fair and the rules of now, or None: over untraded.UNDER x its fair floor or without one, can't be sold on, our own store's; an offer that
+    brings too little. sale: its units and profit are still to come (untraded.sold)."""
     iid, bundle = o["item_id"], max(int(o["bundle_size"] or 1), 1)
-    if (o["seller"] or "").lower() in OUR_LOWER or not o["price"] or not sale and iid is None:
+    if (o["seller"] or "").lower() in OUR_LOWER or not o["price"] or iid is None:
         return None
-    units, offer = untraded.units_of(iid, o["quantity"], bundle), buyers.offer_key(o["seller"], iid, o["price"] / bundle, o["serial"])
-    row = {"key": offer, "offer": offer, "sale": 0, "item_id": iid, "name": o["item_name"], "kind": None if iid is None else _group_of(iid), "seller": o["seller"],
-           "each": o["price"] / bundle, "units": units, "channel": o["channel"], "room": o["room"], "at": o["at"], "last_seen": o["at"], "serial": o["serial"]}
-    if iid is None:
-        return dict(row, code="unread", why="which item it is wasn't read")
-    each, equip, now = low_offers.price_each(iid, o["price"], bundle) or row["each"], iid in LOW_EQUIP, int(time.time() * 1000)
-    key = low_offers.key_of(iid, o["stats"], equip)
-    if key is None:
-        return dict(row, code="unread", why="its stats or slots left weren't read") if sale else None
+    each, equip, now = low_offers.price_each(iid, o["price"], bundle), iid in LOW_EQUIP, int(time.time() * 1000)
+    key = each and low_offers.key_of(iid, o["stats"], equip)
+    if not key:
+        return None
     ck = key.partition("|")[2] or None
     if equip:
         g = _copy_group(iid, ck)
@@ -5018,24 +5004,23 @@ def untraded_judge(o, st, sale=False):
     else:
         r = _feed_load()["rows"].get(iid) or {}
         floor, blend = pricing.row_list_fair(r), pricing.store_fair(r)
-    known, profit = floor and blend, None
-    if not sale:
-        profit = untraded.bargain(floor, blend, each, units)
-        if profit is None:
-            return None
-    if known:
-        lows = _lows_beside(o, key, each, now)
-        code, why = untraded_why(dict(o, units=units), key, each, lows)
-        if not sale and code in untraded.NEVER:
-            return None
-    else:
-        lows, floor, code, blend = LOWS.lows(key, now, o["seller_id"], o["seller"]), None, "never", _offers_fair(st, iid, ck)
-        why = "never seen sold by another seller before, so no bid: its fair here is by its offers alone" if blend else "never seen sold nor offered before: no fair yet"
-    low = lows.get("60")
-    return dict(row, each=each, copy=ck, fair=floor and round(floor, 1), blend=blend and round(blend, 1), profit=profit, low=low and low[0], code=code, why=why)
+    if not floor or not blend or each > untraded.UNDER * floor + 1e-6:
+        return None
+    units = untraded.units_of(iid, o["quantity"], bundle)
+    profit = None if sale else untraded.bargain(floor, blend, each, units)
+    if not sale and profit is None:
+        return None
+    lows = _lows_beside(o, key, each, now)
+    code, why = untraded_why(dict(o, units=units), key, each, lows)
+    if code in untraded.NEVER:
+        return None
+    offer, low = buyers.offer_key(o["seller"], iid, o["price"] / bundle, o["serial"]), lows.get("60")
+    return {"key": offer, "offer": offer, "sale": 0, "item_id": iid, "name": o["item_name"], "kind": _group_of(iid), "seller": o["seller"], "each": each,
+            "units": units, "fair": round(floor, 1), "blend": round(blend, 1), "profit": profit, "low": low and low[0], "channel": o["channel"], "room": o["room"],
+            "at": o["at"], "last_seen": o["at"], "code": code, "why": why, "copy": ck, "serial": o["serial"]}
 
 
-def _untraded_scans(db, u, st, n):
+def _untraded_scans(db, u, n):
     """The shop reads since the last round: their offers judged and kept, and what they read sold judged, held until its sale is counted."""
     top, last = db.execute("SELECT MAX(id) FROM scans").fetchone()[0] or 0, untraded.meta(u, "scan")
     last = min(_first_since(db, "scans", "scanned_at", untraded.meta(u, "since"), slack=0) - 1 if last is None else last, top)
@@ -5050,10 +5035,8 @@ def _untraded_scans(db, u, st, n):
                 continue
             try:
                 if o["sold"] or (o["listed_quantity"] or 0) > (o["quantity"] or 0):
-                    row = untraded_judge(o, st, sale=True)
-                    if row:
-                        untraded.hold(u, o["id"], row)
-                row = None if o["sold"] else untraded_judge(o, st)
+                    untraded.hold(u, o["id"], o["at"], untraded_judge(o, sale=True))
+                row = None if o["sold"] else untraded_judge(o)
                 if row:
                     untraded.keep(u, row)
                     n["offers"] += 1
@@ -5065,7 +5048,7 @@ def _untraded_scans(db, u, st, n):
         last = upto
 
 
-def _untraded_sales(db, u, st, n):
+def _untraded_sales(db, u, n):
     """The sales counted since the last round (record_sales), each as it was judged when read; one not held (a read from before the
     first round, or sent again later): judged now."""
     top, last = db.execute("SELECT MAX(id) FROM sales").fetchone()[0] or 0, untraded.meta(u, "sale")
@@ -5080,10 +5063,9 @@ def _untraded_sales(db, u, st, n):
             if o["at"] is None or o["at"] < untraded.meta(u, "since"):   # (an old sale counted late: not this section's)
                 continue
             try:
-                row = untraded.judged(u, lid) or untraded_judge(o, st, sale=True)
-                if row:
-                    untraded.sold(u, row, lid, max(int(units or 1), 1), 0 if o["sold"] else int(o["quantity"] or 0))
-                    n["sales"] += 1
+                row, = untraded.judged(u, lid) or [untraded_judge(o, sale=True)]
+                offer = o["price"] and buyers.offer_key(o["seller"], o["item_id"], o["price"] / max(int(o["bundle_size"] or 1), 1), o["serial"])
+                n["sales"] += untraded.sold(u, row, lid, offer, max(int(units or 1), 1), 0 if o["sold"] else int(o["quantity"] or 0))
             except (ValueError, TypeError, KeyError) as e:
                 print(f"not traded: a sale of {o['item_name']} not judged: {type(e).__name__}: {e}", flush=True)
         untraded.meta(u, "sale", upto)
@@ -5092,28 +5074,23 @@ def _untraded_sales(db, u, st, n):
 
 
 def untraded_round():
-    """What came in since the last round judged and kept. {"reads", "listings", "offers", "sales"}."""
+    """What came in since the last round judged and kept. {"reads", "listings", "offers", "sales"}: what was read, what was kept."""
     n = {"reads": 0, "listings": 0, "offers": 0, "sales": 0}
     if not (LOW_EQUIP or _low_equip()):
         return n
-    db, u, st = _central_ro(), untraded.open_db(UNTRADED_DB), None
+    db, u = _central_ro(), untraded.open_db(UNTRADED_DB)
     try:
-        try:
-            st = _lean_state()
-        except sqlite3.Error:   # (no state yet: a copy never sold has no fair here)
-            pass
         if untraded.meta(u, "since") is None:
             untraded.meta(u, "since", buyers.iso(time.time() - UNTRADED_BACK_S))
-        _untraded_scans(db, u, st, n)
-        _untraded_sales(db, u, st, n)
+        _untraded_scans(db, u, n)
+        _untraded_sales(db, u, n)
         if time.time() - (untraded.meta(u, "trimmed") or 0) > 3600:
             untraded.trim(u)
             untraded.meta(u, "trimmed", time.time())
         u.commit()
     finally:
-        for c in (db, u, st):
-            if c:
-                c.close()
+        db.close()
+        u.close()
     return n
 
 
@@ -5145,24 +5122,13 @@ def untraded_api(q, db):
 
 
 def untraded_chart(key, db, central):
-    """The chart a Not Traded row opens (buyers.chart); a copy neither sold nor offered before the last refresh has none of its own yet."""
+    """The chart a Not Traded row opens (buyers.chart)."""
     u = sqlite3.connect(f"file:{UNTRADED_DB}?mode=ro", uri=True, timeout=10)
     try:
         given = untraded.row_of(u, key)
     finally:
         u.close()
-    if given is None or given[0] is None:
-        return {"error": "no such listing" if given is None else "which item it is wasn't read"}
-    out = buyers.chart(db, central, _equip_table(), None, lambda i: i in _equip_ids(), given=given)
-    tab, k = out["chart"]
-    if tab == "variants" and not _copy_group(given[0], given[4].partition("|")[2] if given[4] else ""):
-        st = _lean_state()
-        try:
-            if not st.execute("SELECT 1 FROM num WHERE key = ?", (k,)).fetchone():   # (one read sold before anyone was seen offering it)
-                out.update(chart=["fair", str(given[0])], note="this copy was never seen before; it has a chart of its own from the next refresh on: the item's here")
-        finally:
-            st.close()
-    return out
+    return buyers.chart(db, central, _equip_table(), None, lambda i: i in _equip_ids(), given=given) if given else {"error": "no such listing"}
 
 
 def buyers_api(url):
