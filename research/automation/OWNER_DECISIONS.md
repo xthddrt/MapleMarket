@@ -3982,3 +3982,19 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The recording not fresh, a game update's numbers not known, or no such message: the screenshots as before, nothing removed.
      - Other PCs only after Mini-2's hangs, missed doors and rooms an hour are compared, on the owner's word.
      tests/test_late_room_map.py.
+357. **The Buyers tab: profit at the fair, and a Not Traded section (2026-12-30, HOME-2-NA).** Owner: "I want the buyers tab now to show profit as what
+     we think profit is if we actually listed at fair blend instead of fair floor. so factoring in the round down, the 3%, etc."; "another section
+     which we will call Not Traded and it will have all the trades the market does that is at least 80% from fair floor and 20k profit. this will
+     include all items, variants, effectively anything", "everything that does end up on the trades section can't end up here"; "if we also see any
+     offers or sales and can't price it, or don't have a fair and a bid line for it, then we also add it to that section. so I can again have the
+     entire market's true information to make sure our logic is good".
+     - Profit in Trades, Refused, the bought and missed sums and the market edge: at the blend kept with each order (buyers.shown_profit); a new
+       column Fair beside Fair Floor. Only shown: the buy rule, the trips' order and the races go by the floor as before.
+     - Not Traded (untraded.py): an offer or sale at 0.80 x its fair floor or less (the floor as in Trades, before the hour's cut under another seller's
+       offer) whose whole offer brings 20,000 or more at the blend; and every one of something never seen sold by another seller, whatever its
+       price, at its offers' own fair if it has one. The not-traded list, NX that can't be resold and time-limited items too; only our own stores'
+       offers not. Refused orders are in it as well: they aren't in Trades.
+     - "Why not": the server's own rules asked at that moment. "we'd buy, no order": nothing was against it and no order of it came.
+     - A day of real reads (12-29): 272,543 different offers, 12,707 rows: 10,815 never sold, 932 can't be resold, 511 under the minimum profit, 225 over
+       our bid, 157 on the not-traded list.
+     tests/test_untraded.py, test_buyers_tab.py.

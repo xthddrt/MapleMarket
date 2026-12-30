@@ -595,14 +595,29 @@ for _id, _iid, _l in ((4, 1112223, _lows), (5, 1702049, _lows), (6, 1082000, jso
                f"status, claimed_by, claimed_at, result, done_at, lows) VALUES ({_id}, {ago('10 minutes')}, 1, 1, 'R', {_iid}, 'x', 9800000, 1, 1, 8100000, "
                f"-1943001, 'done', 'pc1', {ago('10 minutes')}, 'bought 1 at 9800000', {ago('10 minutes')}, ?)", (_l,))
 _o = {o["id"]: (o["fair"], o["expected_profit"]) for o in buyers.view(jd, 12, lambda i: None, lambda i: "NX")["orders"] if o["id"] > 3}
-checks.append(("a held item's order: its own fair and the profit on it; another item's, and another copy's, as judged", _o,
-               {4: (11_090_258, 869_999), 5: (8_100_000, -1_943_001), 6: (44e6, 32_879_999), 7: (8_100_000, -1_943_001)}))
+# (every order's profit at its fair, the blend, as our store would list it; owner, 2026-12-30)
+checks.append(("a held item's order: its own fair; another item's, and another copy's, the floor it was judged on; the profit on the blend, all", _o,
+               {4: (11_090_258, 869_999), 5: (8_100_000, 869_999), 6: (44e6, 32_879_999), 7: (8_100_000, 32_879_999)}))
+checks.append(("shown_profit: at the blend, rounded as the store does, less the fee; no blend kept: at what it was judged on; neither: 0",
+               (buyers.shown_profit({"blend": 11_090_258}, 8e6, 9_800_000, 2), buyers.shown_profit(None, 8_100_000, 9_800_000, 1), buyers.shown_profit({}, None, 5, 1)),
+               (2 * 869_999, -1_943_001, 0)))
 _e = sqlite3.connect(":memory:")
 buyers.no_orders(_e, [{"seen_at": iso(time.time() - 600), "channel": 3, "room": 4, "seller": "R2", "item_id": 1112223, "item_name": "ring", "price": 9_000_000,
                        "bundle_size": 1, "units": 1, "fair": 8_100_000, "no_order": "sold before we read it", "sold": True,
                        "lows": {"blend": 11_000_000, "held": True, "list": 1.0, "cut": False}}], lambda i: "NX")
 checks.append(("... a no-order's too, and not left out by the usual rule on its floor",
                [(r["fair"], r["profit"]) for r in buyers.edge_view(_e, jd, 24, skips=buyers.rule_skips)["unordered"]], [(11_000_000, 1_669_999)]))
+
+# which offers are in Trades (placed, what Not Traded leaves out; owner, 2026-12-30): the orders and no-orders shown there; refused ones by
+# their reason; one left out of Trades by the rule as it stands, or not asked about: not in it
+jd.execute("INSERT INTO buy_orders (id, created_at, channel, room, seller, item_id, item_name, price, bundle_size, units, fair, expected_profit, status, result, done_at) "
+           f"VALUES (8, {ago('10 minutes')}, 1, 1, 'NoGo', 2040001, 'x', 500, 1, 1, 90000, 1, 'done', 'skipped: over the line: 500 each', {ago('10 minutes')})")
+_keys = {"r|1112223|9800000.0", "nogo|2040001|500.0", "r2|1112223|9000000.0", "somebody|5|1.0"}
+_all = lambda **k: buyers.placed(jd, _e, _keys, 1, lambda i: "NX", **k)   # noqa: E731
+checks.append(("placed: a bought order's and a no-order's offer in Trades, a refused one's words, nothing of another",
+               _all(), {"r|1112223|9800000.0": None, "nogo|2040001|500.0": "skipped: over the line: 500 each", "r2|1112223|9000000.0": None}))
+checks.append(("... what the rule as it stands leaves out of Trades isn't in it (the bought one is)",
+               _all(skips=lambda r: True), {"r|1112223|9800000.0": None, "nogo|2040001|500.0": "skipped: over the line: 500 each"}))
 
 # a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02): the opening frame and the screen now, once an order, as
 # failure shots

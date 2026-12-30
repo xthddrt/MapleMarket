@@ -7,9 +7,10 @@ Market edge: everything the scrapers saw that we would have bought, at the profi
 The scraper judges every slot of a shop it reads, sold ones too, by the buy rule: one it takes is a buy order, or a "no
 order" (sold before we read it, or skipped on the scraper, with why) sent the same way at the same moment
 (buyer.no_order; owner, 2026-12-09). The no-orders are kept in edge.db's offers (no_orders). Profit = what an offer nets
-at the list price it was judged on less its price (pricing.profit). Ours: our bought orders; the market: every order and
-no-order, sold or not, but the refused and the relisted ones (review/buyers.html adds them up). A shop that opened and
-closed between two scraper visits is never seen.
+when our store sells it at its fair, the blend of then (shown_profit; owner, 2026-12-30), less its price. Ours: our bought
+orders; the market: every order and no-order, sold or not, but the refused and the relisted ones (review/buyers.html adds
+them up). A shop that opened and closed between two scraper visits is never seen. Every other offer and sale worth a look:
+untraded.py, the tab's Not Traded.
 
     python buyers.py --selfcheck
 """
@@ -920,11 +921,34 @@ def beat_tabs(t, rep, rep_at, up, taken_at):
     return live_tabs(dict(t, store_open=0), rep, rep_at)
 
 
-def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
-    """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view). skips(row): an order
-    the buy rule as it stands wouldn't take (rule_skips) is left out, unless bought (a real trade), waiting, on its trip,
-    refused by the server (REFUSED) or an NPC lot."""
+def shown_profit(lows, fair, each, units):
+    """What an offer brings if our store sells it at its fair, the blend of when it was judged (lows["blend"]: what the store
+    lists it at first), rounded and less the fee as there (pricing.profit): every profit on the tab but Realized (owner,
+    2026-12-30: "what we think profit is if we actually listed at fair blend instead of fair floor"). The buy rule still goes by
+    the floor. No blend kept: at `fair`, the price it was judged on."""
     import pricing
+    at = (lows.get("blend") if isinstance(lows, dict) else None) or fair
+    return round(pricing.profit(at, each, int(units or 1))) if at else 0
+
+
+def verdict_of(o):
+    """An order's verdict: its packet verdict, else its result's; the buyer's own no, judged by a PC on older code, is that no,
+    not a missed buy (TURNED_DOWN)."""
+    v = o["verdict"] or from_result(o)
+    return no_trip(o["result"]) if v == "no_packets" and no_trip(o["result"]) else v
+
+
+def left_out(o, skips):
+    """True for an order the Trades table leaves out: the buy rule as it stands wouldn't take it (skips: rule_skips), unless it
+    was bought (a real trade), is waiting or on its trip, was refused by the server (REFUSED: kept for the Refused table;
+    owner, 2026-12-16) or is a lot for an NPC (its own rule)."""
+    return bool(skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") + REFUSED and o.get("purpose") != "npc"
+                and o["price"] and skips(dict(o, each=o["price"] / max(o["bundle_size"] or 1, 1))))
+
+
+def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
+    """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view). skips: left_out's. An order's
+    "blend": its fair of then, "expected_profit" on it (shown_profit; a lot for an NPC: what it brings there)."""
     now = now or time.time()
     lo = now - hours * 3600
     # (tabs: the beat's slots used by tab, a column central_server added 2026-12-05; an older table has none)
@@ -968,20 +992,16 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
     for r in rows:
         o = dict(zip(ORDER_COLS + ("purpose", "shop_closed_s", "verdict", "detail", "entered_at", "bought_at", "others",
                                    "sold_after_s"), r))
-        o["verdict"] = o["verdict"] or from_result(o)
-        if o["verdict"] == "no_packets" and no_trip(o["result"]):   # (the buyer's own no, judged by a PC on older
-            o["verdict"] = no_trip(o["result"])                       #  code: not a missed buy; TURNED_DOWN)
+        o["verdict"] = verdict_of(o)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])
         o["lows"] = json.loads(o["lows"]) if o["lows"] else None
-        fair = held_fair(o["item_id"], o["lows"])
-        if fair and o["price"]:
-            o["fair"] = fair
-            o["expected_profit"] = round(pricing.profit(fair, o["price"] / max(o["bundle_size"] or 1, 1), int(o["units"] or 1)))
-        # (one the server refused is kept, for the Refused table: owner, 2026-12-16)
-        if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") + REFUSED and o.get("purpose") != "npc" \
-                and o["price"] and skips(dict(o, each=o["price"] / max(o["bundle_size"] or 1, 1))):
-            continue   # (an NPC lot goes by its own NPC rule, not this one)
+        o["fair"] = held_fair(o["item_id"], o["lows"]) or o["fair"]
+        o["blend"] = o["lows"].get("blend") if isinstance(o["lows"], dict) else None
+        if o["blend"] and o["price"] and o.get("purpose") != "npc":
+            o["expected_profit"] = shown_profit(o["lows"], o["fair"], o["price"] / max(o["bundle_size"] or 1, 1), o["units"])
+        if left_out(o, skips):
+            continue
         made = utc(o["created_at"])
         gap = lambda t: round(utc(t) - made, 1) if t and made else None
         # FIRST_TIMES (owner, 2026-12-11): from the first claim (the first account off; the order's making without a
@@ -1151,12 +1171,57 @@ def no_orders(edge, rows, group_of, untradable=()):
     edge.commit()
 
 
+def no_order_in(r, untradable=(), skips=None):
+    """Which of the tab's tables a no-order is in: "trades", "refused" (our own rules would have refused its order) or None (left
+    out: never bought, on the not-traded list (owner, 2026-12-06); a refused one sold before we read it, no real offer to refuse
+    (owner, 2026-12-21); one the buy rule as it stands wouldn't take, rule_skips). r: item_id, kind, fair (held_fair's), each,
+    serial, seller, at, why, lows."""
+    if never_bought(r["item_id"], r["why"], untradable):
+        return None
+    lows = r["lows"]
+    if isinstance(lows, dict) and ((lows.get("over") and lows.get("on")) or lows.get("cut")):
+        return None if r["why"] == "sold before we read it" else "refused"
+    return None if skips and skips(r) else "trades"
+
+
+def placed(ops, edge, keys, hours, group_of, untradable=(), skips=None):
+    """{offer_key: None (it is in the tab's Trades) or why our rules refused it (the Refused table's)} of these keys' orders and no-orders of
+    the last `hours` and two days before (an offer read again later is the same one): what untraded.view leaves out, and
+    the refusals' own words for it."""
+    out = {}
+    cols = ("status", "result", "created_at", "seen_at", "item_id", "price", "bundle_size", "fair", "lows", "seller", "serial", "verdict", "purpose")
+    purpose = "o.purpose" if "purpose" in {r[1] for r in ops.execute("PRAGMA table_info(buy_orders)")} else "NULL"
+    for r in ops.execute(f"SELECT {', '.join('o.' + c for c in cols[:-2])}, v.verdict, {purpose} FROM buy_orders o LEFT JOIN order_verdicts v "
+                         "ON v.order_id = o.id WHERE julianday(o.created_at) >= julianday('now') - ? / 24.0 - 2 AND o.price > 0", (hours,)):
+        o = dict(zip(cols, r))
+        key = offer_key(o["seller"], o["item_id"], o["price"] / max(o["bundle_size"] or 1, 1), o["serial"])
+        if key not in keys:
+            continue
+        o.update(verdict=verdict_of(o), kind=group_of(o["item_id"]), lows=json.loads(o["lows"]) if o["lows"] else None)
+        o["fair"] = held_fair(o["item_id"], o["lows"]) or o["fair"]
+        if o["verdict"] in REFUSED:
+            out.setdefault(key, o["result"] or "refused")
+        elif not left_out(o, skips):
+            out[key] = None
+    for key, iid, kind, seller, each, fair, first, why, lows in edge.execute(
+            "SELECT key, item_id, kind, seller, each, fair, first_seen, why, lows FROM offers") if edge else ():
+        if key not in keys:
+            continue
+        lows = json.loads(lows) if lows else None
+        where = no_order_in({"item_id": iid, "kind": kind, "seller": seller, "each": each, "fair": held_fair(iid, lows) or fair, "at": first, "why": why,
+                             "lows": lows, "serial": key.rsplit("|", 1)[1] if kind == "equipment" else None}, untradable, skips)
+        if where == "trades":
+            out[key] = None
+        elif where:
+            out.setdefault(key, lows.get("why") or "refused")
+    return out
+
+
 def edge_view(edge, ops, hours, now=None, untradable=(), skips=None):
     """{unordered: every listing the buy rule would take, first seen in the window, that had no buy order of ours, sold or
-    not, newest first, at its whole listing's profit, with the low line's numbers at its first sighting (lows); since}.
+    not, newest first, at its whole listing's profit (shown_profit), with the low line's numbers at its first sighting (lows); since}.
     The market is everything we would buy (owner, 2026-12-05): the page adds these to our orders, leaving out the orders
     and no-orders the server refuses (REFUSED; owner, 2026-12-09 and 12-16)."""
-    import pricing
     now = now or time.time()
     lo = iso(now - hours * 3600)
     ordered = {offer_key(seller, iid, price / max(bundle or 1, 1), serial) for seller, iid, price, bundle, serial in ops.execute(
@@ -1168,26 +1233,24 @@ def edge_view(edge, ops, hours, now=None, untradable=(), skips=None):
     for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at, why, lows in edge.execute(
             "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at, "
             f"{col('why')}, {col('lows')} FROM offers WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
-        if key in ordered or never_bought(iid, why, untradable):   # (the not-traded list: owner, 2026-12-06)
+        if key in ordered:
             continue
         serial = key.rsplit("|", 1)[1] if kind == "equipment" else None   # (offer_key's: an equipment copy's serial)
         try:
             lows = json.loads(lows) if lows else None
         except ValueError:
             lows = None
-        refused = isinstance(lows, dict) and ((lows.get("over") and lows.get("on")) or lows.get("cut"))
-        if refused and why == "sold before we read it":
-            continue   # (no real offer to refuse: owner, 2026-12-21)
         fair = held_fair(iid, lows) or fair
-        if not refused and skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial,
-                                            "seller": seller, "at": first}):
-            continue   # (one the buy rule as it stands wouldn't take: rule_skips; one refused then: the Refused table's)
+        if no_order_in({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial, "seller": seller, "at": first,
+                        "why": why, "lows": lows}, untradable, skips) is None:
+            continue
         u = units or 1
         if isinstance(lows, dict) and lows.get("list") and not held_fair(iid, lows):   # (the cut list price it was judged on: central_server._rule)
             fair = lows["list"]
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
                           "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,
-                          "lows": lows, "profit": round(pricing.profit(fair, each, u)) if fair else 0})
+                          "lows": lows, "blend": lows.get("blend") if isinstance(lows, dict) else None,
+                          "profit": shown_profit(lows, fair, each, u)})
     unordered.sort(key=lambda r: r["first_seen"], reverse=True)
     return {"unordered": unordered, "since": _meta(edge, "since")}
 
@@ -1293,14 +1356,15 @@ def order_copy_fair(ops, central, table, order_id):
         return None
 
 
-def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=None, serial=None, at=None):
+def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=None, serial=None, at=None, given=None):
     """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows; or ?item=
     &serial=&at=, a Realized profit row: its item, the sold copy's serial key and when it sold): the chart a row opens, the
     Fair tab's 7 days of its item or the Variants tab's of an equipment copy's variant, drawn by those tabs themselves
     (owner, 2026-12-15). {name, chart: ["fair", item key] or ["variants", variant key], note}; an equipment copy also
     "copy": its stats, base and slots left (copy_detail; None: not read). An equipment copy is shown as it was at the
     row's own time (the order's, the listing's first read, the sale's), its chart and its stats line always the same copy's
-    (copy_read). None: no such order or listing."""
+    (copy_read). given: a Not Traded row's (item id, name, serial, seller, "item|copy key", when seen; untraded.row_of). None: no
+    such order or listing."""
     seller, low_key = None, None   # (low_key: an order's "item|copy key", the copy the server judged the buy on)
     if offer is not None:
         r = edge.execute("SELECT item_id, name, key, seller, first_seen FROM offers WHERE key = ?", (offer,)).fetchone()
@@ -1315,6 +1379,8 @@ def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=N
             if sk and _skey(s) == sk and (by is None or (utc(made) or 0) <= by):
                 serial, name, low_key = s, nm, lk
         serial = serial or sk
+    elif given is not None:
+        iid, name, serial, seller, low_key, at = given
     else:
         r = ops.execute("SELECT item_id, item_name, serial, seller, low_key, created_at FROM buy_orders WHERE id = ?",
                         (int(order_id),)).fetchone()
