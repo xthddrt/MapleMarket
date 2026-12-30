@@ -4984,6 +4984,18 @@ def _rule_says(o, key, each, lows):
     return ("buy", "our rules take it, and no order of it came") if lp else ("norule", "no rule for it")
 
 
+def _copy_said_no(o, ck, each):
+    """Why this very copy wasn't bought at a past read, though its saved line's bid took the price, or None: the line is any copy's, while one
+    offered is priced without its own earlier sales and its seller's (equip_feed.price). By the table of now without the sales since."""
+    iid, at = int(o["item_id"]), _ms(o["at"])
+    g = _copy_group(iid, ck)
+    if not g:
+        return None
+    then = dict(g, s=[x for x in g["s"] if len(x) < 4 or x[3] < at])
+    ok, why, _ = equip_feed.decide_key({"items": {str(iid): {ck: then}}}, iid, ck, each, o["seller"], o["serial"], at)
+    return None if ok else why
+
+
 def untraded_judge(o, level=None):
     """One listing a shop read shows sold (UNTRADED_READ's columns, "at" when it was read) as a row of the Not Traded section
     (untraded.COLS), its units and profit still to come (untraded.sold), or None: over untraded.UNDER x its fair floor or without one, can't
@@ -5013,7 +5025,9 @@ def untraded_judge(o, level=None):
         return None
     lows = None if then else _lows_beside(o, key, each, now)
     if code is None and then:
-        code, why = ("buy", "our rules took it then, and no order of it came") if each <= then[2] else (untraded.code_of(then[3]), f"over our bid of then, {then[2]:,.0f}")
+        no = _copy_said_no(o, ck, each) if equip and each <= then[2] else None
+        code, why = ((untraded.code_of(no), no) if no else ("buy", "our rules took it then, and no order of it came") if each <= then[2] else
+                     (untraded.code_of(then[3]), f"over our bid of then, {then[2]:,.0f}"))
     elif code is None:
         code, why = _rule_says(o, key, each, lows)
     low = lows["60"] if not level else None   # (the hour's offers of now say nothing of a past read)

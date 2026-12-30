@@ -92,19 +92,27 @@ line = [[T - 40 * 3_600_000, 1, "cap", 9e9, 1.0, 9e9], [T - 30 * 3_600_000, 70_0
         [T - 60_000, 1, "cap", 10, 1.0, 10]]
 import level_store  # noqa: E402
 cs._levels_ro = lambda: sqlite3.connect(":memory:")
-level_store.points = lambda s, key: line if key == str(SCROLL) else None
+level_store.points = lambda s, key: line if key == str(SCROLL) else [[T - 30 * 3_600_000, 600_000, "cap 3/4", 1e6, 0.9, 1e6]] if key == f"{EQ}|{K(20)}" else None
 scan(20 * 60, "Then", one(SCROLL, 75_000))          # over the bid of 20 hours ago, 70,000
 scan(20 * 60, "Bought", one(SCROLL, 70_000))        # ... at it: our rules took it
 scan(20 * 60, "Over", one(SCROLL, 85_001))
 scan(5 * 60, "Later", one(SCROLL, 60_000))          # by the line's next point
 scan(20 * 60, "NoLine", one(CUT, 20_000))
 scan(26 * 60, "Old", one(SCROLL, 5))
-count("Then", "Bought", "Over", "Later", "NoLine", "Old")
+scan(20 * 60, "Ours too", one(EQ, 500_000, S(20), serial="cc" * 8))   # a copy under its line's bid ...
+scan(20 * 60, "Again", one(EQ, 500_000, S(20), serial="aa" * 8))      # ... and one whose own earlier sales are all but one of those the line is on
+_sales = group["s"]
+group["s"] = [[1_000_000, "x", equip_feed.serial_key(sk), T - h * 3_600_000] for sk, h in (("aa" * 8, 50), ("aa" * 8, 40), ("bb" * 8, 30), ("dd" * 8, 1))]
+count("Then", "Bought", "Over", "Later", "NoLine", "Old", "Ours too", "Again")
 checks.append(("before the first round: an empty list", seen()[0]["rows"], []))
 r = cs.untraded_round()
+group["s"] = _sales
 v, by = seen(24)
+eq = {s: by.pop(s) for s in ("Ours too", "Again")}
+checks.append(("a past sale of a copy under its line's bid: one we'd have bought; not this very copy, whose own earlier sales don't count for it",
+               [(x["code"], "1 identical sale" in x["why"]) for x in eq.values()], [("buy", False), ("bid", True)]))
 checks.append(("the first round: the last 24 hours' sales, each by its line of then", (r, {s: (x["code"], x["fair"], x["blend"], x["profit"], x["low"]) for s, x in by.items()}),
-               ({"sales": 5, "kept": 4}, {"Then": ("bid", 100_000, 120_000, round(bid(120_000, 75_000)), None), "Bought": ("buy", 100_000, 120_000, round(bid(120_000, 70_000)), None),
+               ({"sales": 7, "kept": 6}, {"Then": ("bid", 100_000, 120_000, round(bid(120_000, 75_000)), None), "Bought": ("buy", 100_000, 120_000, round(bid(120_000, 70_000)), None),
                                           "Later": ("profit", 90_000, 110_000, round(bid(110_000, 60_000)), None),
                                           "NoLine": ("list", 100_000.0, 100_000.0, round(bid(100_000, 20_000)), None)})))
 checks.append(("... with the bid of then in the words, and from when", (by["Then"]["why"], abs(cs._ms(v["since"]) - (T - 24 * 3_600_000)) < 60_000), ("over our bid of then, 70,000", True)))
@@ -144,13 +152,13 @@ checks.append(("a refused order's sale stays, by the server's reason", (by["Half
 rows[SCROLL]["n_sales"] = 50
 cs.post_orders({"orders": [order("Half", 100_000, seen_at=iso(8)), order("Then", 75_000, no_order="sold before we read it", sold=True)]})
 v, by = seen(24)
-checks.append(("an order's and a no-order's sale are in Trades: not here", ("Half" in by, "Then" in by, v["all"]), (False, False, 5)))
+checks.append(("an order's and a no-order's sale are in Trades: not here", ("Half" in by, "Then" in by, v["all"]), (False, False, 7)))
 api = cs.buyers_api(urlparse("/api/buyers?hours=1"))
 checks.append(("... and Trades has their profit at the blend, the floor beside it",
                [(o["fair"], o["blend"], o["expected_profit"]) for o in api["orders"] if o["status"] == "open"] + [(u["fair"], u["blend"], u["profit"]) for u in api["edge"]["unordered"]],
                [(200_000.0, 260_000, round(bid(260_000, 100_000))), (200_000.0, 260_000, round(bid(260_000, 75_000)))]))
 v = seen(24, sort="profit", dir=-1, n=2)[0]
-checks.append(("sorted and cut on the server, the count of all", (len(v["rows"]), v["rows"][0]["profit"] >= v["rows"][1]["profit"], v["all"]), (2, True, 5)))
+checks.append(("sorted and cut on the server, the count of all", (len(v["rows"]), v["rows"][0]["profit"] >= v["rows"][1]["profit"], v["all"]), (2, True, 7)))
 
 # a row's chart: the item's, or a copy's own variant
 cs._equip_ids()

@@ -26,7 +26,7 @@ NEVER = ("resale", "timed")   # (the outcomes nothing is kept with: "AND is not 
 BACK_H = 24       # the first round begins this far back: the page's longest window is full
 KEEP_D = 8        # days a sale is kept
 MOST = 5_000      # rows one answer has at most
-SHAPE = 5         # the tables' shape and the rule they were filled by: a file of another one starts anew
+SHAPE = 6         # the tables' shape and the rule they were filled by: a file of another one starts anew
 COLS = ("key", "offer", "item_id", "name", "kind", "seller", "each", "units", "fair", "blend", "profit", "low", "channel", "room", "at", "code", "why",
         "copy", "serial")   # (key: the sold listing's id; offer: buyers.offer_key; units: those sold; at: when it was read sold)
 SCHEMA = f"""CREATE TABLE IF NOT EXISTS seen ({', '.join(COLS)}, PRIMARY KEY (key)) WITHOUT ROWID;
@@ -72,7 +72,7 @@ def level_of(pts, t):
 def code_of(why):
     """Our rules' words for a no, as the page's short outcome: the server's to an order, or what set a saved line's bid."""
     w = why or ""
-    return ("line" if "over the line" in w or w == "line" else "few" if re.search(r"fewer than \d+", w)
+    return ("line" if "over the line" in w or w == "line" else "few" if re.search(r"fewer than \d+|no identical sale", w)
             else "bid" if re.search(r"over (the bid|the hold list's bid|\S+ of the bid)", w) or w.startswith("cap")
             else "profit" if "a unit brings" in w or w.startswith("profit") else "refused")
 
@@ -149,7 +149,7 @@ def self_check():
     path = os.path.join(tempfile.mkdtemp(), "u.db")
     old = sqlite3.connect(path)
     old.executescript("CREATE TABLE seen (key); CREATE TABLE judged (listing); CREATE TABLE meta (k TEXT PRIMARY KEY, v); "
-                      "INSERT INTO meta VALUES ('since', 'x'), ('scan', 5), ('shape', 4); INSERT INTO seen VALUES (1); INSERT INTO judged VALUES (1);")
+                      "INSERT INTO meta VALUES ('since', 'x'), ('scan', 5), ('shape', 5); INSERT INTO seen VALUES (1); INSERT INTO judged VALUES (1);")
     old.close()
     db = open_db(path)
     assert (meta(db, "since"), meta(db, "scan"), db.execute("SELECT (SELECT COUNT(*) FROM seen), (SELECT COUNT(*) FROM judged)").fetchone()) == (None, None, (0, 0))   # (another shape: anew)
@@ -160,8 +160,8 @@ def self_check():
     assert meta(db, "scan") == 7
     assert cheap(1e6, 1.3e6, 850_000) and not cheap(1e6, 1.3e6, 850_001) and not cheap(None, None, 1) and not cheap(1e6, None, 1)   # (the floor's 85% to the meso)
     assert [code_of(w) for w in ("skipped: over the line: 9 each", "fewer than 5 sales of the item known (2)", "over the bid 5: 0.8 x", "over 1/2 of the bid with 1 identical sale: 5",
-                                 "a unit brings 60 at our list price", "over the hold list's bid 9: the blend 10", "no list price for it", "line", "cap", "cap 1/2", "profit 3/4")] == \
-        ["line", "few", "bid", "bid", "profit", "bid", "refused", "line", "bid", "bid", "profit"]
+                                 "a unit brings 60 at our list price", "over the hold list's bid 9: the blend 10", "no list price for it", "line", "cap", "cap 1/2", "profit 3/4", "no identical sale by other sellers")] == \
+        ["line", "few", "bid", "bid", "profit", "bid", "refused", "line", "bid", "bid", "profit", "few"]
     # a saved line at a moment: what was known before it; no point yet, or no floor (too few sales, never bought): none
     line = [[100, 0, "sales", None, None, None], [200, 70, "cap", 100, 0.9, 120], [300, 60, "line", 95, 0.9, 118]]
     assert [level_of(line, t) for t in (100, 200, 201, 300, 999)] == [None, None, (100, 120, 70, "cap"), (100, 120, 70, "cap"), (95, 118, 60, "line")] and level_of(None, 5) is None

@@ -4024,3 +4024,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      tests/test_untraded.py.
 361. **Not Traded: 0.85 x the fair floor, 40,000 (2026-12-30, HOME-2-NA).** Owner: "ok make it sold at .85x fair floor or less and 40k or more profit at
      fair". untraded.UNDER 0.85, LEAST 40,000 (360: 0.90 and 20,000); the last 24 hours filled again by it. tests/test_untraded.py.
+     - An Emerald Earrings sale of the hours filled in from the saved lines said "we'd buy, no order" (owner: "is there a fundemtnal bug we need to fix"): a line
+       is any copy's, while the one offered is priced without its own earlier sales and its seller's; this very pair was one of the two sales the line
+       stood on, so our bid for it was 63,347, not 104,526, and the scraper rightly said nothing. Such a row now asks the rule for its own copy
+       (central_server._copy_said_no). What is judged as it is read always did.
