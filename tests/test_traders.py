@@ -589,7 +589,7 @@ checks.append(("the shifts not switched on (no shifts_on file): no shift, no win
                (cs.trade_shift(I), cs.trade_hours(I), cs.trade_turn(), cs.shift_plan(["linux"])["displays"]["linux"]["run"]),
                (None, [], None, None)))
 open(cs.SCRAPER_SHIFTS_ON, "w").close()
-plan = cs.shift_plan(["linux-D", "linux2", "linux-home-2-E"], datetime(2026, 12, 7, 9, tzinfo=UTC))["displays"]
+plan = cs.shift_plan(["linux-H", "linux2", "linux-home-2-E"], datetime(2026, 12, 7, 9, tzinfo=UTC))["displays"]
 checks.append(("scrapers alone switched on (scraper_shifts_on): the sets swap by the clock, the accounts left as they are",
                [(d["kind"], d["run"]) for d in plan.values()], [("scraper", True), ("scraper", False), (None, None)]))
 os.remove(cs.SCRAPER_SHIFTS_ON)
@@ -603,7 +603,7 @@ checks.append(("scraper sets: 1 from 8 PM Regina, 2 from 8 AM, the next day 1 ag
 checks.append(("set 1 16 displays (HOME-2 :12 home-2-E added 12-10), set 2 16 (HOME-2 :13 home-2-F added 12-11), none in "
                "both; HOME-1: D F G / B C E",
                (len(cs.SCRAPER_SETS[0]), len(cs.SCRAPER_SETS[1]), cs.SCRAPER_SETS[0] & cs.SCRAPER_SETS[1],
-                [cs.scraper_set(m) for m in ("linux", "linux2", "linux-F", "linux-D", "linux9", "linux-G", "linux-home-2-E",
+                [cs.scraper_set(m) for m in ("linux", "linux2", "linux-F", "linux-H", "linux9", "linux-G", "linux-home-2-E",
                                              "linux-home-2-J", "linux-home-2-K")]),
                (16, 16, set(), [2, 2, 1, 1, 2, 1, None, 1, 2])))
 checks.append(("every half hour of 3 days: two accounts in, one the last hour before each login (the 4th of every 4 hours), "
@@ -656,7 +656,7 @@ checks.append(("... a name it doesn't know refused, none given only told; back t
                (_bad, _told["schedule"], _back["was"], _back["schedule"],
                 [[cs.trade_shift(a, at(h / 2)) for a in cs.TRADE_SHIFTS] for h in range(144)] == _solo),
                ("schedule: one of solo, overlap", "overlap", "overlap", "solo", True)))
-plan = cs.shift_plan(["linux-D", "linux2", "linux-home-2-E", "linux-home-2-D", "new-pc"], at(6))
+plan = cs.shift_plan(["linux-H", "linux2", "linux-home-2-E", "linux-home-2-D", "new-pc"], at(6))
 checks.append(("the plan for a PC's displays: its scraper set on, the other off, the accounts by their shifts, an unknown one left",
                ([plan["set"], plan["set_until"]] + [(d["kind"], d["run"], d.get("until")) for d in plan["displays"].values()]),
                [1, "2026-12-07T14:00:00Z", ("scraper", True, "2026-12-07T14:00:00Z"), ("scraper", False, "2026-12-07T14:00:00Z"),
@@ -677,8 +677,8 @@ checks.append(("mini-8.1 8 PM to noon Regina, mini-8.2 4 AM to 8 PM, mini-8.3 no
                 [False, True, True], [True, False, True]]))
 checks.append(("... until: one in, its end; one out, its next start",
                (cs.rotation_shift(M[0], at(1))["until"], cs.rotation_shift(M[2], at(9))["until"],
-                cs.rotation_shift(M[1], at(1))["until"], cs.rotation_shift("linux-D", at(1))), (at(16), at(16), at(8), None)))
-plan = cs.shift_plan(list(M) + ["linux-D"], at(9))["displays"]
+                cs.rotation_shift(M[1], at(1))["until"], cs.rotation_shift("linux-H", at(1))), (at(16), at(16), at(8), None)))
+plan = cs.shift_plan(list(M) + ["linux-H"], at(9))["displays"]
 checks.append(("the plan: a Mini's displays by their 16 h shifts (before their 12 h sets), another PC's by its set",
                [(d["kind"], d.get("rotation"), d.get("slot"), d["run"], d["until"]) for d in plan.values()],
                [("scraper", "mini-8", 0, True, "2026-12-07T18:00:00Z"), ("scraper", "mini-8", 1, True, "2026-12-08T02:00:00Z"),
@@ -734,13 +734,13 @@ checks.append(("mini-2's :15 (mini-2-21, no account yet) in slot 0 and set 1 (8 
 checks.append(("every 16 h rotation has three displays, none retired, no display in two slots",
                [m for ms in cs.MINI_ROTATIONS.values() for m in ms if not m or m in cs.PCS_RETIRED]
                + [m for ms in cs.MINI_ROTATIONS.values() for m in ms if sum(m in x for x in cs.MINI_ROTATIONS.values()) > 1], []))
-checks.append(("home-1's new :7 (machine linux-D, a new account, 2026-12-24): home-1-D, set 1; mini-2.8 (mini-2-19) set 2",
-               (cs.PC_NAMES.get("linux-D"), cs.scraper_set("linux-D"), cs.scraper_set("mini-2-19"), cs.scraper_set("linux-B-7"), cs.mini_slot("linux-D")),
+checks.append(("home-1's new :7 (machine linux-H, a new account, 2026-12-30): home-1-D, set 1; mini-2.8 (mini-2-19) set 2",
+               (cs.PC_NAMES.get("linux-H"), cs.scraper_set("linux-H"), cs.scraper_set("mini-2-19"), cs.scraper_set("linux-B-7"), cs.mini_slot("linux-H")),
                ("home-1-D", 1, 2, None, 0)))
-req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux-D", headers={"Authorization": "Bearer t0ken"})
+req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux-H", headers={"Authorization": "Bearer t0ken"})
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),
-               (["linux", "linux-D"], ["linux", "linux-D"])))
+               (["linux", "linux-H"], ["linux", "linux-H"])))
 # the swap drill, on the live rules: Brahma came in 30 min ago, Illusionists stays (its 5th hour of 7)
 clear()
 cs.DUAL_SELLERS = True   # (as live: the shifts turn it off)

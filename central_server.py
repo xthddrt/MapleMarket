@@ -1518,7 +1518,7 @@ SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina
 SHIFT_H = 6   # (half a scraper set's 12 h)
 SCRAPER_SETS = (   # (machines; their names on the PCs tab: PC_NAMES)
     {"Linux-A", "mini-2-21", "mini-3-9", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-8", "mini-10-13",
-     "richard-linux-6", "linux-home-2-G", "linux-D", "linux-F", "linux-G", "linux-home-2-J"},   # set 1
+     "richard-linux-6", "linux-home-2-G", "linux-H", "linux-F", "linux-G", "linux-home-2-J"},   # set 1
     {"mini-1-12", "mini-2-19", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9", "linux-home-2-K"})   # set 2
 TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order, one in every TRADE_STEP_H from 8 PM Regina)
@@ -3251,8 +3251,8 @@ def _mask(text):
 PC_NAMES = {
     "linux4": "home-1.1-buyer", "linux": "home-1-B", "linux2": "home-1-C",
     "linux9": "home-1-E",   # (HOME-1's :9)
-    "linux-D": "home-1-D",   # (HOME-1's :7 since 2026-12-24, built anew after linux7's account was blocked)
-    "linux7": "home-1-D",
+    "linux-H": "home-1-D",   # (HOME-1's :7 since 2026-12-30, built anew after linux-D's account was blocked)
+    "linux-D": "home-1-D", "linux7": "home-1-D",   # (the two before it, blocked)
     "Linux-A": "mini-1", "linux-B-6": "mini-2",
     "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2.1-buyer",
     "linux-home-2-E": "home-2.2-buyer",

@@ -73,7 +73,7 @@ checks.append(("buyer/sellers: waiting in the FM, in its store (and since when),
 checks.append(("... the time of its last order bought", v["buy-a"]["order_at"] is not None, True))
 
 # the shifts on the tab: the scrapers by their two sets; home-1's old buyer, mini-3, home-2-A and B off it (owner, 2026-12-07)
-for machine in ("linux", "linux-D", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H", "Linux-A",
+for machine in ("linux", "linux-H", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H", "Linux-A",
                 "mini-8-8", "mini-4-9"):
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
 cs.DB.commit()
@@ -92,9 +92,9 @@ os.remove(cs.SHIFTS_ON)
 os.remove(cs.MINI_ROTATION_ON)
 v = {p["machine"]: p for p in view["pcs"]}
 checks.append(("each scraper's shift set on its row (none: no set given), the set on now in the view; the four old rows gone",
-               (v["linux"]["set"], v["linux-D"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
+               (v["linux"]["set"], v["linux-H"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
                 sorted(m for m in ("linux4", "mini-3-5", "linux-home-2", "linux-home-2-B") if m in v)),
-               (2, 1, None, True, [])))   # (linux is home-1-B, linux-D home-1-D)
+               (2, 1, None, True, [])))   # (linux is home-1-B, linux-H home-1-D)
 checks.append(("the Minis' rows (owner, 2026-12-12: \"split scraper logic tracking on pc tab\"): each one's Mini, a Mini on its "
                "16 h shifts its shift on the row and in the view, one not moved yet none; WORK/HOME rows no Mini",
                (v["Linux-A"]["mini"], v["mini-8-8"]["name"], v["mini-8-8"]["mini"], sorted(v["Linux-A"]["rotation"]),
@@ -126,7 +126,7 @@ checks.append(("... on the solo schedule, and on the overlap one (OWNER_DECISION
                 over_view["trade"]["at"] == over_view["trade"]["out_at"]), ("solo", ["overlap", 8, 4, 4, 0], True)))
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
 o.commit()
-cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux-D', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "
+cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux-H', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "
               "'linux-home-2-H', 'Linux-A', 'mini-8-8', 'mini-4-9')")
 cs.DB.commit()
 

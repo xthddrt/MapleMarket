@@ -43,9 +43,9 @@ checks.append(("20:00: mini-1's turn (slot 0) with :13 (slot 2) beside it, :12 (
 checks.append(("mini-1's :9 and :11, deleted 2026-12-25 (no longer in its rotation): left alone, no turn",
                run(["mini-1-9", "mini-1-11"], EVE), {"mini-1-9": None, "mini-1-11": None}))
 checks.append(("one off the list the owner is signing in on: left alone, not stopped", run(["mini-2-15"], EVE), {"mini-2-15": None}))
-cs.blocked_displays()["linux-D"] = "2026-12-23T00:00:00Z"   # (marked in memory only: the list below stays as it was)
-checks.append(("a 12 h set's too (home-1-D)", run(["linux-D", "linux-F"], EVE), {"linux-D": False, "linux-F": True}))
-cs.blocked_displays().pop("linux-D")
+cs.blocked_displays()["linux-H"] = "2026-12-23T00:00:00Z"   # (marked in memory only: the list below stays as it was)
+checks.append(("a 12 h set's too (home-1-D)", run(["linux-H", "linux-F"], EVE), {"linux-H": False, "linux-F": True}))
+cs.blocked_displays().pop("linux-H")
 
 # ---- heard from the runner's last log lines
 name = lambda: {p["machine"] for p in cs._pcs_make()["pcs"]}   # noqa: E731
