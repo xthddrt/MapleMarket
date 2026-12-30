@@ -148,8 +148,7 @@
   <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10) -->
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take, ordered or not; click a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
-  <details class="sec" data-sec="untraded"><summary>Not Traded <span id="ntSum"></span> <span class="hint">every other sale and offer at 90% of its fair floor or less with 20,000 or more profit, none untradable or time-limited; a sale shows 10 to 20 min after it is read; hover an outcome for why we didn't buy</span></summary>
-  <div class="ctl" id="ntOnly"></div>
+  <details class="sec" data-sec="untraded"><summary>Not Traded <span id="ntSum"></span> <span class="hint">every other sale at 90% of its fair floor or less with 20,000 or more profit, none untradable or time-limited; shown 10 to 20 min after it is read; hover an outcome for why we didn't buy</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="ntHead"></tr></thead><tbody id="ntRows"><tr><td class="l muted">Loading…</td></tr></tbody></table></div>
   <div class="ctl" id="ntMore"></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
@@ -197,7 +196,7 @@ const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], 
   ["account", "Account", 1], ["where", "Ch/rm", 0, "channel / room"]];
 // Not Traded (owner, 2026-12-30): the same table without an order's columns; its rows sorted and cut on the server
 const NT_COLS = TRADE_COLS.filter(c => !["order", "to_shop", "to_bought", "read", "account"].includes(c[0]))
-  .flatMap(c => c[0] === "outcome" ? [["seen", "Seen", 1, "a sale, or an offer still up when it was read"], ["outcome", "Why not", 1, "why our rules don't take it"]] : [c]);
+  .map(c => c[0] === "outcome" ? ["outcome", "Why not", 1, "why our rules didn't take it"] : c);
 // (To shop and To buy: from the buyer's packets, buyer_report.py)
 let sortBy = ["t", -1], openRow = null;
 const stockShut = new Set();   // (the Stock accounts closed)
@@ -205,9 +204,9 @@ try { JSON.parse(localStorage.getItem("buyers.stockShut") || "[]").forEach(a => 
 const openAccts = new Set(), opened = new Set();   // (phones: the account cards and Stock / Held rows tapped open)
 try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 if (!WINDOWS.some(w => w[0] === hours)) hours = 24;   // (a 7 d kept from before: the longest there is now)
-// Not Traded: the last answer, its sort, "sale" or "offer" alone ("": both) and how many rows are asked for
+// Not Traded: the last answer, its sort and how many rows are asked for
 const NT_STEP = 300;
-let nt = null, ntSort = ["t", -1], ntOnly = "", ntMost = NT_STEP, ntAsked = 0;
+let nt = null, ntSort = ["t", -1], ntMost = NT_STEP, ntAsked = 0;
 const BOUGHT = r => r.verdict === "bought" || r.verdict === "bought_part";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -410,7 +409,6 @@ const CELL = {
   low: r => `<td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${small(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td>`,
   units: r => `<td>${fmt(r.units)}</td>`, profit: r => `<td><b>${fmt(r.profit)}</b></td>`,
   order: r => `<td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>`,
-  seen: r => `<td class="l"${r.seen ? ` title="${esc(r.seen)}"` : ""}>${r.sold ? `<span class="v info">sale</span>` : `<span class="muted">offer</span>`}</td>`,
   outcome: r => `<td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${r.code ? `<span class="v ${r.code === "buy" ? "bad" : ""}">${esc(WHY[r.code] || r.code)}</span>` : tag(r.verdict, outcome(r))}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td>`,
   to_shop: r => `<td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td>`, to_bought: r => `<td>${secs(r.to_bought)}</td>`,
   read: r => `<td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td>`,
@@ -446,7 +444,7 @@ async function loadUntraded() {
   if (!document.querySelector('details.sec[data-sec="untraded"]').open) return;
   const n = ++ntAsked, want = hours;
   try {
-    const r = await fetch(`/api/buyers/untraded?hours=${want}&sort=${ntSort[0]}&dir=${ntSort[1]}&only=${ntOnly}&n=${ntMost}`);
+    const r = await fetch(`/api/buyers/untraded?hours=${want}&sort=${ntSort[0]}&dir=${ntSort[1]}&n=${ntMost}`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const got = await r.json();
     if (got.error) throw new Error(got.error);
@@ -458,16 +456,12 @@ async function loadUntraded() {
 }
 function untradedTable() {
   if (!nt) return;
-  const W = WINDOWS.find(w => w[0] === hours)?.[1] || `${hours} h`, all = nt.sales + nt.offers;
-  const left = (ntOnly === "sale" ? nt.sales : ntOnly ? nt.offers : all) - nt.rows.length;
-  $("ntSum").innerHTML = `<b>${fmt(all)}</b> <span class="muted">in the last ${W}</span>`
-    + (nt.since && Date.parse(nt.since) > Date.now() - hours * 3600e3 ? ` <span class="muted">· kept since ${when(nt.since)}</span>` : "");
-  $("ntOnly").innerHTML = [["", "All", all], ["sale", "Sales", nt.sales], ["offer", "Offers", nt.offers]].map(([c, t, k]) => `<button class="${c === ntOnly ? "on" : ""}" data-c="${c}">${t} ${fmt(k)}</button>`).join("");
-  $("ntOnly").querySelectorAll("button").forEach(b => b.onclick = () => { ntOnly = b.dataset.c; ntMost = NT_STEP; loadUntraded(); });
+  const W = WINDOWS.find(w => w[0] === hours)?.[1] || `${hours} h`, left = nt.all - nt.rows.length;
+  $("ntSum").innerHTML = `<b>${fmt(nt.all)}</b> <span class="muted">sold in the last ${W}</span>`;
   headRow("ntHead", NT_COLS, ntSort, s => { ntSort = s; ntMost = NT_STEP; loadUntraded(); });
   bodyRows("ntRows", NT_COLS, nt.rows.map(x => ({id: `u${x.key}`, url: `untraded=${encodeURIComponent(x.key)}`, t: x.at, name: x.name || "?", kind: x.kind || "other",
-    each: x.each, fair: x.fair, blend: x.blend, low: x.low, units: x.units, profit: x.profit, code: x.code, sold: !!x.sale, ch: x.channel, room: x.room, order: null,
-    seen: `${x.seller || "?"}'s shop: ${x.sale ? `read sold ${when(x.at)}${x.remain ? `, ${fmt(x.remain)} of it still up` : ""}` : `still up when read ${when(x.last_seen)}`}`, why: x.why})), `Nothing in the last ${W}.`);
+    each: x.each, fair: x.fair, blend: x.blend, low: x.low, units: x.units, profit: x.profit, code: x.code, ch: x.channel, room: x.room, order: null,
+    why: `${x.why} · ${x.seller || "?"}'s shop, read sold ${when(x.at)}`})), `Nothing in the last ${W}.`);
   $("ntMore").innerHTML = left > 0 ? `<button>Show ${fmt(Math.min(left, NT_STEP))} more</button><span class="muted">${fmt(nt.rows.length)} of ${fmt(left + nt.rows.length)} shown</span>` : "";
   const more = $("ntMore").querySelector("button");
   if (more) more.onclick = () => { ntMost += NT_STEP; loadUntraded(); };

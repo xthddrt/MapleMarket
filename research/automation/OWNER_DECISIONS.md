@@ -4014,3 +4014,11 @@ this file behind the live code); each cites the commit that carries the owner's 
        time-limited. What was never seen sold has no floor: out, its sale too.
      - The day to 12-30 03:15: 181 sales and 1,270 offers (358: 8,360 and 846).
      tests/test_untraded.py.
+360. **Not Traded: sales only, the last 24 hours at once (2026-12-30, HOME-2-NA).** Owner: "can you actually just remove all the offers entirely and show me
+     just sales. and can you make sure I can see the last 24 hours. run it doesn't go that far back".
+     - 359's rule, for sales alone; the offers, their column and the buttons gone.
+     - The 24 hours before the server first ran it: each sale by its item's or copy's saved buy-level line as it stood just before the read (its floor the
+       price the bid was worked out on, its fair, our bid), not by the fair of now, which that very sale has moved; without a line (never
+       bought: arrows) by the fair of now. From then on judged as read.
+     - A time-limited sale judged by 358's rule had come into 359's list: the held judgements now go with a change of the rule too (untraded.SHAPE).
+     tests/test_untraded.py.

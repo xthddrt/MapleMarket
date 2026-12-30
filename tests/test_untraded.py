@@ -1,13 +1,14 @@
-"""The Buyers tab's Not Traded section (untraded.py, central_server's untraded_*; owner, 2026-12-30, OWNER_DECISIONS 357 to 359): the
-bargain sales and offers we could sell on, as judged when read by the feed, the buyers' table and the rules of the moment; the list without
-what is in Trades; a row's chart; the page's outcome words. Offline: a temp server. Ends with "FAILURES: n"."""
+"""The Buyers tab's Not Traded section (untraded.py, central_server's untraded_*; owner, 2026-12-30, OWNER_DECISIONS 357 to 360): the
+bargain sales we could have sold on, as judged when read by the feed, the buyers' table and the rules of the moment, the day before the first round
+by the saved buy-level lines; the list without what is in Trades; a row's chart; the page's outcome words. Offline: a temp server. Ends with "FAILURES: n"."""
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import time
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 from conclude import conclude
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -76,94 +77,94 @@ def count(*sellers):
 
 
 def seen(hours=1, **q):
-    """The section's answer, its rows by seller ("+ sale" a sale's)."""
+    """The section's answer, its rows by seller."""
     v = cs.buyers_api(urlparse(f"/api/buyers/untraded?hours={hours}" + "".join(f"&{k}={x}" for k, x in q.items())))
-    return v, {r["seller"] + (" sale" if r["sale"] else ""): r for r in v["rows"]}
+    return v, {r["seller"]: r for r in v["rows"]}
 
 
-checks.append(("before the first round: an empty list", seen()[0]["rows"], []))
-one = lambda i, p, s=None, left=1, **more: (i, p, 1, left, 1, s, more)  # noqa: E731
+one = lambda i, p, s=None, left=0, **more: (i, p, 1, left, 1, s, more)  # noqa: E731
 OURS = trade_items.OUR_SELLERS[0]
-scan(9, "At90", one(SCROLL, 160_000))                           # (80%: at 90% our own rule wouldn't order it below)
-scan(9, "Over90", one(SCROLL2, 180_001), one(SCROLL2, 180_001, None, 0))
-scan(9, OURS, one(EQ, 10_000, S(20)), one(EQ, 10_000, S(20), 0))
-scan(9, "Small", (POTION, 90_000, 100, 100, 100, None))         # 900 each: 90% of the floor, 100 x (0.97 x 1,199 - 900) = 26k
-scan(9, "Tiny", (POTION, 9_000, 10, 10, 10, None))              # ten of them: 2.6k, under the 20k
-scan(9, "Charm", one(CHARM, 20_000), one(CHARM, 30_000, None, 0))   # can't be traded again: neither the offer nor the sale
-scan(9, "Cut", one(CUT, 20_000))
-scan(9, "Lasts", one(SCROLL2, 9_000, expires_at="2027-01-05"), one(SCROLL2, 9_000, None, 0, expires_at="2027-01-05"))   # a copy that expires: neither
-scan(9, "Dear", one(EQ, 900_000, S(20)))                        # a copy with sales: at 90% of its floor, over our bid
-scan(9, "Never", one(EQ, 5, S(30)), one(EQ, 5, S(30), 0))       # never sold: no floor, so neither, whatever its price
-scan(9, "Unread", one(EQ, 5, None), one(EQ, 5, None, 0))
-scan(9, "Part", (POTION, 80_000, 100, 100, 600, None), (POTION, 85_000, 100, 500, 510, None))   # 500 sold at 800 each; 10 at 850: too little
-scan(9, "Gone", one(SCROLL, 100_000, None, 0))
-r = cs.untraded_round()
-v, by = seen()
-checks.append(("one round: every read judged; the offers at 90% of the floor or less with 20k+ for the whole offer, none we couldn't sell on, none without a "
-               "floor, none of ours; no sale before it is counted",
-               (r["reads"], r["listings"], sorted(by), v["sales"], v["offers"]), (13, 20, ["At90", "Cut", "Dear", "Part", "Small"], 0, 6)))
-checks.append(("why each isn't a buy, by what we never buy, then the server's own rule", {s: x["code"] for s, x in by.items() if s != "Part"},
-               {"At90": "buy", "Cut": "list", "Dear": "bid", "Small": "profit"}))
-checks.append(("a potion under its minimum a unit: the rule's own words", ("a unit brings" in by["Small"]["why"], by["Small"]["units"]), (True, 100)))
-checks.append(("the numbers: the floor, the blend, the profit at the blend as our store would list it",
-               (by["At90"]["fair"], by["At90"]["blend"], by["At90"]["profit"]), (200_000.0, 260_000.0, round(pricing.profit(260_000, 160_000)))))
+bid = pricing.profit
 
-# the sales, counted later, by the fair of when they were read (the scroll's has moved since): the same two numbers, for the units sold
-rows[SCROLL].update(fair=1.0, blend=1.0)
-count("Over90", OURS, "Charm", "Lasts", "Never", "Unread", "Part", "Gone")
+# the day before the first round: by the saved buy-level line of then, one without a line by the fair of now
+T = int(time.time() * 1000)
+line = [[T - 40 * 3_600_000, 1, "cap", 9e9, 1.0, 9e9], [T - 30 * 3_600_000, 70_000, "cap", 100_000, 0.9, 120_000], [T - 10 * 3_600_000, 9_000, "profit 1/2", 90_000, 0.9, 110_000],
+        [T - 60_000, 1, "cap", 10, 1.0, 10]]
+import level_store  # noqa: E402
+cs._levels_ro = lambda: sqlite3.connect(":memory:")
+level_store.points = lambda s, key: line if key == str(SCROLL) else None
+scan(20 * 60, "Then", one(SCROLL, 75_000))          # over the bid of 20 hours ago, 70,000
+scan(20 * 60, "Bought", one(SCROLL, 70_000))        # ... at it: our rules took it
+scan(20 * 60, "Over", one(SCROLL, 90_001))
+scan(5 * 60, "Later", one(SCROLL, 60_000))          # by the line's next point
+scan(20 * 60, "NoLine", one(CUT, 20_000))
+scan(26 * 60, "Old", one(SCROLL, 5))
+count("Then", "Bought", "Over", "Later", "NoLine", "Old")
+checks.append(("before the first round: an empty list", seen()[0]["rows"], []))
+r = cs.untraded_round()
+v, by = seen(24)
+checks.append(("the first round: the last 24 hours' sales, each by its line of then", (r, {s: (x["code"], x["fair"], x["blend"], x["profit"], x["low"]) for s, x in by.items()}),
+               ({"sales": 5, "kept": 4}, {"Then": ("bid", 100_000, 120_000, round(bid(120_000, 75_000)), None), "Bought": ("buy", 100_000, 120_000, round(bid(120_000, 70_000)), None),
+                                          "Later": ("profit", 90_000, 110_000, round(bid(110_000, 60_000)), None),
+                                          "NoLine": ("list", 100_000.0, 100_000.0, round(bid(100_000, 20_000)), None)})))
+checks.append(("... with the bid of then in the words, and from when", (by["Then"]["why"], abs(cs._ms(v["since"]) - (T - 24 * 3_600_000)) < 60_000), ("over our bid of then, 70,000", True)))
+
+# from then on: judged when read, by the fair and the rules of that moment; kept once counted
+scan(9, "At90", one(SCROLL, 100_000))
+scan(9, "Over90", one(SCROLL2, 180_001))
+scan(9, OURS, one(EQ, 10_000, S(20)))
+scan(9, "Charm", one(CHARM, 30_000))                                # can't be traded again
+scan(9, "Lasts", one(SCROLL2, 9_000, expires_at="2027-01-05"))      # a copy that expires
+scan(9, "Dear", one(EQ, 900_000, S(20)))                            # a copy with sales: at 90% of its floor, over our bid
+scan(9, "Never", one(EQ, 5, S(30)))                                 # never sold: no floor
+scan(9, "Unread", one(EQ, 5, None))
+scan(9, "Part", (POTION, 80_000, 100, 100, 600, None), (POTION, 85_000, 100, 500, 510, None))   # 500 sold at 800 each; 10 at 850: too little
+scan(9, "Up", one(SCROLL2, 1_000, left=1))                          # an offer, whatever its price
+r = cs.untraded_round()
+checks.append(("read, not counted yet: nothing new", (r, seen()[0]["all"]), ({"sales": 0, "kept": 0}, 0)))
+rows[SCROLL].update(fair=1.0, blend=1.0)   # (the fair has moved when they are counted)
+count("At90", "Over90", OURS, "Charm", "Lasts", "Dear", "Never", "Unread", "Part", "Up")
 r = cs.untraded_round()
 rows[SCROLL].update(fair=200_000.0, blend=260_000.0)
-v = seen()[0]
-got = [(x["seller"], x["units"], x["remain"], x["fair"], x["blend"], x["profit"]) for x in sorted(v["rows"], key=lambda x: x["key"]) if x["sale"]]
-checks.append(("the sales by the same rule, for the units sold: not over 90%, not too little, none untradable, expiring, without a floor or ours",
-               (r["sales"], v["sales"], v["offers"], sorted(got)),
-               (2, 2, 6, [("Gone", 1, 0, 200_000.0, 260_000.0, round(pricing.profit(260_000, 100_000))),
-                          ("Part", 500, 100, 1_000.0, 1_200.0, round(pricing.profit(1_200, 800, 500)))])))
-checks.append(("nothing new: nothing read again", cs.untraded_round(), {"reads": 0, "listings": 0, "offers": 0, "sales": 0}))
+v, by = seen()
+checks.append(("counted: at 90% of the floor or less with 20k+ for the units sold; none untradable, expiring, without a floor, ours or still up; by the fair of when read",
+               (r, {s: (x["code"], x["units"], x["fair"], x["blend"], x["profit"]) for s, x in by.items()}),
+               ({"sales": 10, "kept": 3}, {"At90": ("buy", 1, 200_000.0, 260_000.0, round(bid(260_000, 100_000))), "Dear": ("bid", 1, 1_000_000.0, 1_000_000.0, round(bid(1_000_000, 900_000))),
+                                           "Part": ("profit", 500, 1_000.0, 1_200.0, round(bid(1_200, 800, 500)))})))
+checks.append(("nothing new: nothing read again", cs.untraded_round(), {"sales": 0, "kept": 0}))
 
 # what is in Trades isn't here: an order of it, a no-order; one our rules refused stays, with their words
 order = lambda seller, price, **k: dict({"machine": "m", "seen_at": iso(9), "channel": 5, "room": 3, "seller": seller, "seller_id": ids[seller], "title": "t", "slot": 1,  # noqa: E731
                                          "item_id": SCROLL, "item_name": "Scroll", "price": price, "bundle_size": 1, "units": 1, "buy_limit": 9e9, "fair": 200_000.0,
                                          "expected_profit": 1.0}, **k)
 rows[SCROLL]["n_sales"] = 1   # (the server's refusal: too few sales)
-cs.post_orders({"orders": [order("At90", 160_000)]})
+cs.post_orders({"orders": [order("At90", 100_000)]})
 v, by = seen()
-checks.append(("a refused order's offer stays, by the server's reason", (by["At90"]["code"], "fewer than" in by["At90"]["why"]), ("few", True)))
+checks.append(("a refused order's sale stays, by the server's reason", (by["At90"]["code"], "fewer than" in by["At90"]["why"]), ("few", True)))
 rows[SCROLL]["n_sales"] = 50
-cs.post_orders({"orders": [order("At90", 160_000, seen_at=iso(8)), order("Gone", 100_000, no_order="sold before we read it", sold=True)]})
-v, by = seen()
-checks.append(("an order's offer and a no-order's sale are in Trades: not here", ("At90" in by, "Gone sale" in by, v["sales"], v["offers"]), (False, False, 1, 5)))
+cs.post_orders({"orders": [order("At90", 100_000, seen_at=iso(8)), order("Then", 75_000, no_order="sold before we read it", sold=True)]})
+v, by = seen(24)
+checks.append(("an order's and a no-order's sale are in Trades: not here", ("At90" in by, "Then" in by, v["all"]), (False, False, 5)))
 api = cs.buyers_api(urlparse("/api/buyers?hours=1"))
 checks.append(("... and Trades has their profit at the blend, the floor beside it",
                [(o["fair"], o["blend"], o["expected_profit"]) for o in api["orders"] if o["status"] == "open"] + [(u["fair"], u["blend"], u["profit"]) for u in api["edge"]["unordered"]],
-               [(200_000.0, 260_000, round(pricing.profit(260_000, 160_000))), (200_000.0, 260_000, round(pricing.profit(260_000, 100_000)))]))
-
-# an offer kept, sold later: its sale in its place
-scan(0, "Cut", one(CUT, 20_000, None, 0))
-cs.untraded_round()
-before = "Cut" in seen()[1]
-count("Cut")
-cs.untraded_round()
-v, by = seen()
-checks.append(("an offer sold later: its sale in its place, once counted", (before, "Cut" in by, by["Cut sale"]["code"], v["sales"], v["offers"]), (True, False, "list", 2, 4)))
-v = seen(sort="profit", dir=-1, n=2)[0]
-checks.append(("sorted and cut on the server, the counts of all", (len(v["rows"]), v["rows"][0]["profit"] >= v["rows"][1]["profit"], v["sales"], v["offers"]), (2, True, 2, 4)))
-checks.append(("sales or offers alone", [{r["sale"] for r in seen(only=k)[0]["rows"]} for k in ("sale", "offer")], [{1}, {0}]))
+               [(200_000.0, 260_000, round(bid(260_000, 100_000))), (200_000.0, 260_000, round(bid(260_000, 75_000)))]))
+v = seen(24, sort="profit", dir=-1, n=2)[0]
+checks.append(("sorted and cut on the server, the count of all", (len(v["rows"]), v["rows"][0]["profit"] >= v["rows"][1]["profit"], v["all"]), (2, True, 5)))
 
 # a row's chart: the item's, or a copy's own variant
 cs._equip_ids()
-every = {(r["seller"], r["sale"]): r["key"] for r in seen()[0]["rows"]}
-chart = lambda *k: cs.buyers_api(urlparse("/api/buyers/chart?untraded=" + quote(every[k])))  # noqa: E731
-checks.append(("the chart a row opens, a sale's too", [chart("Small", 0)["chart"], chart("Dear", 0)["chart"], chart("Cut", 1)["chart"]],
+chart = lambda k: cs.buyers_api(urlparse(f"/api/buyers/chart?untraded={k}"))  # noqa: E731
+checks.append(("the chart a row opens", [chart(by[s]["key"])["chart"] for s in ("Part", "Dear", "NoLine")],
                [["fair", str(POTION)], ["variants", f"{EQ}|{K(20)}"], ["fair", str(CUT)]]))
-checks.append(("... no such row", cs.buyers_api(urlparse("/api/buyers/chart?untraded=nobody")), {"error": "no such listing"}))
+checks.append(("... no such row", chart(10 ** 9), {"error": "no such listing"}))
 
 # every outcome the server gives has its words on the page
 page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
 words = set(re.findall(r"(\w+): \"", page.split("const WHY = {", 1)[1].split("};", 1)[0]))
-src = open(os.path.join(ROOT, "central_server.py"), encoding="utf-8").read().split("def untraded_why", 1)[1].split("def _untraded_scans", 1)[0]
+src = open(os.path.join(ROOT, "central_server.py"), encoding="utf-8").read().split("def _never_buy", 1)[1].split("def _untraded_reads", 1)[0]
 codes = {c for t in re.findall(r"return \(?\"(\w+)\",|\(\"(\w+)\", \"", src) for c in t if c}
-codes |= set(re.findall(r"\"(\w+)\" (?:if|\n)", open(os.path.join(ROOT, "untraded.py"), encoding="utf-8").read().split("def code_of", 1)[1].split("def keep", 1)[0]))
+codes |= set(re.findall(r"\"(\w+)\" (?:if|\n)", open(os.path.join(ROOT, "untraded.py"), encoding="utf-8").read().split("def code_of", 1)[1].split("def hold", 1)[0]))
 codes -= set(untraded.NEVER)
 checks.append(("the page has words for every outcome", (sorted(codes - words), len(codes) >= 10), ([], True)))
 conclude(checks)
