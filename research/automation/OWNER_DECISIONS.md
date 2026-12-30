@@ -3998,3 +3998,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      - A day of real reads (12-29): 272,543 different offers, 12,707 rows: 10,815 never sold, 932 can't be resold, 511 under the minimum profit, 225 over
        our bid, 157 on the not-traded list.
      tests/test_untraded.py, test_buyers_tab.py.
+358. **Not Traded cut down: every sale, and the bargain offers we could resell (2026-12-30, HOME-2-NA).** Owner, of 357's section: "its way too bloated
+     right now. What I want is: 1. every sale 2. every offer that again is .8x fair floor or lower AND at least 20k profit. AND is not
+     untradable or time limited"; "push and deploy when done so I can see it".
+     - Sales: every one the server counts (the sales table, the fair's own: each once, never a buy of ours, 10 to 20 minutes after the read), whatever
+       its price or item, untradable and never-sold-before ones too; by the fair and rules of when it was read. Not our own stores' (Realized).
+     - Offers: at 0.80 x the fair floor or less, the whole offer 20,000 or more at the blend, not NX that can't be traded again, not time-limited. What was
+       never seen sold has no floor: its offers are out (10,815 of 357's 12,707 rows a day).
+     - What is in Trades stays out, sale or offer. The buttons: All, Sales, Offers (the reasons' buttons gone; the column sorts).
+     - The day to 12-30 03:15: 8,360 sales and 846 offers.
+     tests/test_untraded.py.
