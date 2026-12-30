@@ -32,8 +32,8 @@ TABLE = {"NX":        ("lower", 1.10, None, 0.80, 10_000, 5),
          "Scroll":    ("lower", 1.04, 60,   0.80, 20_000, 5),
          "Use":       ("lower", 1.06, 60,   0.80, 20_000, 5),
          "Etc":       ("lower", 1.06, 60,   0.80, 20_000, 5),
-         "Stars":     ("lower", 1.06, 60,   0.80, 80_000, 5),
-         "Equipment": ("lower", 1.09, 1440, 0.80, 80_000, 3)}   # (premiums: OWNER_DECISIONS 216; cap 222)
+         "Stars":     ("lower", 1.06, 60,   0.80, 60_000, 5),
+         "Equipment": ("lower", 1.09, 1440, 0.80, 60_000, 3)}   # (premiums: OWNER_DECISIONS 216; cap 222)
 CAP = {k: v[3] for k, v in TABLE.items()}
 MIN = {k: v[4] for k, v in TABLE.items()}
 check("the table has six kinds: NX, Scroll, Use, Etc, Stars, Equipment", sorted(P.KINDS), sorted(TABLE))
@@ -139,11 +139,11 @@ check("bargain(): an offer at or under our buy level is no price to go by: cap x
        r2(P.bargain("Stars", 300_000)), P.bargain("Scroll", None)), (80_000.0, 40_000.0, 28_499.03, 240_000.0, 0.0))
 check("... equipment: 0.80 x our list price x the chance it sells, the bid's cap line, where the minimum profit holds "
       "the bid under it too (OWNER_DECISIONS 223): at 1,000,000 chance 1/2 400,000 (the bid); at 300,000 240,000 (we bid "
-      "210,999.03); at 100,000 chance 3/4 60,000 (we bid 16,999.03); at 60,000 48,000 (we never buy)",
+      "230,999.03); at 100,000 chance 3/4 60,000 (we bid 36,999.03); at 60,000 48,000 (we never buy)",
       (r2(P.bargain("Equipment", 1_000_000, 0.5)), r2(P.bid("Equipment", 1_000_000, 0.5)), r2(P.bargain("Equipment", 300_000)),
        r2(P.bid("Equipment", 100_000, 0.75)), r2(P.bargain("Equipment", 100_000, 0.75)), r2(P.bid("Equipment", 60_000)),
        r2(P.bargain("Equipment", 60_000))),
-      (400_000.0, 400_000.0, 240_000.0, 16_999.03, 60_000.0, 0.0, 48_000.0))
+      (400_000.0, 400_000.0, 240_000.0, 36_999.03, 60_000.0, 0.0, 48_000.0))
 check("one line for every kind: cap x list price x the chance it sells (OWNER_DECISIONS 223, 224)",
       [r2(P.bargain(k, 1_000_000, 0.5)) for k in P.KINDS], [400_000.0] * len(P.KINDS))
 check("no price read: never a buy", (P.why_not("Scroll", 100_000, 0), P.units({"group": "Scroll", "fair": 100_000, "kind": "stackable"}, 50, 0)[0]),
@@ -225,10 +225,10 @@ check("... in numbers, NX at 10,000 / 20,000 / 50,000 / 100,000: 0 (0.97 x 9,999
 check("... a scroll at 20,000 / 50,000 / 1,000,000: 0, 28,499.03, 800,000 (the cap); a Use and an Etc item the same",
       [[r2(P.bid(k, lp)) for lp in (20_000, 50_000, 1_000_000)] for k in ("Scroll", "Use", "Etc")],
       [[0.0, 28_499.03, 800_000.0]] * 3)
-check("... a star or bullet set at 80,000 / 300,000 / 1,000,000: 0, 210,999.03, 800,000 (the cap)",
-      [r2(P.bid("Stars", lp)) for lp in (80_000, 300_000, 1_000_000)], [0.0, 210_999.03, 800_000.0])
-check("... an equipment copy sure to sell (chance 1) at 80,000 / 300,000 / 1,000,000: 0, 210,999.03, 800,000 (the cap)",
-      [r2(P.bid("Equipment", lp)) for lp in (80_000, 300_000, 1_000_000)], [0.0, 210_999.03, 800_000.0])
+check("... a star or bullet set at 60,000 / 300,000 / 1,000,000: 0, 230,999.03, 800,000 (the cap)",
+      [r2(P.bid("Stars", lp)) for lp in (60_000, 300_000, 1_000_000)], [0.0, 230_999.03, 800_000.0])
+check("... an equipment copy sure to sell (chance 1) at 60,000 / 300,000 / 1,000,000: 0, 230,999.03, 800,000 (the cap)",
+      [r2(P.bid("Equipment", lp)) for lp in (60_000, 300_000, 1_000_000)], [0.0, 230_999.03, 800_000.0])
 check("no curve: once the cap decides, the bid is the same share of the list price at every list price (600,000 to "
       "100,000,000): 0.80, every kind",
       {k: sorted({round(P.bid(k, lp) / lp, 9) for lp in (600_000, 1_000_000, 3_000_000, 10_000_000, 100_000_000)}) for k in TABLE},
@@ -242,20 +242,20 @@ check("NX: under about 59,000 of list price the minimum profit decides (58,000: 
 check("Scroll, Use, Etc: under about 118,000 the minimum profit decides (117,000: 93,489.03, under the cap's 93,600); "
       "from there the cap (118,000: 94,400)",
       [[r2(P.bid(k, lp)) for lp in (117_000, 118_000)] for k in ("Scroll", "Use", "Etc")], [[93_489.03, 94_400.0]] * 3)
-check("Stars: under about 471,000 the minimum profit decides (470,000: 375,899.03, under the cap's 376,000); from there "
-      "the cap (471,000: 376,800)", [r2(P.bid("Stars", lp)) for lp in (470_000, 471_000)], [375_899.03, 376_800.0])
-check("Equipment at chance 1, as Stars: under about 471,000 the minimum profit decides (470,000: 375,899.03, under the "
-      "cap's 376,000); from there the cap (471,000: 376,800)",
-      [r2(P.bid("Equipment", lp)) for lp in (470_000, 471_000)], [375_899.03, 376_800.0])
+check("Stars: under about 353,000 the minimum profit decides (352,000: 281,439.03, under the cap's 281,600); from there "
+      "the cap (353,000: 282,400)", [r2(P.bid("Stars", lp)) for lp in (352_000, 353_000)], [281_439.03, 282_400.0])
+check("Equipment at chance 1, as Stars: under about 353,000 the minimum profit decides (352,000: 281,439.03, under the "
+      "cap's 281,600); from there the cap (353,000: 282,400)",
+      [r2(P.bid("Equipment", lp)) for lp in (352_000, 353_000)], [281_439.03, 282_400.0])
 check("... the profit is counted at the store's rounded price: a scroll at 118,900 lists at 117,999, so the minimum "
       "profit still decides there (94,459.03, under the cap's 95,120)", r2(P.bid("Scroll", 118_900)), 94_459.03)
 # the chance: on the cap line only
 check("equipment x the chance it sells: 1,000,000 at chance 0.5: 0.80 x 1,000,000 x 0.5 = 400,000; 300,000 at chance 0.85: "
-      "204,000 (under the profit line's 210,999.03)",
+      "204,000 (under the profit line's 230,999.03)",
       (r2(P.bid("Equipment", 1_000_000, 0.5)), r2(P.bid("Equipment", 300_000, 0.85))), (400_000.0, 204_000.0))
-check("... on the cap line only: at 200,000 the profit line (0.97 x 199,999 - 80,000 = 113,999.03) decides at chance 1 "
+check("... on the cap line only: at 200,000 the profit line (0.97 x 199,999 - 60,000 = 133,999.03) decides at chance 1 "
       "and at chance 0.9 alike; at chance 0.5 the cap line, 80,000",
-      [r2(P.bid("Equipment", 200_000, c)) for c in (1.0, 0.9, 0.5)], [113_999.03, 113_999.03, 80_000.0])
+      [r2(P.bid("Equipment", 200_000, c)) for c in (1.0, 0.9, 0.5)], [133_999.03, 133_999.03, 80_000.0])
 check("... every kind x its chance (OWNER_DECISIONS 224): 1,000,000 at chance 0.5, 400,000 each",
       [r2(P.bid(k, 1_000_000, 0.5)) for k in ("NX", "Scroll", "Use", "Etc", "Stars")], [400_000.0] * 5)
 # a new item: its list price cut first, both lines on the cut price
@@ -276,14 +276,14 @@ check("a 1,000,000 scroll: the bid the cap, 800,000; 800,100 is not a buy, 600,0
 check("no fair floor: the minimum profit decides alone. A scroll at 9,999 or 10,000 can't bring 20,000 (free it would "
       "bring 0.97 x 9,999 = 9,699.03): bid 0",
       (P.bid("Scroll", 9_999), P.bid("Scroll", 10_000), r2(P.profit(10_000, 0))), (0.0, 0.0, 9_699.03))
-check("... a star set at 40,000 can't bring 80,000 (free it would bring 38,799.03): bid 0",
+check("... a star set at 40,000 can't bring 60,000 (free it would bring 38,799.03): bid 0",
       (P.bid("Stars", 40_000), r2(P.profit(40_000, 0))), (0.0, 38_799.03))
 check("the minimum profit a unit by what the item is: a stat scroll (2040000) 20,000; a throwing-star set (Steely, "
-      "2070005) and a bullet set (2330000) both 80,000 (bullets needed 20,000 until 2026-12-14); an NX item 10,000; an "
-      "equipment copy 80,000",
+      "2070005) and a bullet set (2330000) both 60,000 (80,000 until 2026-12-30); an NX item 10,000; an "
+      "equipment copy 60,000",
       [P.KINDS[P.kind(trade_items.item_group(i, cat, cash))]["min_profit"]
        for i, cat, cash in ((2040000, "Use", 0), (2070005, "Use", 0), (2330000, "Use", 0), (5070000, "Cash", 1), (1002000, "Equip", 0))],
-      [20_000, 80_000, 80_000, 10_000, 80_000])
+      [20_000, 60_000, 60_000, 10_000, 60_000])
 
 # why_not: its four wordings (None: a buy; "no price read": above)
 check("why_not: a buy says nothing (an NX piece at exactly its bid, 80,000 of 100,000)", P.why_not("NX", 100_000, 80_000), None)
@@ -296,8 +296,8 @@ check("... a new item's names its cut", P.why_not("NX", 100_000, 60_000, new=0.6
       "over the bid 51,200: 0.8 x our list price 64,000 x chance 1.00, a new item's list price cut 36%")
 check("why_not, under the cap but short of the minimum profit", P.why_not("Scroll", 50_000, 30_000),
       "a unit brings 18,499 at our list price 49,999, under the 20,000 a unit of Scroll needs")
-check("... a star or bullet set a mesos over what leaves 80,000", P.why_not("Stars", 300_000, 211_000),
-      "a unit brings 79,999 at our list price 299,999, under the 80,000 a unit of Stars needs")
+check("... a star or bullet set a mesos over what leaves 60,000", P.why_not("Stars", 300_000, 231_000),
+      "a unit brings 59,999 at our list price 299,999, under the 60,000 a unit of Stars needs")
 check("... a new item's names its cut too", P.why_not("Scroll", 100_000, 20_000, new=0.31),
       "a unit brings 10,069 at our list price 30,999, under the 20,000 a unit of Scroll needs, a new item's list price cut 69%")
 
@@ -361,15 +361,15 @@ check("... a scroll at list 10,000 is never a buy, 1 unit or 1,000 (a unit can't
 check("... an NX piece at list 40,000: 29,000 leaves under 10,000 (9,799.03), not a buy; 13,000 is, one piece of 5",
       (r2(P.profit(40_000, 29_000)), P.units(dict(piece, fair=40_000), 1, 29_000)[0], P.units(dict(piece, fair=40_000), 5, 29_000)[0],
        P.units(dict(piece, fair=40_000), 5, 13_000)[0]), (9_799.03, 0, 0, 1))
-check("... the same piece a star set: 13,000 leaves under 80,000, not a buy",
+check("... the same piece a star set: 13,000 leaves under 60,000, not a buy",
       P.units(dict(piece, fair=40_000, group="Throwing Stars"), 1, 13_000)[0], 0)
 for g in ("Throwing Stars", "Bullets"):
     sets = dict(piece, fair=300_000, group=g)
-    check(f"a set of {g} at list 300,000: the bid 0.97 x 299,999 - 80,000 = 210,999.03; one set at 210,999, none a mesos "
-          "over (80,000 a set, as equipment)",
-          (P.units(sets, 3, 210_999)[2]["kind"], r2(P.units(sets, 3, 210_999)[2]["bid"]), P.units(sets, 3, 210_999)[0],
-           P.units(sets, 3, 211_000)[:2]),
-          ("Stars", 210_999.03, 1, (0, "a unit brings 79,999 at our list price 299,999, under the 80,000 a unit of Stars needs")))
+    check(f"a set of {g} at list 300,000: the bid 0.97 x 299,999 - 60,000 = 230,999.03; one set at 230,999, none a mesos "
+          "over (60,000 a set, as equipment)",
+          (P.units(sets, 3, 230_999)[2]["kind"], r2(P.units(sets, 3, 230_999)[2]["bid"]), P.units(sets, 3, 230_999)[0],
+           P.units(sets, 3, 231_000)[:2]),
+          ("Stars", 230_999.03, 1, (0, "a unit brings 59,999 at our list price 299,999, under the 60,000 a unit of Stars needs")))
 check("a feed row without a group is NX: the cap 80,000 of 100,000, 10,000 a unit; the whole offer if it stacks",
       (P.units({"fair": 100_000, "kind": "stackable", "n_sales": 9}, 7, 80_000)[0],
        P.units({"fair": 100_000, "kind": "stackable", "n_sales": 9}, 7, 80_000)[2]["kind"]), (7, "NX"))
@@ -469,15 +469,15 @@ check(f"... the cut list price: an identical copy offered at 900,000 in the last
 d = EF.decide(tab, 1, STATS, 300_000, "x", None, now_ms=NOW, first_seen_ms=NOW)
 B380 = P.bid("Equipment", 380_000, C3)
 check(f"... a new item's copy at its first sale: bid on 38% of its list price, the lower of 0.80 x 380,000 x {C3:.4f} and "
-      f"what leaves 80,000 (0.97 x 379,999 - 80,000): {B380:,.2f}",
+      f"what leaves 60,000 (0.97 x 379,999 - 60,000): {B380:,.2f}",
       (d[0], round(d[2]["new"], 4), r2(d[2]["bid_now"]), EF.decide(tab, 1, STATS, math.floor(B380), "x", None, now_ms=NOW, first_seen_ms=NOW)[0]),
       (False, 0.38, r2(B380), True))
 cheap = {"items": {"1": {KEY: {"s": [[110_000, "a", "01"], [110_000, "b", "02"], [110_000, "c", "03"]], "a": []}}}}
-check(f"... a cheap copy (list 110,000): what leaves 80,000 decides, 0.97 x 109,999 - 80,000 = 26,699.03, under the cap "
-      f"line's {0.80 * 110_000 * C3:,.0f}; 26,699 a buy, 30,000 not",
-      (r2(EF.decide(cheap, 1, STATS, 26_699, "x", None)[2]["bid_now"]), EF.decide(cheap, 1, STATS, 26_699, "x", None)[0],
-       EF.decide(cheap, 1, STATS, 30_000, "x", None)[1]),
-      (26_699.03, True, "a unit brings 76,699 at our list price 109,999, under the 80,000 a unit of Equipment needs "
+check(f"... a cheap copy (list 110,000): what leaves 60,000 decides, 0.97 x 109,999 - 60,000 = 46,699.03, under the cap "
+      f"line's {0.80 * 110_000 * C3:,.0f}; 46,699 a buy, 50,000 not",
+      (r2(EF.decide(cheap, 1, STATS, 46_699, "x", None)[2]["bid_now"]), EF.decide(cheap, 1, STATS, 46_699, "x", None)[0],
+       EF.decide(cheap, 1, STATS, 50_000, "x", None)[1]),
+      (46_699.03, True, "a unit brings 56,699 at our list price 109,999, under the 60,000 a unit of Equipment needs "
                         "(sales + quotes N 3.0, 3 identical sales)"))
 
 # its list fair is exact to the mesos (10 ** log10(139,999) is a hair under 139,999: the store would round it a whole
@@ -485,9 +485,9 @@ check(f"... a cheap copy (list 110,000): what leaves 80,000 decides, 0.97 x 109,
 exact = {"s": [[139_999, "a", "01", 0], [139_999, "b", "02", 0], [139_999, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0}
 p = EF.price(exact, "x", None, now_ms=0)
 check("... 3 identical sales at 139,999: the list fair 139,999 to the mesos, rounded 139,999 (not a step down, "
-      "138,999), the bid what leaves 80,000, 0.97 x 139,999 - 80,000 = 55,799.03 (under 0.80 x 139,999 x the chance "
-      "419,997 / 669,997 = 70,208.27; the chance's bar 250,000 since 2026-12-21, OWNER_DECISIONS 308)",
-      (p["sell"], P.store_price(p["sell"]), r2(p["bid"])), (139_999, 139_999, 55_799.03))
+      "138,999), the bid 0.80 x 139,999 x the chance 419,997 / 669,997 = 70,208.27 (under what leaves 60,000, "
+      "75,799.03; the chance's bar 250,000 since 2026-12-21, OWNER_DECISIONS 308)",
+      (p["sell"], P.store_price(p["sell"]), r2(p["bid"])), (139_999, 139_999, 70_208.27))
 p = EF.price(dict(exact, q=220_000, nq=30.0, nqt=0, cl=160_000, a=[[139_999, "y", "91"]]), "x", None, now_ms=0)
 check("... a copy listed exactly at the fair is not an offer over it: no blend (the credible low 160,000 and the quotes "
       "are over it), the list fair stays 139,999", p["sell"], 139_999)
@@ -514,7 +514,7 @@ check(f"... a copy at {OVER:,} is over that line and under the formula's fair: a
 
 check("describe(): the rule in one line names each kind's cap and minimum profit, the fee, the buy line and its 60 minutes",
       [w for w in ("NX 0.8", "Stars 0.8", "Equipment 0.8", "NX 10,000", "Scroll 20,000", "Use 20,000", "Etc 20,000",
-                   "Stars 80,000", "Equipment 80,000", "3% fee", "0.9 x the lowest other offer of the last 60 minutes")
+                   "Stars 60,000", "Equipment 60,000", "3% fee", "0.9 x the lowest other offer of the last 60 minutes")
        if w not in P.describe()], [])
 
 conclude(checks)

@@ -108,7 +108,7 @@ g = group(os.path.join(TMP, "oa"))
 checks.append(("an equipment group: its last 20 sales, no asks", (len(g["s"]), g["a"], g["w"]), (15, [], [])))
 checks.append(("...the buyer prices a copy from it", EF.price(g, "someone", "ffff", now_ms=g["s"][-1][3]) is not None, True))
 # a group of 1 sale is in the table too: it prices a copy we hold (equip_feed.price_held; owner, 2026-12-10) and one
-# to buy, at a share of the bid under IDENT_MIN sales (OWNER_DECISIONS 302, 308; here no bid: 70,000 can't bring 80,000)
+# to buy, at a share of the bid under IDENT_MIN sales (OWNER_DECISIONS 302, 308)
 db1 = make_db(os.path.join(TMP, "one.db"))
 sale(db1, 0, 1002000, 70000, seller="z0", stats=STATS, serial="00000000000000aa")
 SF.run(db1, SF.open_state(os.path.join(TMP, "one")), os.path.join(TMP, "o1"), log=lambda m: None)
@@ -206,9 +206,9 @@ checks.append(("...its sales N and its quote side for the formula: the three sel
 checks.append(("a group's unsold copies: each seller's cheapest, ours too; its live asks the same",
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", OURS, "dear"], ["cheap", OURS, "dear"])))
 checks.append(("...the cheapest unsold copy is kept, and doesn't cap the bid: pricing.bid on the list fair and the chance, "
-               "no S-curve (the lower of 0.80 x 275,229 x chance and what leaves 80,000 at our store's 274,999)",
+               "no S-curve (the lower of 0.80 x 275,229 x chance and what leaves 60,000 at our store's 274,999)",
                (p["stood"], abs(p["bid"] - P.bid("Equipment", p["sell"], p["chance"])) < 1e-6, round(p["bid"])),
-               (200_000, True, round(min(0.80 * p["sell"] * p["chance"], 0.97 * 274_999 - 80_000)))))
+               (200_000, True, round(min(0.80 * p["sell"] * p["chance"], 0.97 * 274_999 - 60_000)))))
 checks.append(("...the price to sell at is the list fair, here the fair Q / 1.09 (275,229), the lower of the two medians "
                "(owner, 2026-12-10 and 12-14); the blend beside it (THE fair) over it; the cheapest other ask is over it",
                (round(p["sell"]), round(p["fair"]), p["blend"] > p["fair"], p["c1"]), (275_229, 275_229, True, 200_000)))
@@ -243,7 +243,7 @@ g6 = group(oc6)
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
 checks.append(("...440,000 with 470,000 within 15%: the credible low; it and the cheapest copy over the formula's fair "
                "(431,193): the list fair the blend, under the credible low (OWNER_DECISIONS 207); the bid never over the "
-               "formula's fair (OWNER_DECISIONS 220): the lower of 0.80 x 431,193 x chance and what leaves 80,000, the bid "
+               "formula's fair (OWNER_DECISIONS 220): the lower of 0.80 x 431,193 x chance and what leaves 60,000, the bid "
                "without the credible low",
                (g6.get("cl"), round(f6["fair"]), round(p6["fair"]), p6["fair_formula"] == f6["fair"],
                 abs(p6["bid"] - P.bid("Equipment", p6["fair_formula"], p6["chance"])) < 1e-6, p6["bid"] == f6["bid"]),

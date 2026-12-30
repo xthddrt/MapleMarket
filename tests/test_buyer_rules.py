@@ -114,15 +114,15 @@ checks.append(("... at 13,000 it brings an NX piece's 10,000 and more (25,799): 
 _is_equip = buyer.is_equip
 buyer.is_equip = lambda i: i == 1302000
 MIN_TOP = pricing.KINDS["Equipment"]["min_profit"]
-_eq_ok = int(pricing.profit(200_000, 0) - MIN_TOP) - 1_000   # (brings a little over equipment's 80,000)
-checks.append((f"... an equipment order bringing under equipment's 80,000 at our list (160,000 or 120,000 on 200,000), "
+_eq_ok = int(pricing.profit(200_000, 0) - MIN_TOP) - 1_000   # (brings a little over equipment's 60,000)
+checks.append((f"... an equipment order bringing under equipment's 60,000 at our list (160,000 or 140,000 on 200,000), "
                f"or over 0.80 x its list price where that is the bid (800,001 on 1,000,000): declined before the trip; "
                f"at {_eq_ok:,} on 200,000: the server's rule decided it",
                tuple(order_units(TF, 1302000, price, fair=fair) for price, fair in (
-                   (160_000, 200_000.0), (120_000, 200_000.0), (_eq_ok, 200_000.0), (800_001, 1_000_000.0))),
+                   (160_000, 200_000.0), (140_000, 200_000.0), (_eq_ok, 200_000.0), (800_001, 1_000_000.0))),
                ((0, f"not a buy at our list price: a unit brings {pricing.profit(200_000, 160_000):,.0f} at our list "
                     f"price 199,999, under the {MIN_TOP:,} a unit of Equipment needs"),
-                (0, f"not a buy at our list price: a unit brings {pricing.profit(200_000, 120_000):,.0f} at our list "
+                (0, f"not a buy at our list price: a unit brings {pricing.profit(200_000, 140_000):,.0f} at our list "
                     f"price 199,999, under the {MIN_TOP:,} a unit of Equipment needs"),
                 (None, "equipment: the server's rule decided it"),
                 (0, "not a buy at our list price: over the bid 800,000: 0.8 x our list price 1,000,000 x chance 1.00"))))
@@ -285,10 +285,10 @@ buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 try:
     # (3 sales without times: chance 3 x 200,000 / (3 x 200,000 + 250,000) = 0.706, pricing.chance; the bid ~112,900: the
-    #  lower of 0.80 x 200,000 x the chance and what leaves equipment's 80,000, 113,999)
+    #  lower of 0.80 x 200,000 x the chance and what leaves equipment's 60,000, 133,999)
     got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)
     # a new item (first sold 3 h ago by the feed's row): its list price cut 27% (pricing.KINDS's new_cut) to ~146,900,
-    # the bid what leaves 80,000 there, ~61,600: a copy at 85,000 (a buy were the item not new) isn't one
+    # the bid ~82,000 there: a copy at 100,000 (a buy were the item not new) isn't one
     TFN = changed(CUTLUS, first_seen_ms=buyer.time.time() * 1000 - 3 * 3_600_000)
     _sent = len(sent)
     got_new = (decide([cutlus(100_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN),
@@ -301,7 +301,7 @@ _p = equip_feed.price(_group, "Tester", None)
 _fair = round(_p["fair"])
 checks.append(("equipment: a copy at 30,000 under the equipment rule's bid: one unit, sent as a buy order with its copy's "
                "list price (200,000) and its bid (the lower of 0.75 x 200,000 x its chance and 0.97 x 199,999 - "
-               "80,000); the same copy at 190,000: nothing",
+               "60,000); the same copy at 190,000: nothing",
                ((_fair, round(_p["chance"], 6)), got,
                 [(o["item_id"], o["price"], o["units"], round(o["fair"]), round(o["buy_limit"])) for o in sent]),
                ((200_000, round(equip_feed.P.chance(3, 0, 200_000), 6)), [(0, 1, None)],

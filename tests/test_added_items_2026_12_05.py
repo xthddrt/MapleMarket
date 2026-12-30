@@ -82,10 +82,10 @@ try:
     ok_b, why_b, p = EF.decide(table, PANSY, base_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_o, why_o, _ = EF.decide(table, PANSY, other_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_x, why_x, _ = EF.decide(table, 1032000, base_stats, 10_000, "x", None, now_ms=3.5 * D)
-    # (the bid has equipment's 80,000 a unit in it, pricing.bid: with identical sales at 56,000 no price leaves that)
-    _profit = "a unit brings 44,319 at our list price 55,999, under the 80,000 a unit of Equipment needs"
+    # (the bid has equipment's 60,000 a unit in it, pricing.bid: with identical sales at 56,000 no price leaves that)
+    _profit = "a unit brings 44,319 at our list price 55,999, under the 60,000 a unit of Equipment needs"
     checks.append(("Pansy Earrings' base copy with identical sales at 56,000: no floor, no exception; at 10,000 no buy for "
-                   "its profit alone (44,319 a unit, under equipment's 80,000), its bid 0",
+                   "its profit alone (44,319 a unit, under equipment's 60,000), its bid 0",
                    (ok_b, why_b.startswith(_profit), "floor" in why_b or "under 100,000" in why_b, round(p["list"]), p["bid_now"]),
                    (False, True, False, 56_000, 0.0)))
     checks.append(("... a copy with 36 MDEF (not the base): the same", (ok_o, why_o == why_b), (False, True)))

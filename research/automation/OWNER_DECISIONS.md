@@ -4028,3 +4028,10 @@ this file behind the live code); each cites the commit that carries the owner's 
        is any copy's, while the one offered is priced without its own earlier sales and its seller's; this very pair was one of the two sales the line
        stood on, so our bid for it was 63,347, not 104,526, and the scraper rightly said nothing. Such a row now asks the rule for its own copy
        (central_server._copy_said_no). What is judged as it is read always did.
+362. **Minimum profit of equipment and of stars and bullets 60,000, not 80,000 (2026-12-30, HOME-2-NA).** Owner: "ok so lets reduce the equipments and
+     stars min profit from 80k to 60k. and I'm assuming this profit is calculated from fair blend sale price or fair floor which is it".
+     - pricing.KINDS min_profit, a unit (a set of stars or bullets). It is worked out at the fair floor (step 3's list price, never over the lower of the two
+       medians), rounded as the store does, less the fee: not at the blend. The other kinds as they were: NX 10,000, scrolls, Use and Etc 20,000.
+     - It decides the bid of a copy sure to sell under a list price of about 353,000 now (471,000 before); over that 0.80 x the price does.
+     - The server judges by it from the deploy on; a scraper reports what brings 60,000 to 80,000, and a trader goes for it, from its next start.
+     tests/test_pricing.py, test_sales_fair.py, test_buyer_rules.py; the self-checks of pricing.py and equip_feed.py.

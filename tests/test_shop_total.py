@@ -87,7 +87,7 @@ _is_equip = buyer.is_equip
 buyer.is_equip = lambda i: i == 1302000
 try:
     eo = {"item_id": 1302000, "item_name": "Sword", "price": 160_000, "bundle_size": 1, "units": 1, "fair": 200_000.0}
-    checks.append(("... an equipment copy of ~34k (under equipment's 80,000, and over 0.75 x its list price): declined, a "
+    checks.append(("... an equipment copy of ~34k (under equipment's 60,000, and over 0.75 x its list price): declined, a "
                    "\"shop\" order or not",
                    (buyer.order_units(dict(eo, purpose="shop"))[0], buyer.order_units(eo)[0]), (0, 0)))
 finally:

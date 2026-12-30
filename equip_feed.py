@@ -18,7 +18,7 @@
           226), N the group's sales N as of its newest sale (each sale halving every HALF_D days, the offering seller's
           and this copy's own left out) plus its quotes N as of its newest quote, a quote a twentieth of a sale
           (fair_formula.Q_SAY)
-  bid     step 4: pricing.bid, the lower of 0.80 x step 3's price x chance and what leaves 80,000 at it, neither on
+  bid     step 4: pricing.bid, the lower of 0.80 x step 3's price x chance and what leaves 60,000 at it, neither on
           more than step 1's fair (OWNER_DECISIONS 220), times pricing.sales_share: 1/2 with 1 identical sale, 3/4 with
           2 (308). A cheaper identical copy is no cap on it (219): the credible low and step 3's cut cover that
   stood   the cheapest identical copy another seller listed in the last STOOD_D days that we haven't seen sold: shown on
@@ -341,7 +341,7 @@ def self_check():
     fish = {"s": [[10_999, f"s{k}", f"{k:02}"] for k in range(15)], "a": [[20_000, "a", "a1"], [100_000_000_000, "b", "b1"],
                                                                      [111_111_111_111, "c", "c1"]]}
     p = price(fish, "x", None)   # (the two parked asks are no offers)
-    assert p["na"] == 1 and round(p["fair"]) == 10_999 and p["c1"] == 20_000 and p["bid"] == 0   # (10,999 can't bring 80,000)
+    assert p["na"] == 1 and round(p["fair"]) == 10_999 and p["c1"] == 20_000 and p["bid"] == 0   # (10,999 can't bring 60,000)
     # a cheaper identical copy listed now is no cap on our list fair (OWNER_DECISIONS 219; the Steel Slain of 2026-11-26):
     # step 3's cut (pricing.cut) takes the copy up
     slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [949_999, "e", "05"]],
@@ -373,10 +373,10 @@ def self_check():
     assert decide(tab, 1, st_, p["bid"], "x", None, now_ms=6 * D_)[0] and decide(tab, 1, st_, p["bid"] - 1, "x", None, now_ms=12 * D_)[0]
     ok, why, q = decide(tab, 1, st_, p["bid"] + 1, "x", None, now_ms=12 * D_)
     assert not ok and "over the bid" in why and q is not None   # (the chance's line the lower here: 107,960 under 123,699)
-    many = dict(g, ns=200.0, nt=6 * D_)   # (the same copy selling all day: the profit line the lower, 0.97 x 209,999 - 80,000)
+    many = dict(g, ns=200.0, nt=6 * D_)   # (the same copy selling all day: the profit line the lower, 0.97 x 209,999 - 60,000)
     pm = price(many, "x", None, now_ms=6 * D_)
-    assert pm["chance"] > 0.98 and abs(pm["bid"] - (0.97 * P.store_price(pm["sell"]) - 80_000)) < 1e-6
-    assert "under the 80,000 a unit of Equipment needs" in decide({"items": {"1": {key: many}}}, 1, st_, pm["bid"] + 1, "x", None, now_ms=6 * D_)[1]
+    assert pm["chance"] > 0.98 and abs(pm["bid"] - (0.97 * P.store_price(pm["sell"]) - 60_000)) < 1e-6
+    assert "under the 60,000 a unit of Equipment needs" in decide({"items": {"1": {key: many}}}, 1, st_, pm["bid"] + 1, "x", None, now_ms=6 * D_)[1]
     assert q["list"] == q["sell"] and q["new"] == 1.0
     assert price({"s": [r[:3] for r in g["s"]], "a": []}, "x", None)["N"] == 4   # (no times: each sale 1)
     # a +10 attack Work Gloves 9 days after its last sale, offered at 3M on a fair of 28.5M: still bought; the chance on the
@@ -397,7 +397,7 @@ def self_check():
     # no fair floor: the minimum profit alone keeps a cheap copy out
     low = {"s": [[110_000, "a", "01", 1 * D_], [110_000, "b", "02", 2 * D_], [110_000, "c", "03", 3 * D_]], "a": []}
     assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]
-    assert not decide({"items": {"1": {key: low}}}, 1, st_, 30_000, "x", None, now_ms=3.5 * D_)[0]   # (109,999 x 0.97 - 30,000 < 80,000)
+    assert not decide({"items": {"1": {key: low}}}, 1, st_, 50_000, "x", None, now_ms=3.5 * D_)[0]   # (109,999 x 0.97 - 50,000 < 60,000)
     # never a bid over cap x our list fair x chance
     for grp in (g, slain, ts, wg):
         q = price(grp, "x", None, now_ms=216 * H_)

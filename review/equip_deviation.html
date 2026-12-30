@@ -71,7 +71,7 @@
       more earlier identical sales</b> by other sellers and a price at or under its <b>bid</b> (with 1 or 2 of them, 1/3 or
       2/3 of it; the whole from <span id="t-sales">3</span>, OWNER_DECISIONS 302, 2026-12-19): the lower of
       <span id="t-cap">80%</span> of <b>our list fair</b> × the <b>chance it sells</b>, and what our list price leaves
-      after the <span id="t-fee">3%</span> fee and the minimum profit of <span id="t-min">80,000</span> a copy.
+      after the <span id="t-fee">3%</span> fee and the minimum profit of <span id="t-min">60,000</span> a copy.
       <b>Our list fair</b> = the careful resale price a buy is judged on (our list price: it rounded down as our store
       rounds it; the store itself starts at the blended fair and cuts from there); <b>chance it sells</b> = N × fair ÷ (N × fair + <span id="t-a">500,000</span>): N its recent
       identical sales, each counting half as much every day, and its recent quotes at a twentieth of a sale; N × fair is about
@@ -130,7 +130,7 @@ let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (owner, 20
 // The equipment rule's numbers for data without meta.rule: pricing.py's FEE, KINDS["Equipment"]'s cap, minimum profit,
 // sales (identical ones needed for the whole bid) and least (the fewest bought at all; OWNER_DECISIONS 302), and
 // CHANCE_BAR: the one here is out of date, 250,000 there since 2026-12-21 (OWNER_DECISIONS 308)
-let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, least: 1, chance_bar: 500000};
+let RULE = {fee: 0.03, cap: 0.80, min_profit: 60000, sales: 3, least: 1, chance_bar: 500000};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];

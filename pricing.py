@@ -84,9 +84,9 @@ KINDS = {
                   "sales": 5, "least": 5, "new_cut": (0.03, 12, 0.22, 16, None)},    # 25 / 19 / 15 / 9 / 3 / 0%
     "Etc":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "min_profit": 20_000,
                   "sales": 5, "least": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
-    "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "min_profit": 80_000,
+    "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "min_profit": 60_000,
                   "sales": 5, "least": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
-    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.80, "min_profit": 80_000,
+    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.80, "min_profit": 60_000,
                   "sales": 3, "least": 1, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
 }
 # What an item is (trade_items.item_group, the one place that says so) -> its row. A pet is NX; a Setup item is priced
@@ -545,14 +545,14 @@ def self_check():
     # step 4: the lower of cap x list price x the chance it sells and the minimum profit's price
     assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 400_000
     assert bid("Scroll", 50_000) == 0.97 * 49_999 - 20_000 and bid("Scroll", 20_000) == 0 and bid("NX", 0) == 0
-    assert bid("Stars", 300_000) == 0.97 * 299_999 - 80_000 and bid("Equipment", 300_000, 0.9) == 0.97 * 299_999 - 80_000
+    assert bid("Stars", 300_000) == 0.97 * 299_999 - 60_000 and bid("Equipment", 200_000, 0.9) == 0.97 * 199_999 - 60_000
     assert bid("NX", 1_000_000, 0.5) == 400_000 and bid("Scroll", 1_000_000, 0.9) == 720_000   # (every kind's chance)
     assert row_chance({}) == 1.0 and row_chance({"chance": 0.9}) == 0.9 and row_chance({"chance": 0.0}) == 0.0
     assert row_price({"group": "Scroll", "fair": 1_000_000, "chance": 0.9}, at_ms=0)["bid"] == 720_000
     assert units({"group": "Scroll", "fair": 1_000_000, "chance": 0.9, "kind": "stackable"}, 3, 720_001, at_ms=0)[0] == 0
     # where each line decides: NX under ~59k of list price the profit, over it the cap; equipment under ~471k (chance 1)
     assert bid("NX", 58_000) < 0.8 * 58_000 and bid("NX", 60_000) == 48_000
-    assert bid("Equipment", 460_000) < 368_000 and bid("Equipment", 480_000) == 384_000
+    assert bid("Equipment", 340_000) < 272_000 and bid("Equipment", 360_000) == 288_000
     assert why_not("NX", 100_000, 80_000) is None and "over the bid 80,000" in why_not("NX", 100_000, 80_001)
     assert "under the 20,000" in why_not("Scroll", 50_000, 30_000) and "chance 0.50" in why_not("Equipment", 1_000_000, 400_001, 0.5)
     # a new item: its list price cut by its kind's curve; none for stars, none 5 days on
