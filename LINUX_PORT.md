@@ -41,6 +41,7 @@ A new PC or display: follow `linux/NEW_PC_SETUP.md`; its scripts do most of the 
    | `look` | `"mac"` | how Wine draws the game's text and boxes here: `"mac"` = the Mac's pictures (`templates/*_mac.png`) and font shapes first, `"win"` = Windows'. Check it with `tools/linux_probe.py` |
    | `linux_client_offset` | measured | `[x, y]` of the 1366 x 768 client area inside the game's X window, if the measurement is wrong |
    | `ocr_threads` | 4 | threads per OCR call (`tools/ocr_bench.py`) |
+   | `packet_fades` | false | `true`: no screenshots of a map change's fade while the packets tell of it (`room_mover.PACKET_FADES`; on trial on Mini-2 since 2026-12-30) |
 
    On the website PC, `"mac_look_machines": ["<this PC's machine name>"]` lets `deploy/verify_central.py` read this
    PC's uploaded screenshots (none since 2026-11-24) the Mac's way (unless this PC's `look` is `"win"`).

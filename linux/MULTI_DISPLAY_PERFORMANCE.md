@@ -141,6 +141,10 @@ restarts the display.
 - mini-1, the same GPU, driver and settings with two games all day: 27 in a month. What differs: the BIOS (02.25 on Mini-2, 02.22
   on mini-1; HP has 02.49), the GPU chip itself.
 - Not tried: the GPU at one steady speed (`gt_min_freq_mhz` and `gt_max_freq_mhz`), its sleep (RC6) off, the newer BIOS.
+- Fewer screenshots (2026-12-30, on trial on Mini-2 only): a scraper took ~17 a second, ~86 a room, about half of them to watch
+  the fades of leaving and entering a room. `"packet_fades": true` in a display's `config.local.json` follows those by the
+  packets instead (`room_mover.PACKET_FADES`); the packets not readable: the screenshots as before. Whether it cuts the hangs
+  isn't measured yet.
 - Count: `journalctl -k -o short-iso | grep "GPU HANG"`.
 
 ## What did not

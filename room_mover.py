@@ -142,6 +142,12 @@ FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between m
 # M is pressed only until it has been seen there once (MINIMAP_PLACED). Its place is found on every look: the game keeps
 # it on screen, so it depends on the state and map size.
 PINNED = bool(sr._local_setting("minimap_pinned", False))
+# PACKET_FADES (config.local.json "packet_fades": true; owner, 2026-12-30: "for packet style we just don't do it"): while
+# the recording is fresh and its numbers are known, a map change is followed by its messages alone, with no screenshot of
+# the fade (about half of a scraper's screenshots, and Mini-2's GPU hangs on them): the client's "enter portal", the
+# server's set field, then the client's first move message on the new map, which it sends by itself once the map shows.
+# Not known by the recording (the proxy down, a game update's new numbers): the screen is watched as before.
+PACKET_FADES = bool(sr._local_setting("packet_fades", False))
 # The full state's map, from where the compact state's is (its header above), measured 2026-11-12: the Entrance's, and a
 # room's (from arrivals at the recorded entrances, tools/record_portals.py).
 FULL_PICTURE_SHIFT = (3, 43)
@@ -729,6 +735,10 @@ def _up_into_new_map(hwnd, wait, again_s, by_server):
     reads_client = not again_s and packet_shop.position() is not None
     t_up = time.time()
     sr.press_key("up")
+    if PACKET_FADES and packet_shop.position() is not None:
+        changed = _up_by_packets(hwnd, wait, again_s, t_up)
+        if changed is not None:
+            return changed
     deadline, darkest, last_up, dark_at = time.time() + wait, 255.0, time.time(), None
     feed = packet_shop.FEED is not None and packet_shop.FEED.fresh()
     while time.time() < deadline:
@@ -765,6 +775,45 @@ def _up_into_new_map(hwnd, wait, again_s, by_server):
         time.sleep(0.4)
         return True
     return darkest < FADE_DARK   # went dark and is still loading, or never changed
+
+
+def _up_by_packets(hwnd, wait, again_s, t_up):
+    """_up_into_new_map after its Up at t_up, by the recording alone (PACKET_FADES): True once the new map shows, False when
+    Up took no portal or the server never sent the map, None when the recording stopped telling (the screen is watched
+    then). again_s: Up again only till the client's "enter portal" is out, so none reaches the next map."""
+    import packet_shop
+    last_up, end = t_up, t_up + (wait if again_s else NO_PORTAL_S)
+    while packet_shop.portal_since(t_up) is None and packet_shop.map_now(since=t_up) is None:
+        if not packet_shop.FEED.fresh():
+            return None
+        if time.time() >= end:
+            return False
+        if again_s and time.time() - last_up >= again_s:
+            sr.press_key("up")
+            last_up = time.time()
+        time.sleep(0.03)
+    if packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S) is None:
+        return False if packet_shop.FEED.fresh() else None
+    _shown_by_packets(hwnd)
+    return True
+
+
+FIRST_MOVE_S = 4.0   # the client's first move message on a new map, waited for this long after its set field: 1.2-1.5 s
+                     # with one game on the PC, up to 3.5 s (99%) with two; sent in each of 5,200 changes (2026-12-30)
+FADED_IN_S = 0.1     # ... and this long after it the picture is whole (41 of 41 changes; 0.4 s before it often still black)
+
+
+def _shown_by_packets(hwnd):
+    """Wait till the map of the last set field shows: our client's first move message on it, with no screenshot; none
+    within FIRST_MOVE_S: till the screen isn't dark."""
+    import packet_shop
+    if packet_shop.position(wait_s=FIRST_MOVE_S, since=packet_shop.FEED.room_at / 1e9) is not None:
+        time.sleep(FADED_IN_S)
+        return
+    end = time.time() + 3.0
+    while time.time() < end and _went_dark(sr.grab(hwnd)):
+        time.sleep(FADE_LOOK_S)
+    time.sleep(0.4)
 
 
 def change_floor(hwnd, to_floor, log=print):
@@ -1211,15 +1260,18 @@ def _new_map_after_rush(hwnd, room, t0, log, settle):
     another room's portal (the rush's Up taken by a neighbour's: we're in that room)."""
     import packet_shop
     portal = packet_shop.portal_since(t0)
-    if portal is not None:
-        packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S)
-        end = time.time() + FADE_START_S
-        while time.time() < end and not _went_dark(sr.grab(hwnd)):
+    came = portal is not None and packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S) is not None
+    if came and PACKET_FADES:
+        _shown_by_packets(hwnd)   # (the fade-in over too: no settle)
+    else:
+        if portal is not None:
+            end = time.time() + FADE_START_S
+            while time.time() < end and not _went_dark(sr.grab(hwnd)):
+                time.sleep(FADE_LOOK_S)
+        end = time.time() + 3.0
+        while time.time() < end and _went_dark(sr.grab(hwnd)):
             time.sleep(FADE_LOOK_S)
-    end = time.time() + 3.0
-    while time.time() < end and _went_dark(sr.grab(hwnd)):
-        time.sleep(FADE_LOOK_S)
-    time.sleep(settle)
+        time.sleep(settle)
     if portal is not None and portal != f"in{room:02d}":
         log(f"  the rush took portal {portal!r}, not room {room}'s: not going on")
         return False

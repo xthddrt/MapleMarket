@@ -3971,3 +3971,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        23 / 23 / 44 / 7, 140M, 361M, 88.4%, cheaper than a flat rate on 25 of 34 other items. The traders held 353M. The built code gives
        the replay's points.
      tests/test_hold_list_buy.py, test_buy_level.py; the self-checks of pricing.py and buy_level.py.
+356. **No screenshots of a map change's fade while the packets work, on trial on Mini-2 (2026-12-30, Mini-2-NA).** Owner, on the list of a scraper's
+     screenshots (each one is a chance of a GPU hang there): "lets do 1 3 and 4", "i don't want you to necessarily taken them out forever for good.
+     because if packet style doesn't work anymore you do need to do screenshot and OCR logic. so its more like for packet style we just don't do it".
+     - 1: leaving a room, the fade and the Entrance awaited (~27 screenshots a room of ~86); 3 and 4: entering one, the dark and the picture back
+       (~8 each). About half of all.
+     - room_mover.PACKET_FADES (config.local.json "packet_fades", off by default): the client's "enter portal", the server's set field, then the client's
+       first move message on the new map, sent by itself ~1.24 s after it (none missing in 5,200 changes; the picture whole 0.1 s later in 41 of 41,
+       one game on the PC). Up is pressed again only till "enter portal" is out.
+     - The recording not fresh, a game update's numbers not known, or no such message: the screenshots as before, nothing removed.
+     - Other PCs only after Mini-2's hangs, missed doors and rooms an hour are compared, on the owner's word.
+     tests/test_late_room_map.py.

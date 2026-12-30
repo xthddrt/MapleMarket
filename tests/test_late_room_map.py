@@ -65,6 +65,54 @@ def arrived_by_portal(portal, room):
     return arrived, rm._new_map_after_rush(None, room, t0, lambda *a: None, settle=0.0)
 
 
+class Client(Feed):
+    """The recording of a client whose side is read: `takes`: the Up that takes the portal (1 the first; None: none does);
+    the set field 0.05 s after its "enter portal" (server False: never), the first move on the new map 0.1 s after that
+    (moves False: never)."""
+    def __init__(self, takes=1, portal="out00", to=0, server=True, moves=True, fresh=True):
+        super().__init__(None, 0)
+        self.moved, self.takes, self.name, self.to = (time.time_ns() - 10**8, 1, 2, 3), takes, portal, to
+        self.server, self.moves, self.is_fresh, self.ups = server, moves, fresh, 0
+
+    def fresh(self):
+        return self.is_fresh
+
+    def up(self):
+        self.ups += 1
+        if self.ups == self.takes:
+            self.portal_at, self.portal = time.time_ns(), self.name
+
+    def poll(self):
+        now = time.time_ns()
+        if self.portal_at and self.server and self.room_at < self.portal_at and now - self.portal_at > 5 * 10**7:
+            self.room_at, self.map, self.moved = now, packet_shop.FM_MAP + self.to, None
+        if self.moves and self.moved is None and now - self.room_at > 10**8:
+            self.moved = (now, 1, 2, 3)
+
+
+def by_packets(feed, act, on=True):
+    """(act()'s answer, Ups pressed, whether a screenshot was taken) with PACKET_FADES on (or off) and `feed`; the screen
+    goes dark for 0.1 s from 0.1 s after the first Up."""
+    packet_shop.FEED, shots, t0 = feed, [], time.time()
+    old = rm.sr.grab, rm.sr.press_key, rm.PACKET_FADES, rm.PORTAL_MAP_S, rm.FIRST_MOVE_S
+    rm.sr.grab = lambda hwnd: shots.append(1) or (BRIGHT * 0 if 0.1 < time.time() - t0 < 0.2 else BRIGHT)
+    rm.sr.press_key = lambda key, *a, **k: feed.up()
+    rm.PACKET_FADES, rm.PORTAL_MAP_S, rm.FIRST_MOVE_S = on, 0.3, 0.3
+    try:
+        return act(), feed.ups, bool(shots)
+    finally:
+        rm.sr.grab, rm.sr.press_key, rm.PACKET_FADES, rm.PORTAL_MAP_S, rm.FIRST_MOVE_S = old
+
+
+def up(again_s=None, wait=0.6):
+    return lambda: rm._up_into_new_map(None, wait, again_s, True)
+
+
+def entered(feed, on=True):
+    feed.up()
+    return by_packets(feed, lambda: rm._new_map_after_rush(None, 5, time.time() - 0.01, lambda *a: None, 0.0), on)
+
+
 packet_shop.FEED = Feed(None, 0)
 nothing_sent = rm._through_portal(time.time())(BRIGHT)
 real = packet_shop.Feed("/nonexistent")
@@ -79,5 +127,16 @@ checks = [
     ("no portal message, no fade: not through", nothing_sent, False),
     ("'in05' sent for room 5: through before any fade, and in the room", arrived_by_portal("in05", 5), (True, True)),
     ("'in04' sent for room 5: through, but not taken for room 5", arrived_by_portal("in04", 5), (True, False)),
+    # packet_fades (2026-12-30): no screenshot of a fade while the recording tells of the map change
+    ("leaving by the packets: no screenshot", by_packets(Client(), up()), (True, 1, False)),
+    ("... Up again till the client takes the portal, none after", by_packets(Client(takes=3), up(0.05)), (True, 3, False)),
+    ("... no portal there: not through, no screenshot", by_packets(Client(takes=None), up()), (False, 1, False)),
+    ("... the server never sends the map: not through", by_packets(Client(server=False), up()), (False, 1, False)),
+    ("... no move message on the new map: the screen looked at", by_packets(Client(moves=False), up()), (True, 1, True)),
+    ("the recording not fresh: the screen watched as before", by_packets(Client(fresh=False), up()), (True, 1, True)),
+    ("the setting off: the screen watched as before", by_packets(Client(), up(), on=False), (True, 1, True)),
+    ("entering by the packets: no screenshot", entered(Client(portal="in05", to=5)), (True, 1, False)),
+    ("... a neighbour's portal: not taken for the room", entered(Client(portal="in04", to=4)), (False, 1, False)),
+    ("... the setting off: the screen watched", entered(Client(portal="in05", to=5), on=False), (True, 1, True)),
 ]
 conclude(checks)
