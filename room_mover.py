@@ -1128,11 +1128,23 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
     packets: only for a map portal (a room's): RUSH_TAPS Ups at most, none before RUSH_UP_AFTER_S, and the Entrance's
     dot from our move messages when the screen shows none (packet_dot): the client's "enter portal" ends such a rush at
     once, but a floor's climb shows in them ~0.5-1 s late (the proxy doesn't keep the client's floor-portal message),
-    and the Ups till then would climb the next stacked one."""
+    and the Ups till then would climb the next stacked one.
+    By the packets alone (PACKET_FADES, a room's portal from the Entrance, our move messages read): no screenshot, our dot
+    from them walked on by the clock (packet_dot), through by the client's "enter portal" (arrived.by_packets); the
+    screen's way again the moment they stop telling."""
+    blind = [packets and PACKET_FADES and dot_of is None and getattr(arrived, "by_packets", None) is not None
+             and packet_dot() is not None]
+
+    def look():   # (None by the packets: no screenshot)
+        return None if blind[0] else sr.grab(hwnd)
+
+    def through(frame):   # (frame: look()'s, taken with the same blind[0])
+        return arrived.by_packets() if blind[0] else arrived(frame)
+
     def arrives(wait_s):
         end = time.time() + wait_s
         while time.time() < end:
-            if arrived(sr.grab(hwnd)):
+            if through(look()):
                 return True
             time.sleep(0.03)
         return False
@@ -1140,8 +1152,9 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         await_landing()   # (the Entrance just loaded: the spawn's fall first, by our own move message)
     dot_of = dot_of or my_dot
     ok_floor = on_floor or ((lambda d: d[1] == floor) if floor is not None else None)
-    pos = None
-    for _ in range(4):
+    pos = packet_dot() if blind[0] else None
+    blind[0] = pos is not None
+    for _ in range(0 if blind[0] else 4):
         pos = dot_of(sr.grab(hwnd))
         if pos is not None:
             break
@@ -1162,7 +1175,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
             sr.key_up("up")
             gap = random.uniform(*RUSH_STAND_GAP_S)
             while time.time() < t_tap + gap:
-                if arrived(sr.grab(hwnd)):
+                if through(look()):
                     return True
                 time.sleep(max(0.0, min(RUSH_LOOK_S - 0.01, t_tap + gap - time.time())))
         if arrives(0.6):
@@ -1186,11 +1199,12 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         while time.time() < end:
             time.sleep(max(0.0, next_look - time.time()))
             next_look = time.time() + RUSH_LOOK_S
-            f = sr.grab(hwnd)
-            if arrived(f):
+            f = look()
+            if through(f):
                 return True
-            d = dot_of(f) or (packet_dot((direction, t_hold)) if packets else None)
+            d = (dot_of(f) if f is not None else None) or (packet_dot((direction, t_hold)) if packets else None)
             if d is None:
+                blind[0] = False   # (the packets stopped telling: the screen from the next look)
                 continue
             last = d
             to_go = (target - d[0]) * sign
@@ -1251,7 +1265,11 @@ def _through_portal(t0):
     moment Up takes it, so the rush lets go of its keys at once, not walking on into the new map), or the screen went
     dark (no recording, or a proxy that doesn't read the client's side)."""
     import packet_shop
-    return lambda frame: packet_shop.portal_since(t0) is not None or _went_dark(frame)
+
+    def check(frame):
+        return packet_shop.portal_since(t0) is not None or _went_dark(frame)
+    check.by_packets = lambda: packet_shop.portal_since(t0) is not None   # (rush_through_portal with no screenshot)
+    return check
 
 
 def _new_map_after_rush(hwnd, room, t0, log, settle):
