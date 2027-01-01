@@ -230,13 +230,14 @@ def check_connected():
         raise Disconnected("the game server cut the connection (the game is back at its login server)")
 
 
-LOST_BOX = ("unabletoconnect", "disconnected", "connectionwiththeserver", "lostconnection")
+LOST_BOX = ("unabletoconnect", "unabletologon", "disconnected", "connectionwiththeserver", "lostconnection")
 LOST_BOX_OK_TRIES = 2   # the box closed with OK and the login tried again this often, then the client restarted
 
 
 def connection_lost(words_text):
     """The game's lost-connection box, e.g. "Unable to connect to the game server. Please try again later." with an
-    OK button (2026-11-15 13:21, over the login screen after the channel connection was cut)."""
+    OK button (2026-11-15 13:21, over the login screen after the channel connection was cut), or "Unable to log on to the
+    game server." (2026-12-31, home-1-B)."""
     t = (words_text or "").lower().replace(" ", "")
     return any(k in t for k in LOST_BOX)
 

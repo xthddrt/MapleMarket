@@ -59,6 +59,9 @@ def run(screens, restart_returns="new-window"):
 
 
 check("the box is a lost connection", login.connection_lost(" ".join(w for w, _, _ in BOX)), True)
+LOG_ON = [("LOG-IN", 245, 121), ("Unable to log on to the game server.", 682, 340), ("Please try again later.", 638, 356),
+          ("OK", 682, 410), ("Quit", 982, 495)]   # (as read off home-1-B's screen, 2026-12-31: Login under the cursor, unread)
+check("its other wording is one too", login.connection_lost(" ".join(w for w, _, _ in LOG_ON)), True)
 check("the plain login screen isn't", login.connection_lost(" ".join(w for w, _, _ in LOGIN)), False)
 
 result, clicks, restarts = run([BOX, LOGIN, "game"])
@@ -66,6 +69,9 @@ check("box once: back in the game", result, True)
 check("box once: OK clicked first", clicks[0], (683, 410))
 check("box once: then Login", clicks[1], (986, 348))
 check("box once: no restart", restarts, [])
+
+result, clicks, restarts = run([LOG_ON, LOGIN, "game"])
+check("the other wording: OK, then Login, no restart", (result, clicks[:2], restarts), (True, [(682, 410), (986, 348)], []))
 
 result, clicks, restarts = run([BOX, LOGIN, BOX, LOGIN, BOX, LOGIN, "game"])
 check("box three times: the client restarted once", len(restarts), 1)
