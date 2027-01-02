@@ -320,10 +320,10 @@ rep3 = {"buys": [{"at": iso(T0 - H), "item_id": 1302000, "name": "Sword", "units
 r3 = buyers.holdings(inv3, rep3, fairs, T0 + H, kinds)["items"][0]
 checks.append(("...a unit without a buy record: at the item's fair beside the copy's",
                (r3["units"], r3["worth"], r3["fair"], r3["fair_of"]), (2, 800, 400.0, "copies and item")))
-# a row for each different copy, and what was got at 5M or more under Held, Others whatever it's worth now (owner, 2026-12-24)
+# a row for each different copy, and what was got at 10M or more (5M until 2027-01-02) under Held, Others whatever it's worth now (owner, 2026-12-24)
 _BN = 1102008
 _k = lambda luk, left: f'{_BN}|[[["ACC", 4], ["LUK", {luk}], ["WDEF", 22]], {left}]'   # noqa: E731
-_ord = {1: (_k(4, 5), 2_501_471), 2: (_k(14, 0), None), 3: (_k(4, 5), 5_100_000), 4: (_k(4, 5), 2_400_000)}
+_ord = {1: (_k(4, 5), 9_501_471), 2: (_k(14, 0), None), 3: (_k(4, 5), 10_100_000), 4: (_k(4, 5), 2_400_000)}
 _bnb = lambda oid, h, paid, fair: {"at": iso(T0 - h * H), "item_id": _BN, "name": "Black Napoleon", "units": 1, "price_each": paid,   # noqa: E731
                                   "fair": fair, "order_id": oid, "serial": f"{oid}" * 12}
 _bni = lambda n: {"taken_at": iso(T0), "items": json.dumps([dict({"item_id": _BN, "name": "Black Napoleon", "units": 1, "where": "storage",   # noqa: E731
@@ -343,12 +343,12 @@ checks.append(("... with the owner's OK in the account's report: in Stock again;
                [_oks([_BN, "2" * 10, T0]), _oks([_BN, "1" * 10, T0]), _oks([_BN, None, T0])], [[(False, False)] * 2] + [[(True, True), (False, False)]] * 2))
 _CS, _S = 1702326, trade_items.SELL_OK_FROM
 _csh = lambda ok: buyers.holdings({"taken_at": iso(_S), "items": "[]"}, {"sales": [], "sell_ok": ok, "buys": [   # noqa: E731
-    {"at": iso(_S + 60), "item_id": _CS, "name": "Cat Soul", "units": 1, "price_each": 888_888, "fair": 5_454_545}]}, lambda i: 5e6,
+    {"at": iso(_S + 60), "item_id": _CS, "name": "Cat Soul", "units": 1, "price_each": 888_888, "fair": 10_454_545}]}, lambda i: 5e6,
     _S + H, lambda i: "NX", order_of=_ord.get)["items"][0].get("others")
 checks.append(("... an NX item: under Others, in Stock with an OK given after its buy, not by one from before it",
                [_csh([]), _csh([[_CS, None, _S + 90]]), _csh([[_CS, None, _S + 30]])], [True, None, True]))
-_b3 = _bn(_bni(4), {"buys": _bnr["buys"] + [_bnb(3, 2, 10, 4_900_000), _bnb(4, 1, 30, 2_000_000)], "sales": []})[1]
-checks.append(("... two of the same copy: one row; the third, the page's fair 5.1M at its buy, apart under Others",
+_b3 = _bn(_bni(4), {"buys": _bnr["buys"] + [_bnb(3, 2, 10, 9_900_000), _bnb(4, 1, 30, 2_000_000)], "sales": []})[1]
+checks.append(("... two of the same copy: one row; the third, the page's fair 10.1M at its buy, apart under Others",
                [(r[0][:6], r[2], r[4], r[5]) for r in _b3], [("LUK 14", 1, 299_999, True), ("LUK 4,", 2, 25_015, False), ("LUK 4,", 1, 10, True)]))
 for _ser, _want in (({_BN: {"2" * 10}}, [("LUK 14", 1, "storage"), ("LUK 4,", 0, "equip")]), ({}, [("LUK 14", 0, "equip"), ("LUK 4,", 1, "storage")])):
     _b4 = _bn(_bni(2), _bnr)[0]["items"]

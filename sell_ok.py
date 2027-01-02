@@ -1,15 +1,15 @@
-"""What we got at a fair of trade_items.SELL_OK_FAIR (5,000,000) or more each is sold only with the owner's OK (owner,
-2026-12-24; OWNER_DECISIONS 324). waits(): never listed, stored and never taken out (store.on_hold), under Others in the
+"""What we got at a fair of trade_items.SELL_OK_FAIR (10,000,000) or more each is sold only with the owner's OK (owner,
+2026-12-24, then from 5,000,000 on; 10,000,000 since 2027-01-02; OWNER_DECISIONS 324, 364). waits(): never listed, stored and never taken out (store.on_hold), under Others in the
 Buyers tab's Held.
 
 The check is on the buy's own record alone (logs/buys.jsonl): the fair of then, the higher of the page's ("blend", the
 smoothed fair, from the server's word on the order since that day) and the careful one the buy was judged on ("fair"). What it's
 worth later changes nothing, either way. Equipment by the copy (its serial); anything else by the item, its units can't be told
-apart: one got at 5M or more since SELL_OK_FROM and all the item's units wait. No buy on record: no wait.
+apart: one got at 10M or more since SELL_OK_FROM and all the item's units wait. No buy on record: no wait.
 
 A runner checkout's sell_ok.json (written by tools/ok_to_sell.py, ONLY ON THE OWNER'S WORD, never by hand) holds the OKs:
     {"item_id": 1102008, "serial": "d57a01000c" or None, "name": ..., "at": epoch s, "why": "the owner's words"}
-An item's OK is for the units held then: one got at 5M or more after it waits again. A file that can't be read is no OK.
+An item's OK is for the units held then: one got at 10M or more after it waits again. A file that can't be read is no OK.
 The account's report (buyer_report.py, every 2 minutes and at once after an OK) carries them: the Buyers tab moves it to Stock."""
 import json
 import os

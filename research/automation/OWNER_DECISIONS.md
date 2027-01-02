@@ -4039,3 +4039,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      back but for now I don't want to see it anymore or have it updated on buyers tab". central_server.UNTRADED_ON False: nothing judged or kept, no section
      on the page. On the owner's word True (a server deploy): it comes back by 361's rule with the last 24 hours at once. Trades' profit at the fair and
      its Fair column stay (357). tests/test_untraded.py.
+364. **Sold only with the owner's OK from a fair of 10M on, not 5M (2027-01-02, HOME-2-NA).** Owner: "change it so instead of anything 5m or more we hold for
+     my assessment, up it to 10mil". trade_items.SELL_OK_FAIR; all else of 324 as it was: the check is the fair at the buy, the higher of the two, and the OK
+     tools/ok_to_sell.py's. What was got at 5M to 10M waits no more, without an OK (none was waiting: the last, a Blue Sauna Robe LUK 16 got at 5,036,696,
+     released the same hour by the owner's word).
+     Where: the page at the server's deploy; a trader's store and storage at its next start onto this code. tests/test_store_plan.py, test_buyers_tab.py.

@@ -1,4 +1,4 @@
-"""The owner's OK to sell something got at a fair of 5,000,000 or more each (sell_ok.py; OWNER_DECISIONS 324). ONLY ON THE OWNER'S WORD
+"""The owner's OK to sell something got at a fair of 10,000,000 or more each (sell_ok.py; OWNER_DECISIONS 324, 364). ONLY ON THE OWNER'S WORD
 for that very thing (owner, 2026-12-24).
 
     .venv/bin/python tools/ok_to_sell.py 11                          what display 11's account holds that waits for an OK
@@ -78,7 +78,7 @@ def tell(co):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description="the owner's OK to sell something got at 5M or more")
+    ap = argparse.ArgumentParser(description="the owner's OK to sell something got at 10M or more")
     ap.add_argument("display")
     ap.add_argument("--ok", help="a copy's serial (10 digits or whole) or an item id")
     ap.add_argument("--undo", help="the same, held again")

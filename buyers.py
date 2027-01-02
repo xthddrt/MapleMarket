@@ -687,7 +687,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
     taken = utc(inv["taken_at"])
     items, other = {}, {}
     record = json.loads(inv["items"] or "[]")
-    # (what the owner OK'd selling at 5M or more, as the account's report has it (sell_ok.py): a copy by its serial key, else
+    # (what the owner OK'd selling at 10M or more, as the account's report has it (sell_ok.py): a copy by its serial key, else
     #  the item's units got by then)
     oks = [(int(i), sk, at or 0) for i, sk, at in rep.get("sell_ok") or [] if i is not None]
     okd = lambda iid, x, equip: any(i == iid and (sk == x[6] if equip else not sk and at >= x[0]) for i, sk, at in oks)   # noqa: E731
@@ -765,7 +765,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
                 left -= take
         equip = group_of is not None and group_of(r["item_id"]) == "equipment"
         order = lambda x, i: (order_of and order_of(order_at.get((r["item_id"], x[0]))) or (None, None))[i]   # noqa: E731
-        # (got at a fair of 5M a unit or more: sold only with the owner's OK, so under Held, Others, not in Stock, whatever
+        # (got at a fair of 10M a unit or more: sold only with the owner's OK, so under Held, Others, not in Stock, whatever
         #  it's worth now; sell_ok.waits' rule, on the same buys; owner, 2026-12-24)
         waits = lambda x: (max(x[3] or 0, order(x, 1) or 0) >= trade_items.SELL_OK_FAIR   # noqa: E731
                            and (equip or x[0] >= trade_items.SELL_OK_FROM) and not okd(r["item_id"], x, equip))

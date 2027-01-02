@@ -580,7 +580,7 @@ def bought_for():
 
 def on_hold(item_id, copy=None):
     """Never listed or sold to an NPC, stored (a Deco or Cash tab's stays in the bag) and never taken out: on the
-    owner's hold list (hold_list), or got at a fair of 5M or more and waiting for the owner's OK (sell_ok.waits;
+    owner's hold list (hold_list), or got at a fair of 10M or more and waiting for the owner's OK (sell_ok.waits;
     OWNER_DECISIONS 324). copy: an equipment copy's record."""
     if item_id is None:
         return False
@@ -1085,7 +1085,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                 continue
             if on_hold(iid, s.get("copy")):
                 notes.append(f"{s['name']}: held, not sold (" + ("the owner's hold list)" if hold_list(iid, s.get("copy")) else
-                                                                "5M or more when bought: only with the owner's OK, tools/ok_to_sell.py)"))
+                                                                "10M or more when bought: only with the owner's OK, tools/ok_to_sell.py)"))
                 continue
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
                 import equip_feed

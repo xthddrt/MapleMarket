@@ -920,7 +920,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=
            "expected_profit": round((order.get("expected_profit") or 0) * units / max(1, int(order.get("units") or 1))),
            "mesos_before": LAST_MESOS[0], "skipped": None, "order_id": order["id"], "order_machine": order.get("machine"),
            "rule": "order (bought as sent)", "purpose": order.get("purpose"), "serial": order.get("serial"),
-           "blend": order_blend(order)}   # (the page's fair then: 5M or more waits for the owner's OK, sell_ok.py)
+           "blend": order_blend(order)}   # (the page's fair then: 10M or more waits for the owner's OK, sell_ok.py)
     if test:
         rec.update(kind="test order", test_order=order["id"])
     if test and not accepts_test_orders():

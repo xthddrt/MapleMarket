@@ -55,8 +55,9 @@ HOLD_COPIES = {1082000: {'[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'}}
 HOLD_SHORT = {1082000: "WG", 1112223: "IN", 1702048: "CS", 2040801: "GFA"}
 # Anything else got at a fair of this much a unit or more, as it was when we got it, is held like the list above until the
 # owner OKs its sale (sell_ok.waits; the Buyers tab's Held, Others; owner, 2026-12-24, OWNER_DECISIONS 324). Bought as
-# usual. SELL_OK_FROM: items told apart by their id alone (not equipment), got since then.
-SELL_OK_FAIR = 5_000_000
+# usual. SELL_OK_FROM: items told apart by their id alone (not equipment), got since then. 10M since 2027-01-02, 5M before
+# (owner; OWNER_DECISIONS 364): what was got at 5M to 10M waits no more.
+SELL_OK_FAIR = 10_000_000
 SELL_OK_FROM = 1_798_092_000   # 2026-12-24 00:00 CST (epoch s)
 
 
